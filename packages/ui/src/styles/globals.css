@@ -331,7 +331,8 @@
     color: var(--muted-foreground);
   }
 
-  /* Gamebook progress: one diamond per page, oxblood up to the current one. */
+  /* Gamebook progress: one diamond per page, oxblood up to the current one.
+     Pips and Choices sit on parchment, so --border is its brown rule. */
   .pips {
     display: flex;
     gap: 0.45rem;
@@ -340,7 +341,7 @@
     width: 0.6rem;
     height: 0.6rem;
     transform: rotate(45deg);
-    border: 1px solid #8a6a3a;
+    border: 1px solid var(--border);
   }
   .pips > i[data-on] {
     background: var(--oxblood);
@@ -371,12 +372,12 @@
     overflow-wrap: anywhere;
   }
   .choice:hover {
-    border-color: #8a6a3a;
+    border-color: var(--border);
     background: rgb(255 250 235 / 0.6);
   }
   .choice[aria-pressed="true"] {
     border-color: var(--oxblood);
-    background: rgb(124 36 22 / 0.08);
+    background: color-mix(in srgb, var(--oxblood) 8%, transparent);
   }
   .choice-marker {
     position: absolute;
@@ -391,7 +392,7 @@
     height: 2.2rem;
     font: 700 0.95rem / 1 var(--font-display);
     color: var(--ink-muted);
-    border: 1px solid #8a6a3a;
+    border: 1px solid var(--border);
     border-radius: 50%;
   }
   .choice[aria-pressed="true"] .choice-num {
@@ -463,7 +464,7 @@
       border-color 0.18s;
   }
   .choice:hover {
-    box-shadow: 0 0 14px rgb(124 36 22 / 0.18);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--oxblood) 18%, transparent);
   }
   .glow-hover:hover {
     box-shadow:
