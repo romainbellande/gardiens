@@ -11,7 +11,7 @@ import { Route } from "./index";
 
 afterEach(cleanup);
 
-test("home placeholder names the game and links to login and the legal page", async () => {
+test("title screen shows wordmark, tagline, both buttons and the legal link", async () => {
 	const Page = Route.options.component as () => React.JSX.Element;
 	const router = createRouter({
 		routeTree: createRootRoute({ component: Page }),
@@ -20,7 +20,7 @@ test("home placeholder names the game and links to login and the legal page", as
 	const { findByRole, container } = render(<RouterProvider router={router} />);
 
 	expect((await findByRole("heading", { level: 1 })).textContent).toBe(
-		"Gardiens",
+		"GARDIENS",
 	);
 	const link = await findByRole("link", {
 		name: "À propos / Mentions légales",
@@ -28,5 +28,10 @@ test("home placeholder names the game and links to login and the legal page", as
 	expect(link.getAttribute("href")).toBe("/legal");
 	const login = await findByRole("link", { name: "Se connecter" });
 	expect(login.getAttribute("href")).toBe("/login");
+	const signup = await findByRole("link", { name: "Créer un compte" });
+	expect(signup.getAttribute("href")).toBe("/login?mode=signup");
+	expect(container.textContent).toContain(
+		"Le récit s'écrit à plusieurs mains.",
+	);
 	expect(container.querySelector("pre")).toBeNull();
 });
