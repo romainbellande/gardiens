@@ -55,6 +55,14 @@ _Avoid_: option
 An Action the Player describes in their own words instead of picking a Choice.
 _Avoid_: free action (a rules term), custom action
 
+**Resolve**:
+The first phase of a Round: the Game Master reads Lore, requests rolls and changes game state, only through server-validated tools. Lore is read-only in it.
+_Avoid_: adjudication step
+
+**Chronicle**:
+The last phase of a Round: after Players have read the Narration, the Game Master writes Journal Entries and other Lore and rewrites the Campaign Summary, holding the edit locks. It must finish before the next Resolve.
+_Avoid_: log, recap
+
 **Ready**:
 The state of a Player who has confirmed their Action for the current Round. Any change to that Action makes them not Ready again.
 _Avoid_: done, locked in, validated
