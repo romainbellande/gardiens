@@ -15,16 +15,14 @@ import type { Context } from "./context";
 type Db = Context["db"];
 type Writer = Pick<Db, "query" | "insert" | "update">;
 
+/** At least the GM's `recentRounds` window; the GM slices what it needs. */
+const RECENT_ROUNDS = 5;
+
 /**
  * Postgres-backed Round persistence for the Game Master. Resolve and Narrate commit the game
  * state and the Round record in one transaction, only once the Narration is complete.
  */
 export function dbRoundStore(db: Db): RoundStore {
-	const rounds = (campaignId: string) =>
-		db.query.round
-			.findMany({ where: { campaignId } })
-			.then((rows) => rows.sort((a, b) => a.number - b.number));
-
 	const upsertRound = async (
 		tx: Writer,
 		campaignId: string,
@@ -62,9 +60,19 @@ export function dbRoundStore(db: Db): RoundStore {
 
 		/** A failed Round keeps its number: an Author's retry replaces it. */
 		async nextRound(campaignId): Promise<RoundHead> {
-			const all = await rounds(campaignId);
-			const narrated = all.filter((r) => r.status === "narrated");
-			const last = all.at(-1);
+			// Only the newest Rounds matter: the latest (to know if it failed) and the recent narrated ones.
+			const [last] = await db.query.round.findMany({
+				where: { campaignId },
+				orderBy: { number: "desc" },
+				limit: 1,
+			});
+			const narrated = (
+				await db.query.round.findMany({
+					where: { campaignId, status: "narrated" },
+					orderBy: { number: "desc" },
+					limit: RECENT_ROUNDS,
+				})
+			).reverse();
 			const lastDone = narrated.at(-1);
 			return {
 				number:

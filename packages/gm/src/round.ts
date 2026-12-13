@@ -1,5 +1,6 @@
 import { type Rng, secureRng } from "@gardiens/rules";
 
+import { type CreationResult, createCharacterLore } from "./character-creation";
 import { type DenylistHit, scanDenylist } from "./denylist";
 import { gameTools } from "./game-tools";
 import type { CampaignLore } from "./lore-access";
@@ -182,15 +183,8 @@ export class GameMaster {
 		this.scan = deps.scan ?? scanDenylist;
 	}
 
-	/**
-	 * Resolve and Narrate now; Chronicle starts later, after `playersRead`. The next Round's
-	 * Resolve waits for this Round's Chronicle, so there is never more than one writer.
-	 */
-	async playRound(input: PlayRoundInput): Promise<{
-		resolved: ResolveOutcome;
-		chronicle?: Promise<ChronicleResult>;
-	}> {
-		const id = input.campaignId;
+	/** Takes the Campaign's single-writer slot: resolves once the previous holder has released it. */
+	private async acquire(id: string): Promise<() => void> {
 		const previous = this.tails.get(id) ?? Promise.resolve();
 		let release = () => {};
 		this.tails.set(
@@ -200,6 +194,47 @@ export class GameMaster {
 			}),
 		);
 		await previous;
+		return release;
+	}
+
+	/**
+	 * Character creation shares the Round loop's single writer: it waits for a running Chronicle,
+	 * freezes Author sessions like a Round does, and never overlaps a Round's Lore writes.
+	 */
+	async createCharacter(
+		campaignId: string,
+		input: Parameters<typeof createCharacterLore>[1],
+	): Promise<CreationResult> {
+		const release = await this.acquire(campaignId);
+		try {
+			await this.deps.handoff?.takeOver(campaignId);
+			try {
+				return await createCharacterLore(
+					{
+						model: this.deps.model,
+						lore: this.deps.lore(campaignId),
+						scan: this.deps.scan,
+					},
+					input,
+				);
+			} finally {
+				await this.deps.handoff?.resume(campaignId);
+			}
+		} finally {
+			release();
+		}
+	}
+
+	/**
+	 * Resolve and Narrate now; Chronicle starts later, after `playersRead`. The next Round's
+	 * Resolve waits for this Round's Chronicle, so there is never more than one writer.
+	 */
+	async playRound(input: PlayRoundInput): Promise<{
+		resolved: ResolveOutcome;
+		chronicle?: Promise<ChronicleResult>;
+	}> {
+		const id = input.campaignId;
+		const release = await this.acquire(id);
 
 		const finish = async () => {
 			try {
@@ -452,9 +487,11 @@ export class GameMaster {
 					usage: out.usage,
 					attempts: attempt,
 				};
-				await this.deps.store.saveChronicle(result);
+				// The Lore is committed: a failing save is retried on its own, never by re-running the model.
+				await this.saveChronicle(result);
 				return result;
 			} catch (error) {
+				if (error instanceof SaveFailure) throw error.cause;
 				lastError = message(error);
 				if (error instanceof AttemptFailure)
 					usage = addUsage(usage, error.usage);
@@ -472,8 +509,20 @@ export class GameMaster {
 			attempts,
 			error: lastError,
 		};
-		await this.deps.store.saveChronicle(result);
+		await this.saveChronicle(result);
 		return result;
+	}
+
+	private async saveChronicle(result: ChronicleResult): Promise<void> {
+		let failure: unknown;
+		for (let attempt = 0; attempt < 3; attempt++) {
+			try {
+				return await this.deps.store.saveChronicle(result);
+			} catch (error) {
+				failure = error;
+			}
+		}
+		throw new SaveFailure(failure);
 	}
 
 	private async attemptChronicle(
@@ -556,6 +605,14 @@ export class GameMaster {
 		} catch (error) {
 			throw new AttemptFailure(error, usage);
 		}
+	}
+}
+
+/** The Chronicle was committed to Lore but its record could not be saved. */
+class SaveFailure extends Error {
+	constructor(readonly cause: unknown) {
+		super(message(cause));
+		this.name = "SaveFailure";
 	}
 }
 

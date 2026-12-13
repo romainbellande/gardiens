@@ -129,8 +129,24 @@ export function fakeDb(
 				get: (_, key: string) => ({
 					findFirst: async ({ where }: { where?: Where } = {}) =>
 						rowsOf(key).find((r) => matchesObject(r, where)),
-					findMany: async ({ where }: { where?: Where } = {}) =>
-						rowsOf(key).filter((r) => matchesObject(r, where)),
+					findMany: async ({
+						where,
+						orderBy,
+						limit,
+					}: {
+						where?: Where;
+						orderBy?: Record<string, "asc" | "desc">;
+						limit?: number;
+					} = {}) => {
+						let rows = rowsOf(key).filter((r) => matchesObject(r, where));
+						for (const [col, dir] of Object.entries(orderBy ?? {}))
+							rows = [...rows].sort((a, b) => {
+								const x = a[col] as number;
+								const y = b[col] as number;
+								return dir === "desc" ? y - x : x - y;
+							});
+						return limit === undefined ? rows : rows.slice(0, limit);
+					},
 				}),
 			},
 		),

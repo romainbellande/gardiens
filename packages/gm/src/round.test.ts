@@ -530,6 +530,73 @@ describe("Chronicle", () => {
 		await master.playRound(input());
 		expect(log).toEqual(["takeOver", "resume"]);
 	});
+
+	test("character creation waits for a running Chronicle and takes the lock itself", async () => {
+		const log: string[] = [];
+		const handoff: LoreHandoff = {
+			takeOver: async () => void log.push("takeOver"),
+			resume: () => void log.push("resume"),
+		};
+		let read!: () => void;
+		const playersRead = new Promise<void>((r) => {
+			read = r;
+		});
+		const creation: ScriptedTurn[] = [
+			{
+				calls: [
+					{
+						name: "write_backstory",
+						args: { title: "Mira", summary: "Passeuse", body: "Une passeuse." },
+					},
+					{
+						name: "write_journal_entry",
+						args: { title: "Mira", summary: "Passeuse", body: "Une passeuse." },
+					},
+				],
+			},
+			{ text: "fini" },
+		];
+		const { gm: master } = gm([RESOLVED, NARRATE, ...CHRONICLE, ...creation], {
+			handoff,
+		});
+		const { chronicle } = await master.playRound(input({ playersRead }));
+		const created = master.createCharacter("c1", {
+			campaignName: "La Brume",
+			character: {
+				id: "char-1",
+				name: "Mira",
+				appearance: "a",
+				personality: "b",
+				origins: "c",
+				motive: "d",
+				gmMayAddTies: false,
+				pronoun: null,
+				secret: null,
+				sheet: "s",
+			},
+		});
+		await Promise.resolve();
+		expect(log).toEqual(["takeOver"]); // creation has not started: Chronicle holds the slot
+		read();
+		await chronicle;
+		await created;
+		expect(log).toEqual(["takeOver", "resume", "takeOver", "resume"]);
+	});
+
+	test("a failing saveChronicle is retried without re-running the model", async () => {
+		const { model, gm: master } = gm([RESOLVED, NARRATE, ...CHRONICLE]);
+		let calls = 0;
+		const save = store.saveChronicle.bind(store);
+		store.saveChronicle = async (r) => {
+			if (++calls < 3) throw new Error("db down");
+			return save(r);
+		};
+		const { chronicle } = await master.playRound(input());
+		const result = await chronicle;
+		expect(result?.status).toBe("done");
+		expect(calls).toBe(3);
+		expect(model.requests.length).toBe(4); // resolve, narrate, 2 chronicle turns: no re-run
+	});
 });
 
 describe("Lore rights", () => {
