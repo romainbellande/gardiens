@@ -1,3 +1,8 @@
+import {
+	createGameMasterEngine,
+	modelFromSettings,
+} from "@gardiens/api/game-master";
+import { dbRoundStore } from "@gardiens/api/round-store";
 import { createAuth } from "@gardiens/auth";
 import { createDb } from "@gardiens/db";
 import { LoreSessions, LoreStore } from "@gardiens/lore";
@@ -19,6 +24,23 @@ export const campaignLore = new LoreStore(ENV.LORE_ROOT, {
 	scope: "campaign",
 });
 export const campaignSessions = new LoreSessions(campaignLore);
+
+/** The Game Master needs a model; without GM_API_KEY the server boots and Round procedures refuse. */
+const model = modelFromSettings({
+	apiKey: ENV.GM_API_KEY,
+	baseUrl: ENV.GM_BASE_URL,
+	model: ENV.GM_MODEL,
+	reasoningEffort: ENV.GM_REASONING_EFFORT,
+});
+export const gm = model
+	? createGameMasterEngine({
+			model,
+			store: dbRoundStore(db),
+			// Campaign Lore has its own layout (journal/, characters/) over the same repositories.
+			lore: campaignLore,
+			sessions,
+		})
+	: undefined;
 
 // No lease survives a restart: commit autosaved work that was never committed.
 // The Campaign-scoped store covers every repository, World ones included.
