@@ -46,7 +46,6 @@ describe("validation", () => {
 	test("rejects point buy over budget", () => {
 		const errors = validateBuild({
 			...base,
-			method: "point-buy",
 			scores: { str: 15, dex: 15, con: 15, int: 15, wis: 15, cha: 15 },
 		});
 		expect(errors.join()).toContain("budget");

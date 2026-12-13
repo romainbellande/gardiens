@@ -28,8 +28,6 @@ export const TERMS = {
 		"Les sorts préparés sont ceux que vous pouvez lancer aujourd'hui. On les change après un repos long.",
 	spellDc:
 		"Le DD de sauvegarde des sorts est la difficulté que vos cibles doivent égaler pour résister à vos sorts.",
-	standardArray:
-		"Le tableau standard distribue les valeurs 15, 14, 13, 12, 10 et 8 : chacune une seule fois.",
 	pointBuy:
 		"L'achat de points vous donne 27 points à dépenser pour monter chaque caractéristique entre 8 et 15.",
 	pack: "Le paquetage de départ est l'équipement fourni par votre classe : rien ne s'achète à la création.",
