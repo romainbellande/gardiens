@@ -1,4 +1,5 @@
 export * from "./abilities";
+export * from "./character";
 export * from "./checks";
 export * from "./data";
 export * from "./dice";
