@@ -40,7 +40,7 @@ async function readWritable(ctx: ToolContext, p: string): Promise<Entry> {
 }
 
 /** A GM write that names non-SRD content is rejected so the GM rewrites it (issue #9). */
-function assertSrd(ctx: ToolContext, text: string) {
+export function assertSrd(ctx: ToolContext, text: string) {
 	const hits = ctx.scan(text);
 	if (hits.length > 0)
 		throw new ToolError(
@@ -48,7 +48,8 @@ function assertSrd(ctx: ToolContext, text: string) {
 		);
 }
 
-const write = async (
+/** Writes one Lore Entry for the GM: SRD check, create or overwrite, and note it as touched. */
+export const writeEntry = async (
 	ctx: ToolContext,
 	p: string,
 	fm: Frontmatter,
@@ -160,7 +161,7 @@ export const loreTools = [
 		async run(ctx, { path: p, body, ...fm }) {
 			if (await entryExists(ctx.lore, p))
 				throw new ToolError(`${p} already exists: use edit_lore`);
-			return write(ctx, p, compact(fm), body, true);
+			return writeEntry(ctx, p, compact(fm), body, true);
 		},
 	}),
 	defineTool({
@@ -186,7 +187,7 @@ export const loreTools = [
 				e.body.slice(0, first) +
 				a.replace +
 				e.body.slice(first + a.find.length);
-			return write(
+			return writeEntry(
 				ctx,
 				a.path,
 				{
@@ -206,7 +207,7 @@ export const loreTools = [
 		schema: z.object({ body: z.string().trim().min(1).max(12_000) }),
 		async run(ctx, a) {
 			const existing = await entryExists(ctx.lore, SUMMARY_PATH);
-			return write(
+			return writeEntry(
 				ctx,
 				SUMMARY_PATH,
 				{

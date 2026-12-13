@@ -3,11 +3,12 @@ import { secureRng } from "@gardiens/rules";
 import { z } from "zod";
 
 import { type DenylistHit, fold, scanDenylist } from "./denylist";
+import { runToolLoop, UsageMeter } from "./loop";
 import type { CampaignLore } from "./lore-access";
 import { entryExists } from "./lore-access";
+import { assertSrd, writeEntry } from "./lore-tools";
 import {
 	addUsage,
-	collectTurn,
 	type GmModel,
 	type Message,
 	NO_USAGE,
@@ -113,7 +114,10 @@ export async function createCharacterLore(
 		lore: CampaignLore;
 		scan?: (text: string) => DenylistHit[];
 		maxToolCalls?: number;
+		/** Output-token cap for one model turn. */
 		maxOutputTokens?: number;
+		/** Output-token cap for one attempt. */
+		maxTotalOutputTokens?: number;
 		retries?: number;
 		timeoutMs?: number;
 	},
@@ -134,14 +138,6 @@ export async function createCharacterLore(
 
 	const scan = deps.scan ?? scanDenylist;
 	const written = new Set<string>();
-	const assertClean = (t: { title: string; summary: string; body: string }) => {
-		const text = `${t.title}\n${t.summary}\n${t.body}`;
-		const hits = scan(text);
-		if (hits.length)
-			throw new ToolError(
-				`Non-SRD content (${hits.map((h) => h.term).join(", ")}): rewrite without it`,
-			);
-	};
 	const assertTies = (t: { body: string }, allowed: string[]) => {
 		if (c.gmMayAddTies) return;
 		const extra = extractLinks(t.body).filter((l) => !allowed.includes(l));
@@ -158,19 +154,16 @@ export async function createCharacterLore(
 			phases: ["chronicle"],
 			schema: z.object(shape),
 			async run(ctx, a) {
-				assertClean(a);
 				assertTies(a, [journalPath]);
-				const exists = written.has(backstoryPath);
-				const r = await (exists ? ctx.lore.write : ctx.lore.create)(
+				const r = await writeEntry(
+					ctx,
 					backstoryPath,
-					{
-						frontmatter: { title: a.title, summary: a.summary },
-						body: a.body,
-					},
+					{ title: a.title, summary: a.summary },
+					a.body,
+					!written.has(backstoryPath),
 				);
 				written.add(backstoryPath);
-				ctx.touched.add(backstoryPath);
-				return { path: backstoryPath, warnings: r.warnings.length };
+				return r;
 			},
 		}),
 		defineTool({
@@ -179,7 +172,7 @@ export async function createCharacterLore(
 			phases: ["chronicle"],
 			schema: z.object(shape),
 			async run(ctx, a) {
-				assertClean(a);
+				assertSrd(ctx, `${a.title}\n${a.summary}\n${a.body}`);
 				assertTies(a, []);
 				if (c.secret) {
 					for (const [label, text] of [
@@ -192,21 +185,15 @@ export async function createCharacterLore(
 								`The ${label} repeats the Character's secret: the Journal is public, remove it`,
 							);
 				}
-				const exists = written.has(journalPath);
-				const r = await (exists ? ctx.lore.write : ctx.lore.create)(
+				const r = await writeEntry(
+					ctx,
 					journalPath,
-					{
-						frontmatter: {
-							title: a.title,
-							summary: a.summary,
-							about: backstoryPath,
-						},
-						body: a.body,
-					},
+					{ title: a.title, summary: a.summary, about: backstoryPath },
+					a.body,
+					!written.has(journalPath),
 				);
 				written.add(journalPath);
-				ctx.touched.add(journalPath);
-				return { path: journalPath, warnings: r.warnings.length };
+				return r;
 			},
 		}),
 	];
@@ -233,44 +220,32 @@ export async function createCharacterLore(
 			{ role: "user", content: creationPrompt(c, ties) },
 		];
 		const signal = AbortSignal.timeout(deps.timeoutMs ?? 120_000);
+		const meter = new UsageMeter(deps.maxTotalOutputTokens ?? 16_000);
 		try {
 			let nudges = 0;
-			for (;;) {
-				signal.throwIfAborted();
-				const turn = await collectTurn(model, {
-					messages,
-					tools: runner.specs("chronicle"),
-					maxOutputTokens: deps.maxOutputTokens ?? 4_096,
-					signal,
-				});
-				usage = addUsage(usage, turn.usage);
-				messages.push({
-					role: "assistant",
-					content: turn.text,
-					toolCalls: turn.toolCalls.length ? turn.toolCalls : undefined,
-				});
-				if (turn.toolCalls.length) {
-					for (const call of turn.toolCalls)
-						messages.push({
-							role: "tool",
-							toolCallId: call.id,
-							content: await runner.execute("chronicle", call),
-						});
-					continue;
-				}
-				const missing = [backstoryPath, journalPath].filter(
-					(p) => !written.has(p),
-				);
-				if (missing.length === 0) break;
-				if (++nudges > 2)
-					throw new BudgetExceededError(
-						`Entries never written: ${missing.join(", ")}`,
+			await runToolLoop({
+				model,
+				runner,
+				phase: "chronicle",
+				messages,
+				signal,
+				maxTurnTokens: deps.maxOutputTokens ?? 4_096,
+				meter,
+				next(turn) {
+					if (turn.toolCalls.length) return "continue";
+					const missing = [backstoryPath, journalPath].filter(
+						(p) => !written.has(p),
 					);
-				messages.push({
-					role: "user",
-					content: `Still missing: ${missing.join(", ")}. Write them with the tools.`,
-				});
-			}
+					if (missing.length === 0) return "done";
+					if (++nudges > 2)
+						throw new BudgetExceededError(
+							`Entries never written: ${missing.join(", ")}`,
+						);
+					return {
+						nudge: `Still missing: ${missing.join(", ")}. Write them with the tools.`,
+					};
+				},
+			});
 			const loreCommit = await lore.squash(
 				startCommit,
 				`Création de ${c.name} — ${input.campaignName}\n\nBackstory and Journal Entry by the Game Master.`,
@@ -280,9 +255,10 @@ export async function createCharacterLore(
 				journalPath,
 				loreCommit,
 				toolCalls: runner.records,
-				usage,
+				usage: addUsage(usage, meter.usage),
 			};
 		} catch (error) {
+			usage = addUsage(usage, meter.usage);
 			lastError = error instanceof Error ? error.message : String(error);
 			await lore.reset(startCommit);
 		}
