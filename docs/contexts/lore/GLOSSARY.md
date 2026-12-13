@@ -43,3 +43,11 @@ _Avoid_: canon, locked entry (the edit lock is something else)
 **Journal**:
 The Lore Entries the Game Master writes for the Party, recording what it has learned, rumours and mistakes included. The only Lore Players may read.
 _Avoid_: codex, log, revealed Lore
+
+**World Overview**:
+The one Lore Entry of a World that the Game Master always has in mind: its premise, tone and limits.
+_Avoid_: readme, intro, setting bible
+
+**Campaign Summary**:
+The Lore Entry holding the rolling account of a Campaign so far, which the Game Master rewrites every Round. It exists only in Campaign Lore.
+_Avoid_: recap, chronicle, Campaign so far
