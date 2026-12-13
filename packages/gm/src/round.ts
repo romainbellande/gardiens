@@ -394,10 +394,10 @@ export class GameMaster {
 				if (turn.toolCalls.length > 0) await runCalls("narrate", turn);
 				if (ctx.choices) break;
 				if (turn.toolCalls.length === 0) {
-					if (nudged) {
-						ctx.choices = []; // nudged once already: close the Round with no Choices
-						break;
-					}
+					if (nudged)
+						throw new Error(
+							"the Game Master never closed the Narration with Choices",
+						);
 					nudged = true;
 					messages.push({ role: "assistant", content: turn.text });
 					messages.push({ role: "user", content: NUDGE_CLOSE });
@@ -406,13 +406,14 @@ export class GameMaster {
 			if (narration === "")
 				throw new Error("the Game Master wrote no Narration");
 
+			const choices = ctx.choices ?? [];
 			const flags = this.scan(
-				`${narration}\n${ctx.choices.flatMap((c) => c.choices).join("\n")}`,
+				`${narration}\n${choices.flatMap((c) => c.choices).join("\n")}`,
 			);
 			return {
 				state,
 				narration,
-				choices: ctx.choices,
+				choices,
 				rolls: ctx.rolls,
 				toolCalls: runner.records,
 				flags,
@@ -428,7 +429,8 @@ export class GameMaster {
 		resolved: ResolvedRound,
 		round: RoundHead,
 	): Promise<ChronicleResult> {
-		await input.playersRead;
+		// A rejected playersRead must not leave the Chronicle pending forever: treat it as read.
+		await input.playersRead.catch(() => {});
 		const lore = this.deps.lore(input.campaignId);
 		let usage = NO_USAGE;
 		let lastError = "";
