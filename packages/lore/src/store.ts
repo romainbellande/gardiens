@@ -39,6 +39,9 @@ export type StoreOptions = {
 	denylist?: string[];
 };
 
+/** Where a Campaign repository records the World commit it last inherited. */
+export const INHERITED_REF = "refs/gardiens/inherited";
+
 const WORLD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const exists = (path: string): Promise<boolean> =>
@@ -87,7 +90,8 @@ export class LoreStore {
 	}
 
 	/** Parse a full Entry source (frontmatter block included) and validate it. */
-	private parseSource(path: string, content: string) {
+	/** @internal shared with LoreSync */
+	parseSource(path: string, content: string) {
 		let parsed: ReturnType<typeof parseEntry>;
 		try {
 			parsed = parseEntry(content);
@@ -105,7 +109,8 @@ export class LoreStore {
 		};
 	}
 
-	private repoDir(worldId: string): string {
+	/** @internal shared with LoreSync */
+	repoDir(worldId: string): string {
 		if (!WORLD_ID.test(worldId))
 			throw new LoreValidationError([
 				{ field: "worldId", message: "invalid id" },
@@ -113,7 +118,17 @@ export class LoreStore {
 		return join(this.root, worldId);
 	}
 
-	private async git(
+	/** @internal shared with LoreSync */
+	async git(
+		dir: string,
+		args: string[],
+		env: Record<string, string> = {},
+	): Promise<string> {
+		return (await this.gitRaw(dir, args, env)).trim();
+	}
+
+	/** @internal like `git`, but the output is returned untrimmed (file contents). */
+	async gitRaw(
 		dir: string,
 		args: string[],
 		env: Record<string, string> = {},
@@ -136,7 +151,7 @@ export class LoreStore {
 			proc.exited,
 		]);
 		if (code !== 0) throw new Error(`git ${args[0]} failed: ${err.trim()}`);
-		return out.trim();
+		return out;
 	}
 
 	/**
@@ -144,7 +159,8 @@ export class LoreStore {
 	 * `tail` is the queue's end (errors swallowed so one failure doesn't block the next);
 	 * the map entry is dropped once the queue drains, so idle Worlds hold no memory.
 	 */
-	private locked<T>(worldId: string, fn: () => Promise<T>): Promise<T> {
+	/** @internal shared with LoreSync */
+	locked<T>(worldId: string, fn: () => Promise<T>): Promise<T> {
 		const run = (this.locks.get(worldId) ?? Promise.resolve()).then(fn, fn);
 		const tail = run.catch(() => {});
 		this.locks.set(worldId, tail);
@@ -154,11 +170,8 @@ export class LoreStore {
 		return run;
 	}
 
-	private commit(
-		dir: string,
-		message: string,
-		author: Author,
-	): Promise<string> {
+	/** @internal shared with LoreSync */
+	commit(dir: string, message: string, author: Author): Promise<string> {
 		return this.git(
 			dir,
 			[
@@ -233,7 +246,9 @@ export class LoreStore {
 					source,
 					dir,
 				]);
-				return await this.git(dir, ["rev-parse", "HEAD"]);
+				const head = await this.git(dir, ["rev-parse", "HEAD"]);
+				await this.git(dir, ["update-ref", INHERITED_REF, head]); // Inheritance base
+				return head;
 			} catch (error) {
 				await rm(dir, { recursive: true, force: true });
 				throw error;
