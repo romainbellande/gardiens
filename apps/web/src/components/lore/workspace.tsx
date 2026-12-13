@@ -23,17 +23,10 @@ type Props = {
 	worldId: string;
 	worldName: string;
 	meId: string;
-	/** Only World scope exists in the UI today; Campaign scope shows the folder-tier warning. */
-	scope?: "world" | "campaign";
 };
 
 /** Author workspace: tree left, CodeMirror centre, inspector right (layout A, issue #23). */
-export function Workspace({
-	worldId,
-	worldName,
-	meId,
-	scope = "world",
-}: Props) {
+export function Workspace({ worldId, worldName, meId }: Props) {
 	const queryClient = useQueryClient();
 	const [selected, setSelected] = useState<string>();
 	const [changeSignal, setChangeSignal] = useState(0);
@@ -41,14 +34,15 @@ export function Workspace({
 	const campaigns = useQuery(trpc.campaign.forWorld.queryOptions({ worldId }));
 	const campaign = campaigns.data?.find((c) => c.id === campaignId);
 	const readOnly = campaign?.status === "ended";
-	const scope = { worldId, campaignId };
-	const entries = useQuery(trpc.world.entries.queryOptions(scope));
-	const locks = useQuery(trpc.world.locks.queryOptions(scope));
+	const target = { worldId, campaignId };
+	const scope = campaignId ? "campaign" : "world";
+	const entries = useQuery(trpc.world.entries.queryOptions(target));
+	const locks = useQuery(trpc.world.locks.queryOptions(target));
 
 	// "Entry changed" push: every commit refreshes the tree, a reader's open Entry reloads,
 	// an Author editing that Entry gets the stale banner instead (see EditorPane).
 	useSubscription(
-		trpc.world.events.subscriptionOptions(scope, {
+		trpc.world.events.subscriptionOptions(target, {
 			onData: (e) => {
 				if (e.type !== "committed") {
 					void queryClient.invalidateQueries({
@@ -114,7 +108,7 @@ export function Workspace({
 						meId={meId}
 						selected={selected}
 						onSelect={setSelected}
-						scope={campaignId ? "campaign" : "world"}
+						scope={scope}
 						readOnly={readOnly}
 						onCreate={(path) => {
 							const folder = path.split("/")[0] ?? "";
