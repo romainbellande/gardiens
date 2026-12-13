@@ -38,6 +38,12 @@ function CornerOrnament({ className }: { className: string }) {
   );
 }
 
+function Corners() {
+  return CORNERS.map((c) => (
+    <CornerOrnament className={c.className} key={c.key} />
+  ));
+}
+
 function Frame({
   variant = "restrained",
   className,
@@ -52,17 +58,15 @@ function Frame({
       className={cn(ornate ? "frame-ornate" : "frame-restrained", className)}
       {...props}
     >
-      {ornate &&
-        CORNERS.map((c) => (
-          <CornerOrnament className={c.className} key={c.key} />
-        ))}
+      {ornate && <Corners />}
       {children}
     </div>
   );
 }
 
 type ParchmentProps = React.ComponentProps<"article"> & {
-  /** `ornate` (darkened rim, stronger grain) is for showcase surfaces only. */
+  /** `ornate` (darkened rim, stronger grain, gilded corners) is for showcase
+   * surfaces only. */
   variant?: "ornate" | "restrained";
 };
 
@@ -70,19 +74,20 @@ type ParchmentProps = React.ComponentProps<"article"> & {
 function Parchment({
   variant = "restrained",
   className,
+  children,
   ...props
 }: ParchmentProps) {
+  const ornate = variant === "ornate";
   return (
     <article
       data-slot="parchment"
       data-variant={variant}
-      className={cn(
-        "parchment",
-        variant === "ornate" && "parchment-ornate",
-        className,
-      )}
+      className={cn("parchment", ornate && "parchment-ornate", className)}
       {...props}
-    />
+    >
+      {ornate && <Corners />}
+      {children}
+    </article>
   );
 }
 

@@ -72,7 +72,16 @@ function pickFirstAndContinue(q: ReturnType<typeof renderGamebook>) {
 test("the gamebook walks its five pages on parchment and creates the Character", async () => {
 	const q = renderGamebook();
 	await q.findByText("Page 1 sur 5");
-	expect(q.container.querySelector("[data-slot=parchment]")).not.toBeNull();
+	const parchment = q.container.querySelector("[data-slot=parchment]");
+	expect(parchment?.getAttribute("data-variant")).toBe("ornate");
+	// Gilded corners, decorative only: hidden from assistive tech.
+	const corners = parchment?.querySelectorAll(
+		":scope > [data-slot=frame-corner]",
+	);
+	expect(corners?.length).toBe(4);
+	for (const c of corners ?? []) {
+		expect(c.getAttribute("aria-hidden")).toBe("true");
+	}
 	expect(q.getByRole("heading", { level: 1 }).textContent).toBe(
 		"Votre vie d'avant",
 	);

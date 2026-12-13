@@ -266,7 +266,8 @@
       0 0 0 4px #0b0805,
       0 14px 40px rgb(0 0 0 / 0.65);
   }
-  .frame-ornate > .frame-corner {
+  .frame-ornate > .frame-corner,
+  .parchment-ornate > .frame-corner {
     position: absolute;
     width: 34px;
     height: 34px;
@@ -307,7 +308,8 @@
   }
 
   /* Ornate parchment, for showcase reading surfaces (the gamebook page):
-     the sheet darkens to --parch-edge at its rim, with a stronger grain. */
+     the sheet darkens to --parch-edge at its rim, with a stronger grain and
+     gilded corners (see Parchment). */
   .parchment-ornate {
     --grain: 0.16;
     background: radial-gradient(
