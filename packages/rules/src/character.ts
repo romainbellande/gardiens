@@ -4,7 +4,6 @@ import {
 	type AbilityScores,
 	abilityModifier,
 	fromPointBuy,
-	fromStandardArray,
 } from "./abilities";
 import {
 	armorClass,
@@ -38,14 +37,11 @@ import {
 export const PRONOUNS = ["il", "elle"] as const;
 export type Pronoun = (typeof PRONOUNS)[number];
 
-export type AbilityMethod = "standard-array" | "point-buy";
-
 export interface CharacterBuild {
 	backgroundId: string;
 	/** An array so multiclass attempts are representable, and rejected. */
 	classIds: string[];
 	speciesId: string;
-	method: AbilityMethod;
 	/** Scores before the background increases. */
 	scores: AbilityScores;
 	backgroundBonus: { plus2: Ability; plus1: Ability };
@@ -200,7 +196,6 @@ export function recommendedBuild(
 		backgroundId,
 		classIds: [classId],
 		speciesId,
-		method: "standard-array",
 		scores,
 		backgroundBonus: { plus2, plus1 },
 		skills,
@@ -308,8 +303,7 @@ export function validateBuild(build: CharacterBuild): string[] {
 	if (!lookup(SPECIES, build.speciesId))
 		errors.push(`Unknown species ${build.speciesId}`);
 	try {
-		if (build.method === "standard-array") fromStandardArray(build.scores);
-		else fromPointBuy(build.scores);
+		fromPointBuy(build.scores);
 	} catch (e) {
 		errors.push((e as Error).message);
 	}

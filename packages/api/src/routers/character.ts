@@ -41,7 +41,6 @@ const buildInput = z.object({
 	backgroundId: z.string(),
 	classIds: z.array(z.string()).min(1).max(4),
 	speciesId: z.string(),
-	method: z.enum(["standard-array", "point-buy"]),
 	scores: abilityScores,
 	backgroundBonus: z.object({ plus2: ability, plus1: ability }),
 	skills: skillIds,

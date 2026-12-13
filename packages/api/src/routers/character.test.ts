@@ -98,7 +98,6 @@ describe("character router", () => {
 				profile,
 				build: {
 					...build,
-					method: "point-buy",
 					scores: { str: 15, dex: 15, con: 15, int: 15, wis: 15, cha: 15 },
 				},
 			}),

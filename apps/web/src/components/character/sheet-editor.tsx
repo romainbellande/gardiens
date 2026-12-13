@@ -12,7 +12,6 @@ import {
 	REACTION_PREFERENCES,
 	type SkillId,
 	SPELLS,
-	STANDARD_ARRAY,
 	STARTING_PACKS,
 	validateBuild,
 } from "@gardiens/rules";
@@ -116,77 +115,31 @@ export function SheetEditor(props: Props) {
 						<CardTitle>Caractéristiques</CardTitle>
 					</CardHeader>
 					<CardContent className="space-y-4">
-						<div className="flex gap-4">
-							<Label className="gap-2">
-								<input
-									type="radio"
-									name="method"
-									disabled={locked}
-									checked={build.method === "standard-array"}
-									onChange={() => patch({ method: "standard-array" })}
-								/>
-								<Term id="standardArray">Tableau standard</Term>
-							</Label>
-							<Label className="gap-2">
-								<input
-									type="radio"
-									name="method"
-									disabled={locked}
-									checked={build.method === "point-buy"}
-									onChange={() => patch({ method: "point-buy" })}
-								/>
-								<Term id="pointBuy">Achat de points</Term>
-							</Label>
-						</div>
-						{build.method === "point-buy" && (
-							<p role="status">
-								Points dépensés : {cost ?? "?"} / {POINT_BUY_BUDGET}
-							</p>
-						)}
+						<p role="status">
+							<Term id="pointBuy">Achat de points</Term> : {cost ?? "?"} /{" "}
+							{POINT_BUY_BUDGET} points dépensés
+						</p>
 						<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
 							{ABILITIES.map((a: Ability) => (
 								<div key={a} className="space-y-1">
 									<Label htmlFor={`score-${a}`}>{fr("ability", a)}</Label>
-									{build.method === "standard-array" ? (
-										<select
-											id={`score-${a}`}
-											disabled={locked}
-											className="w-full border bg-transparent p-1"
-											value={build.scores[a]}
-											onChange={(e) =>
-												patch({
-													scores: {
-														...build.scores,
-														[a]: Number(e.target.value),
-													},
-												})
-											}
-										>
-											{STANDARD_ARRAY.map((v) => (
-												<option key={v} value={v}>
-													{v}
-												</option>
-											))}
-										</select>
-									) : (
-										<input
-											id={`score-${a}`}
-											type="number"
-											min={8}
-											max={15}
-											disabled={locked}
-											className="w-full border bg-transparent p-1"
-											value={build.scores[a]}
-											onChange={(e) =>
-												patch({
-													scores: {
-														...build.scores,
-														[a]: Number(e.target.value),
-													},
-												})
-											}
-										/>
-									)}
+									<input
+										id={`score-${a}`}
+										type="number"
+										min={8}
+										max={15}
+										disabled={locked}
+										className="w-full border bg-transparent p-1"
+										value={build.scores[a]}
+										onChange={(e) =>
+											patch({
+												scores: {
+													...build.scores,
+													[a]: Number(e.target.value),
+												},
+											})
+										}
+									/>
 									{sheet && (
 										<p>
 											Total {sheet.abilities[a]} (
