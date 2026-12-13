@@ -205,7 +205,7 @@ const RoundLoop = (() => {
   ];
 
   const DEFAULT_CONFIG = {
-    timerExploration: 120, timerCombat: 60,
+    timerEnabled: true, timerExploration: 120, timerCombat: 60,
     closeWhenAllReady: true,
     hurryEnabled: true, hurrySec: 30,
     allowChange: true,
@@ -265,8 +265,8 @@ const RoundLoop = (() => {
     const words = s.narration ? s.narration.text.split(/\s+/).length : 0;
     const readSec = words / s.config.readWpm * 60;
     const allowance = s.config.timerAfterReading ? readSec : 0;
-    s.round = { no: s.roundNo, mode: s.mode, openedAt: s.now, deadline: s.now + allowance + timerFor(s), readSec, allowance, actions: {}, choices, closedAt: null, closeReason: null, hurried: false };
-    log(s, `Round ${s.roundNo} opens (${s.mode}), timer ${fmt(timerFor(s))}${allowance ? ` + ${fmt(allowance)} to read the Narration` : ''}. Reading the last Narration takes ~${fmt(readSec)}`);
+    s.round = { no: s.roundNo, mode: s.mode, openedAt: s.now, deadline: s.config.timerEnabled ? s.now + allowance + timerFor(s) : Infinity, readSec, allowance, actions: {}, choices, closedAt: null, closeReason: null, hurried: false };
+    log(s, `Round ${s.roundNo} opens (${s.mode}), ${s.config.timerEnabled ? `timer ${fmt(timerFor(s))}` : 'no timer'}${allowance ? ` + ${fmt(allowance)} to read the Narration` : ''}. Reading the last Narration takes ~${fmt(readSec)}`);
   }
 
   function readyCount(s) { return Object.keys(s.round.actions).length; }
@@ -289,8 +289,8 @@ const RoundLoop = (() => {
     s.round.actions[playerId] = entry;
     log(s, `${player.name} ${existing ? 'changes their Action to' : 'submits'} ${entry.kind === 'written' ? 'a Written Action' : 'a Choice'}: « ${entry.text} »`);
     const missing = s.players.length - readyCount(s);
-    if (missing === 0 && s.config.closeWhenAllReady) return closeRound(s, 'everyone ready');
-    if (s.config.hurryEnabled && missing === 1 && s.players.length > 1 && s.round.deadline - s.now > s.config.hurrySec) {
+    if (missing === 0 && (s.config.closeWhenAllReady || !s.config.timerEnabled)) return closeRound(s, 'everyone ready');
+    if (s.config.timerEnabled && s.config.hurryEnabled && missing === 1 && s.players.length > 1 && s.round.deadline - s.now > s.config.hurrySec) {
       s.round.deadline = s.now + s.config.hurrySec;
       s.round.hurried = true;
       log(s, `Only one Player left: timer cut to ${fmt(s.config.hurrySec)}`);
@@ -518,7 +518,21 @@ const RoundLoop = (() => {
         s.phase = 'resolving'; s.gm.attempt = 0; s.gm.startedAt = null;
         log(s, 'A Player asks the GM to try again');
         break;
-      case 'setConfig': Object.assign(s.config, ev.patch); break;
+      case 'setConfig':
+        Object.assign(s.config, ev.patch);
+        if ('timerEnabled' in ev.patch && s.phase === 'open') {
+          s.round.deadline = s.config.timerEnabled ? s.round.openedAt + s.round.allowance + timerFor(s) : Infinity;
+          s.round.hurried = false;
+          log(s, s.config.timerEnabled ? `Timer turned on: Round closes at ${fmt(s.round.deadline)}` : 'Timer turned off: the Round waits until everyone is ready');
+        }
+        break;
+      case 'closeNow': {
+        if (s.phase !== 'open') { reject(s, 'The Round is not open.'); break; }
+        const by = s.players.find((p) => p.id === ev.playerId);
+        log(s, `${by.name} closes the Round without waiting`);
+        closeRound(s, `closed by ${by.name}`);
+        break;
+      }
       case 'setNextMode':
         s.nextMode = ev.mode;
         log(s, `Next Round will be ${ev.mode}`);
@@ -662,7 +676,16 @@ const WALKS = [
       ['Ilse picks a Choice', choice('ilse', 0)], ['Wait 25 s (hurry cut applies)', wait(25)], ['Let the timer run out', until((s) => s.phase !== 'open')],
       ['Let the Narration finish', until(narrationEnded)],
     ] },
-  { id: 'illegal', name: '7. Things that should be refused',
+  { id: 'notimer', name: '7. No timer',
+    desc: 'The Round timer is off in the settings. Two Players answer, the third has left the table. <b>Watch:</b> nothing closes the Round on its own, so someone has to. Here Aelis uses « Clore le Round » and Ilse gets the default Action. Who should be allowed to do that?',
+    setup: { playerCount: 3, config: { timerEnabled: false } },
+    steps: [
+      ['Aelis picks a Choice', choice('aelis', 0)], ['Brannoc picks a Choice', choice('brannoc', 0)],
+      ['Wait 5 minutes', wait(300)],
+      ['Aelis clicks « Clore le Round »', (s) => R.reduce(s, { type: 'closeNow', playerId: 'aelis' })],
+      ['Let the Narration finish', until(narrationEnded)],
+    ] },
+  { id: 'illegal', name: '8. Things that should be refused',
     desc: 'Pushing the edges. <b>Watch the red message:</b> changing an Action before the close is allowed (a knob), submitting while the GM resolves or narrates is refused, and an Action can never be taken back once the Round closed.',
     setup: { playerCount: 2 },
     steps: [
@@ -728,7 +751,7 @@ function renderStatus() {
   if (s.phase === 'open') {
     const left = s.round.deadline - s.now;
     const ready = Object.keys(s.round.actions).length;
-    el.innerHTML = `<div class="statusbar"><span>Round ${s.roundNo} · ${s.mode === 'combat' ? 'Combat' : 'Exploration'} · À vous de jouer (${ready}/${s.players.length} prêts)${s.round.hurried ? ' · <span style="color:var(--warn)">dernier joueur attendu</span>' : ''}</span><span class="timer ${left <= 15 ? 'low' : ''}">${fmt(left)}</span></div>${s.round.readSec ? `<div class="note" style="margin:-6px 0 10px">Lire la Narration précédente prend ~${fmt(s.round.readSec)} à ${s.config.readWpm} mots/min${s.round.allowance ? ' (ajouté au minuteur)' : ', pris sur le minuteur'}.</div>` : ''}`;
+    el.innerHTML = `<div class="statusbar"><span>Round ${s.roundNo} · ${s.mode === 'combat' ? 'Combat' : 'Exploration'} · À vous de jouer (${ready}/${s.players.length} prêts)${s.round.hurried ? ' · <span style="color:var(--warn)">dernier joueur attendu</span>' : ''}</span>${s.config.timerEnabled ? `<span class="timer ${left <= 15 ? 'low' : ''}">${fmt(left)}</span>` : `<span style="display:flex;gap:8px;align-items:center"><span class="note">sans minuteur · ${fmt(s.now - s.round.openedAt)}</span><button onclick="dispatch({ type: 'closeNow', playerId: YOU })">Clore le Round</button></span>`}</div>${s.round.readSec ? `<div class="note" style="margin:-6px 0 10px">Lire la Narration précédente prend ~${fmt(s.round.readSec)} à ${s.config.readWpm} mots/min${s.round.allowance ? ' (ajouté au minuteur)' : ', pris sur le minuteur'}.</div>` : ''}`;
   } else if (s.phase === 'resolving') {
     el.innerHTML = `<div class="statusbar wait"><span>Round ${s.roundNo} · Le Maître du jeu réfléchit…</span><span class="timer">${fmt(s.now - s.round.closedAt)}</span></div>`;
   } else if (s.phase === 'narrating') {
@@ -842,7 +865,7 @@ function renderState() {
   document.getElementById('state').innerHTML = [
     field('round', 'Round', `${s.roundNo} · ${s.mode}${s.nextMode && s.nextMode !== s.mode ? ` (next: ${s.nextMode})` : ''}`),
     field('phase', 'Phase', R.PHASE_LABEL[s.phase]),
-    field('timer', 'Timer', s.phase === 'open' ? `closes at ${fmt(s.round.deadline)} (${fmt(s.round.deadline - s.now)} left)${s.round.hurried ? ', cut by hurry' : ''}` : `closed at ${fmt(s.round.closedAt)} (${s.round.closeReason})`, false),
+    field('timer', 'Timer', s.phase === 'open' && !Number.isFinite(s.round.deadline) ? 'off: closes when everyone is ready, or when a Player closes it' : s.phase === 'open' ? `closes at ${fmt(s.round.deadline)} (${fmt(s.round.deadline - s.now)} left)${s.round.hurried ? ', cut by hurry' : ''}` : `closed at ${fmt(s.round.closedAt)} (${s.round.closeReason})`, false),
     field('ready', 'Actions in', `${ready}/${s.players.length}`),
     field('players', 'Per Player', players),
     field('gm', 'Game Master', gm, false),
@@ -853,6 +876,7 @@ function renderState() {
 }
 
 const KNOBS = [
+  ['timerEnabled', 'Round timer on', 'bool'],
   ['timerExploration', 'Timer, exploration (s)', 'number'],
   ['timerCombat', 'Timer, combat (s)', 'number'],
   ['closeWhenAllReady', 'Close as soon as everyone is ready', 'bool'],
