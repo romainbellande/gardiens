@@ -1,22 +1,24 @@
 {
-  "name": "@gardiens/api",
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts",
-    "./*": "./src/*.ts"
-  },
-  "scripts": {
-    "check-types": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@gardiens/auth": "workspace:*",
-    "@gardiens/db": "workspace:*",
-    "@trpc/client": "catalog:",
-    "@trpc/server": "catalog:",
-    "zod": "catalog:"
-  },
-  "devDependencies": {
-    "@gardiens/config": "workspace:*",
-    "typescript": "catalog:"
-  }
+	"name": "@gardiens/api",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"check-types": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@gardiens/auth": "workspace:*",
+		"@gardiens/db": "workspace:*",
+		"@gardiens/lore": "workspace:*",
+		"@trpc/client": "catalog:",
+		"drizzle-orm": "catalog:",
+		"@trpc/server": "catalog:",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@gardiens/config": "workspace:*",
+		"typescript": "catalog:"
+	}
 }
