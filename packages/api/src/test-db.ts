@@ -59,6 +59,7 @@ const DEFAULTS: Record<string, Row> = {
 	},
 	campaignPlayer: { leftAt: null },
 	campaignInvite: { revokedAt: null },
+	inheritanceConflict: { status: "open" },
 	character: {
 		validated: false,
 		locked: false,
