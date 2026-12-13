@@ -281,6 +281,21 @@ export class LoreStore {
 		});
 	}
 
+	/** Paths of Entries (`*.md`) changed between `commit` and HEAD, Authors' edits included. */
+	async changedSince(id: string, commit: string): Promise<string[]> {
+		const out = await this.git(this.repoDir(id), [
+			"diff",
+			"--name-only",
+			"--diff-filter=AM",
+			`${commit}..HEAD`,
+			"--",
+			"*.md",
+		]);
+		return out
+			.split("\n")
+			.filter((p) => p && typeof locateEntry(p, this.scope) !== "string");
+	}
+
 	/**
 	 * Fold every commit after `from` into one commit (a Round's single GM commit).
 	 * Returns the new HEAD, or `from` when nothing changed since.
