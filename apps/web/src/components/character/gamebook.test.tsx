@@ -46,11 +46,9 @@ afterEach(() => {
 	calls.adopt = [];
 });
 
-function renderGamebook() {
+function renderGamebook(page = () => <Gamebook campaignId="camp-1" />) {
 	const router = createRouter({
-		routeTree: createRootRoute({
-			component: () => <Gamebook campaignId="camp-1" />,
-		}),
+		routeTree: createRootRoute({ component: page }),
 		history: createMemoryHistory({ initialEntries: ["/"] }),
 	});
 	return render(
@@ -128,11 +126,15 @@ test("« Je veux jouer tout de suite » opens the ready-made Characters on parch
 	expect(q.getByText("Page 1 sur 5")).toBeTruthy();
 });
 
-test("the missing-Campaign message sits on the same parchment", () => {
-	const q = render(<NoCampaign />);
-	expect(q.getByRole("heading", { level: 1 }).textContent).toBe(
-		"Aucune Campagne indiquée",
-	);
+test("the missing-Campaign message sits on the same parchment", async () => {
+	const q = renderGamebook(NoCampaign);
+	const heading = await q.findByRole("heading", { level: 1 });
+	expect(heading.textContent).toBe("Aucune Campagne indiquée");
+	expect(
+		q
+			.getByRole("link", { name: "Retour au tableau de bord" })
+			.getAttribute("href"),
+	).toBe("/dashboard");
 	expect(
 		q.container
 			.querySelector("[data-slot=parchment]")
