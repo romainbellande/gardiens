@@ -236,3 +236,28 @@ describe("frontmatter and path rules", () => {
 		await write("journal/places/le-gue/etape.md", { title: "X", summary: "" });
 	});
 });
+
+describe("malformed files on disk", () => {
+	test("listEntries skips a hand-edited file with broken frontmatter", async () => {
+		const store = new LoreStore(root);
+		await store.createWorld("w1", "Eldoria", author);
+		await store.writeEntry(
+			"w1",
+			"npcs/ok.md",
+			{ frontmatter: { title: "Ok", summary: "" }, body: "" },
+			author,
+		);
+		await Bun.write(join(root, "w1", "npcs", "bad.md"), "no frontmatter\n");
+		await Bun.spawn(["git", "add", "-A"], {
+			cwd: join(root, "w1"),
+			// clean env: a hook-provided GIT_INDEX_FILE would hit the real repo
+			env: { PATH: process.env.PATH ?? "", HOME: root },
+		}).exited;
+		const paths = (await store.listEntries("w1")).map((e) => e.path);
+		expect(paths).toContain("npcs/ok.md");
+		expect(paths).not.toContain("npcs/bad.md");
+		await expect(store.readEntry("w1", "npcs/bad.md")).rejects.toBeInstanceOf(
+			LoreValidationError,
+		);
+	});
+});

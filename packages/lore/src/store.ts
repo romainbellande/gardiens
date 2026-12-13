@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
@@ -19,7 +19,7 @@ export type Author = { name: string; email: string };
 
 export type EntrySummary = {
 	path: string;
-	/** Top-level folder (the Entry's kind, or "journal" / "overview.md"'s root). */
+	/** First path segment: a kind folder, "journal" (any journal/<kind>/ entry) or "overview.md". */
 	folder: string;
 	title: string;
 	summary: string;
@@ -35,6 +35,20 @@ export type Entry = {
 export type WriteResult = { commitId: string; warnings: LoreWarning[] };
 
 const WORLD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const exists = (path: string): Promise<boolean> =>
+	stat(path).then(
+		() => true,
+		() => false,
+	);
+
+/** Narrow parsed on-disk YAML (hand edits can break it) to the fields we rely on. */
+function asFrontmatter(data: unknown): Frontmatter | undefined {
+	const fm = data as Partial<Frontmatter> | null | undefined;
+	return typeof fm?.title === "string" && typeof fm.summary === "string"
+		? (fm as Frontmatter)
+		: undefined;
+}
 
 /** One git repository per World under `root`, written only through this store. */
 export class LoreStore {
@@ -76,7 +90,11 @@ export class LoreStore {
 		return out.trim();
 	}
 
-	/** Serialize writes per World so concurrent saves never interleave git commands. */
+	/**
+	 * Serialize writes per World so concurrent saves never interleave git commands.
+	 * `tail` is the queue's end (errors swallowed so one failure doesn't block the next);
+	 * the map entry is dropped once the queue drains, so idle Worlds hold no memory.
+	 */
 	private locked<T>(worldId: string, fn: () => Promise<T>): Promise<T> {
 		const run = (this.locks.get(worldId) ?? Promise.resolve()).then(fn, fn);
 		const tail = run.catch(() => {});
@@ -117,29 +135,29 @@ export class LoreStore {
 	): Promise<string> {
 		const dir = this.repoDir(worldId);
 		return this.locked(worldId, async () => {
-			if (
-				await stat(dir).then(
-					() => true,
-					() => false,
-				)
-			) {
+			if (await exists(dir)) {
 				throw new LoreValidationError([
 					{ field: "worldId", message: "World already exists" },
 				]);
 			}
 			const overview = validateEntry(OVERVIEW_PATH, { title, summary: "" }, "");
-			await mkdir(dir, { recursive: true });
-			await this.git(dir, ["init", "-q", "-b", "main"]);
-			for (const kind of KINDS) {
-				await Bun.write(join(dir, kind, ".gitkeep"), "");
-				await Bun.write(join(dir, JOURNAL_FOLDER, kind, ".gitkeep"), "");
+			try {
+				await mkdir(dir, { recursive: true });
+				await this.git(dir, ["init", "-q", "-b", "main"]);
+				for (const kind of KINDS) {
+					await Bun.write(join(dir, kind, ".gitkeep"), "");
+					await Bun.write(join(dir, JOURNAL_FOLDER, kind, ".gitkeep"), "");
+				}
+				await Bun.write(
+					join(dir, OVERVIEW_PATH),
+					serializeEntry(overview.frontmatter, ""),
+				);
+				await this.git(dir, ["add", "-A"]);
+				return await this.commit(dir, "lore: create World", author);
+			} catch (error) {
+				await rm(dir, { recursive: true, force: true }); // no orphaned half-created repo
+				throw error;
 			}
-			await Bun.write(
-				join(dir, OVERVIEW_PATH),
-				serializeEntry(overview.frontmatter, ""),
-			);
-			await this.git(dir, ["add", "-A"]);
-			return this.commit(dir, "lore: create World", author);
 		});
 	}
 
@@ -153,7 +171,8 @@ export class LoreStore {
 			const loc = locateEntry(path);
 			if (typeof loc === "string") continue;
 			const { data } = parseEntry(await readFile(join(dir, path), "utf8"));
-			const fm = data as Frontmatter;
+			const fm = asFrontmatter(data);
+			if (!fm) continue; // malformed hand-edited file: skip rather than break the listing
 			out.push({
 				path,
 				folder: path.split("/")[0] as string,
@@ -174,7 +193,12 @@ export class LoreStore {
 			throw new LoreNotFoundError(`Entry ${path}`);
 		});
 		const { data, body } = parseEntry(content);
-		return { path, frontmatter: data as Frontmatter, body, content };
+		const frontmatter = asFrontmatter(data);
+		if (!frontmatter)
+			throw new LoreValidationError([
+				{ field: "frontmatter", message: `${path} has invalid frontmatter` },
+			]);
+		return { path, frontmatter, body, content };
 	}
 
 	/** Validate, write and commit one Entry attributed to `author`. Returns the commit id (HEAD if nothing changed). */
@@ -191,17 +215,8 @@ export class LoreStore {
 			input.body,
 		);
 		return this.locked(worldId, async () => {
-			if (
-				!(await stat(dir).then(
-					() => true,
-					() => false,
-				))
-			)
-				throw new LoreNotFoundError("World");
-			const existed = await stat(join(dir, path)).then(
-				() => true,
-				() => false,
-			);
+			if (!(await exists(dir))) throw new LoreNotFoundError("World");
+			const existed = await exists(join(dir, path));
 			await mkdir(dirname(join(dir, path)), { recursive: true });
 			await Bun.write(join(dir, path), serializeEntry(frontmatter, input.body));
 			await this.git(dir, ["add", "--", path]);
