@@ -181,10 +181,25 @@ export async function runScribeTurn(
 					break turnLoop;
 				}
 				used++;
+				// A hung tool must not outlive the deadline: race it against the clock.
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const output = await Promise.race([
+					execute(call),
+					new Promise<null>((resolve) => {
+						timer = setTimeout(
+							() => resolve(null),
+							Math.max(1, deadline - now()),
+						);
+					}),
+				]).finally(() => clearTimeout(timer));
+				if (output === null) {
+					stoppedBy = "time";
+					break turnLoop;
+				}
 				messages.push({
 					role: "tool",
 					toolCallId: call.id,
-					content: await execute(call),
+					content: output,
 				});
 			}
 		}

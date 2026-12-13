@@ -173,24 +173,39 @@ export const scribeRouter = router({
 						})),
 					},
 				);
-				const [row] = await ctx.db
-					.insert(scribeTurn)
-					.values({
-						id: crypto.randomUUID(),
-						threadId: thread.id,
-						userMessage: input.message,
-						reply: result.reply,
-						summary: result.summary.join("\n"),
-						status: result.error ? "failed" : "done",
-						error: result.error ?? null,
-						commitId: result.commitId,
-						stoppedBy: result.stoppedBy ?? null,
-						warnings: result.warnings,
-						toolCalls: result.toolCalls,
-						usage: result.usage,
-					})
-					.returning();
-				if (!row) throw new Error("Scribe turn insert returned no row");
+				let row: typeof scribeTurn.$inferSelect | undefined;
+				try {
+					[row] = await ctx.db
+						.insert(scribeTurn)
+						.values({
+							id: crypto.randomUUID(),
+							threadId: thread.id,
+							userMessage: input.message,
+							reply: result.reply,
+							summary: result.summary.join("\n"),
+							status: result.error ? "failed" : "done",
+							error: result.error ?? null,
+							commitId: result.commitId,
+							stoppedBy: result.stoppedBy ?? null,
+							warnings: result.warnings,
+							toolCalls: result.toolCalls,
+							usage: result.usage,
+						})
+						.returning();
+					if (!row) throw new Error("Scribe turn insert returned no row");
+				} catch (error) {
+					// No turn row means no Undo button: revert the commit instead of orphaning it.
+					if (result.commitId)
+						await ctx.sessions
+							.undoCommit(
+								input.worldId,
+								result.commitId,
+								`lore: revert Scribe turn ${result.commitId.slice(0, 7)} (not recorded)`,
+								author,
+							)
+							.catch(() => {});
+					throw error;
+				}
 				for (const p of result.proposals)
 					await ctx.db.insert(scribeProposal).values({
 						id: crypto.randomUUID(),

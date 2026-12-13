@@ -1,6 +1,7 @@
 import { fold, indexLine, leaksSecret, ToolError } from "@gardiens/gm";
 import {
 	type Entry,
+	extractLinks,
 	isProtected,
 	JOURNAL_FOLDER,
 	LoreLockedError,
@@ -336,6 +337,11 @@ export const scribeTools: ScribeTool[] = [
 					"A Journal path starts with journal/<kind>/, e.g. journal/places/le-gue.md",
 				);
 			validateEntry(a.path, { title: a.title, summary: a.summary }, a.body);
+			const outside = extractLinks(a.body).find((l) => !isJournal(l));
+			if (outside)
+				throw new ToolError(
+					`A Journal draft links only to Journal Entries, not to ${outside}`,
+				);
 			await assertNoLeak(ctx, a);
 			ctx.proposals.push({ kind: "journal", ...a });
 			ctx.changes.push(
