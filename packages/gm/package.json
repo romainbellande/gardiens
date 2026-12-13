@@ -1,0 +1,21 @@
+{
+	"name": "@gardiens/gm",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"check-types": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@gardiens/lore": "workspace:*",
+		"@gardiens/rules": "workspace:*",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@gardiens/config": "workspace:*",
+		"@types/bun": "catalog:",
+		"typescript": "catalog:"
+	}
+}
