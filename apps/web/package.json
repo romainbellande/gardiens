@@ -13,6 +13,7 @@
 	},
 	"dependencies": {
 		"@gardiens/api": "workspace:*",
+		"@gardiens/rules": "workspace:*",
 		"@gardiens/ui": "workspace:*",
 		"@tailwindcss/vite": "^4.3.5",
 		"@tanstack/react-form": "^1.33.5",

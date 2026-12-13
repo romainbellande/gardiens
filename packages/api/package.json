@@ -12,6 +12,7 @@
 		"@gardiens/auth": "workspace:*",
 		"@gardiens/db": "workspace:*",
 		"@gardiens/lore": "workspace:*",
+		"@gardiens/rules": "workspace:*",
 		"@trpc/client": "catalog:",
 		"drizzle-orm": "catalog:",
 		"@trpc/server": "catalog:",

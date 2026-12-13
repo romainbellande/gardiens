@@ -43,6 +43,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@gardiens/api": "workspace:*",
+        "@gardiens/rules": "workspace:*",
         "@gardiens/ui": "workspace:*",
         "@tailwindcss/vite": "^4.3.5",
         "@tanstack/react-form": "^1.33.5",
@@ -85,6 +86,7 @@
         "@gardiens/auth": "workspace:*",
         "@gardiens/db": "workspace:*",
         "@gardiens/lore": "workspace:*",
+        "@gardiens/rules": "workspace:*",
         "@trpc/client": "catalog:",
         "@trpc/server": "catalog:",
         "drizzle-orm": "catalog:",
@@ -117,6 +119,7 @@
     "packages/db": {
       "name": "@gardiens/db",
       "dependencies": {
+        "@gardiens/rules": "workspace:*",
         "drizzle-orm": "catalog:",
         "pg": "^8.23.1",
         "zod": "catalog:",
