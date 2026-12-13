@@ -38,7 +38,7 @@ import { ProfileFields } from "./profile-fields";
 const STEPS = ["background", "class", "species", "name", "backstory"] as const;
 
 /** The gamebook's page: ornate parchment, centred, narrow enough to read. */
-export function GamebookPage({ children }: { children: ReactNode }) {
+function GamebookPage({ children }: { children: ReactNode }) {
 	return (
 		<main className="screen-enter mx-auto w-full max-w-[44rem] px-3 py-6 sm:px-4 sm:py-8">
 			<Parchment
@@ -60,6 +60,32 @@ function PageTitle({ children }: { children: ReactNode }) {
 				<span>❦</span>
 			</div>
 		</>
+	);
+}
+
+/** A gamebook page offering one Choice per item; `describe` words each. */
+function ChoicePage<T extends { id: string }>(props: {
+	title: ReactNode;
+	items: readonly T[];
+	selectedId: string;
+	onPick: (id: string) => void;
+	describe: (item: T) => { title: string; text: string; detail: string };
+}) {
+	return (
+		<section>
+			<PageTitle>{props.title}</PageTitle>
+			<div className="choices">
+				{props.items.map((item, i) => (
+					<Choice
+						key={item.id}
+						number={i + 1}
+						selected={props.selectedId === item.id}
+						onPick={() => props.onPick(item.id)}
+						{...props.describe(item)}
+					/>
+				))}
+			</div>
+		</section>
 	);
 }
 
@@ -182,66 +208,48 @@ export function Gamebook({ campaignId }: { campaignId: string }) {
 			</header>
 
 			{current === "background" && (
-				<section>
-					<PageTitle>Votre vie d'avant</PageTitle>
-					<div className="choices">
-						{BACKGROUNDS.map((b, i) => (
-							<Choice
-								key={b.id}
-								number={i + 1}
-								selected={backgroundId === b.id}
-								onPick={() => setBackgroundId(b.id)}
-								text={BACKGROUND_PAGES[b.id] ?? ""}
-								title={fr("background", b.id)}
-								detail={b.skills.map((s) => fr("skill", s)).join(", ")}
-							/>
-						))}
-					</div>
-				</section>
+				<ChoicePage
+					title="Votre vie d'avant"
+					items={BACKGROUNDS}
+					selectedId={backgroundId}
+					onPick={setBackgroundId}
+					describe={(b) => ({
+						title: fr("background", b.id),
+						text: BACKGROUND_PAGES[b.id] ?? "",
+						detail: b.skills.map((s) => fr("skill", s)).join(", "),
+					})}
+				/>
 			)}
 			{current === "class" && (
-				<section>
-					<PageTitle>Une bête vous attaque. Que faites-vous&nbsp;?</PageTitle>
-					<div className="choices">
-						{CLASSES.map((c, i) => (
-							<Choice
-								key={c.id}
-								number={i + 1}
-								selected={classId === c.id}
-								onPick={() => setClassId(c.id)}
-								text={CLASS_PAGES[c.id] ?? ""}
-								title={fr("class", c.id)}
-								detail={`dé de vie d${c.hitDie}, sauvegardes ${c.savingThrows.map((a) => fr("ability", a)).join(" et ")}`}
-							/>
-						))}
-					</div>
-				</section>
+				<ChoicePage
+					title={<>Une bête vous attaque. Que faites-vous&nbsp;?</>}
+					items={CLASSES}
+					selectedId={classId}
+					onPick={setClassId}
+					describe={(c) => ({
+						title: fr("class", c.id),
+						text: CLASS_PAGES[c.id] ?? "",
+						detail: `dé de vie d${c.hitDie}, sauvegardes ${c.savingThrows.map((a) => fr("ability", a)).join(" et ")}`,
+					})}
+				/>
 			)}
 			{current === "species" && (
-				<section>
-					<PageTitle>Qui êtes-vous&nbsp;?</PageTitle>
-					<div className="choices">
-						{SPECIES.map((s, i) => (
-							<Choice
-								key={s.id}
-								number={i + 1}
-								selected={speciesId === s.id}
-								onPick={() => setSpeciesId(s.id)}
-								text={SPECIES_PAGES[s.id] ?? ""}
-								title={fr("species", s.id)}
-								detail={
-									s.id === "human"
-										? "un don d'origine en plus"
-										: "trait d'espèce"
-								}
-							/>
-						))}
-					</div>
-				</section>
+				<ChoicePage
+					title={<>Qui êtes-vous&nbsp;?</>}
+					items={SPECIES}
+					selectedId={speciesId}
+					onPick={setSpeciesId}
+					describe={(s) => ({
+						title: fr("species", s.id),
+						text: SPECIES_PAGES[s.id] ?? "",
+						detail:
+							s.id === "human" ? "un don d'origine en plus" : "trait d'espèce",
+					})}
+				/>
 			)}
 			{current === "name" && (
 				<section className="mb-8">
-					<PageTitle>Comment vous appelle-t-on ?</PageTitle>
+					<PageTitle>Comment vous appelle-t-on&nbsp;?</PageTitle>
 					<ProfileFields
 						profile={profile}
 						onChange={setProfile}
@@ -264,7 +272,7 @@ export function Gamebook({ campaignId }: { campaignId: string }) {
 				</section>
 			)}
 
-			<nav aria-label="Pages" className="flex flex-wrap items-center gap-3">
+			<div className="flex flex-wrap items-center gap-3">
 				{step > 0 && (
 					<Button
 						variant="outline"
@@ -302,7 +310,7 @@ export function Gamebook({ campaignId }: { campaignId: string }) {
 				>
 					Je veux jouer tout de suite
 				</Button>
-			</nav>
+			</div>
 		</GamebookPage>
 	);
 }
