@@ -375,3 +375,153 @@ describe("boot recovery", () => {
 		).toEqual([]);
 	});
 });
+
+describe("agent turn", () => {
+	const scribe = { name: "Scribe", email: "scribe@gardiens.local" };
+	const fm = (title: string) => ({ title, summary: "" });
+
+	test("several writes land as exactly one commit attributed to the agent", async () => {
+		const before = await commitCount();
+		const turn = sessions.beginTurn("w1", ada, scribe);
+		await turn.write(
+			"npcs/aldric.md",
+			{ frontmatter: fm("Aldric"), body: "v1" },
+			false,
+		);
+		await turn.write(
+			"places/forge.md",
+			{ frontmatter: fm("Forge"), body: "new" },
+			true,
+		);
+		expect(await commitCount()).toBe(before);
+		const { commitId } = await turn.commit("scribe: turn");
+		expect(commitId).toMatch(/^[0-9a-f]{40}$/);
+		expect(await commitCount()).toBe(before + 1);
+		expect(await store.pathsOfCommit("w1", commitId as string)).toEqual([
+			"npcs/aldric.md",
+			"places/forge.md",
+		]);
+		const log = Bun.spawnSync(["git", "log", "-1", "--format=%an|%B"], {
+			cwd: join(root, "w1"),
+			env: { PATH: process.env.PATH ?? "" },
+		});
+		expect(log.stdout.toString()).toContain("Scribe|scribe: turn");
+		expect(log.stdout.toString()).toContain("Requested-by: Ada <ada@x.io>");
+	});
+
+	test("takes over the Author's lock (committing their session first) and releases it after", async () => {
+		await sessions.open("w1", "npcs/aldric.md", ada);
+		await sessions.save(
+			"w1",
+			"npcs/aldric.md",
+			ada,
+			source("Aldric", "ada typed"),
+		);
+		const before = await commitCount();
+		const turn = sessions.beginTurn("w1", ada, scribe);
+		await turn.write(
+			"npcs/aldric.md",
+			{ frontmatter: fm("Aldric"), body: "ada typed + scribe" },
+			false,
+		);
+		expect(await commitCount()).toBe(before + 1); // the Author's own session, committed apart
+		expect(sessions.locks("w1").map((l) => l.holder)).toEqual(["Scribe"]);
+		await expect(
+			sessions.heartbeat("w1", "npcs/aldric.md", ada),
+		).rejects.toBeInstanceOf(LoreLockedError);
+		await turn.commit("scribe: turn");
+		expect(sessions.locks("w1")).toEqual([]);
+		expect(await commitCount()).toBe(before + 2);
+		expect((await store.readEntry("w1", "npcs/aldric.md")).body).toBe(
+			"ada typed + scribe",
+		);
+	});
+
+	test("an Entry another Author is editing is refused", async () => {
+		await sessions.open("w1", "npcs/aldric.md", bob);
+		const turn = sessions.beginTurn("w1", ada, scribe);
+		const err = await turn
+			.write("npcs/aldric.md", { frontmatter: fm("Aldric"), body: "x" }, false)
+			.catch((e) => e);
+		expect(err).toBeInstanceOf(LoreLockedError);
+		expect(err.message).toBe("Bob is editing");
+	});
+
+	test("a rejected write leaves no lock behind", async () => {
+		const turn = sessions.beginTurn("w1", ada, scribe);
+		await expect(
+			turn.write(
+				"npcs/new.md",
+				{ frontmatter: { summary: "" }, body: "x" },
+				true,
+			),
+		).rejects.toThrow();
+		expect(sessions.locks("w1")).toEqual([]);
+	});
+
+	test("abort restores edited Entries, drops new ones and commits nothing", async () => {
+		const before = await commitCount();
+		const turn = sessions.beginTurn("w1", ada, scribe);
+		await turn.write(
+			"npcs/aldric.md",
+			{ frontmatter: fm("Aldric"), body: "changed" },
+			false,
+		);
+		await turn.write(
+			"places/forge.md",
+			{ frontmatter: fm("Forge"), body: "new" },
+			true,
+		);
+		await turn.abort();
+		expect(await commitCount()).toBe(before);
+		expect((await store.readEntry("w1", "npcs/aldric.md")).body).toBe("v0");
+		await expect(store.readEntry("w1", "places/forge.md")).rejects.toThrow();
+		expect(sessions.locks("w1")).toEqual([]);
+	});
+
+	test("undo reverts only the turn's changes and keeps later commits", async () => {
+		const turn = sessions.beginTurn("w1", ada, scribe);
+		await turn.write(
+			"npcs/aldric.md",
+			{ frontmatter: fm("Aldric"), body: "scribe" },
+			false,
+		);
+		const { commitId } = await turn.commit("scribe: turn");
+		await sessions.writeEntry(
+			"w1",
+			"places/forge.md",
+			{ frontmatter: fm("Forge"), body: "later" },
+			ada,
+		);
+		await sessions.undoCommit("w1", commitId as string, "lore: undo", ada);
+		expect((await store.readEntry("w1", "npcs/aldric.md")).body).toBe("v0");
+		expect((await store.readEntry("w1", "places/forge.md")).body).toBe("later");
+		await expect(
+			sessions.undoCommit("w1", commitId as string, "lore: undo", ada),
+		).rejects.toThrow();
+	});
+
+	test("undo is refused when later work overlaps the turn", async () => {
+		const turn = sessions.beginTurn("w1", ada, scribe);
+		await turn.write(
+			"npcs/aldric.md",
+			{ frontmatter: fm("Aldric"), body: "scribe" },
+			false,
+		);
+		const { commitId } = await turn.commit("scribe: turn");
+		await sessions.writeEntry(
+			"w1",
+			"npcs/aldric.md",
+			{ frontmatter: fm("Aldric"), body: "ada later" },
+			ada,
+		);
+		const before = await commitCount();
+		await expect(
+			sessions.undoCommit("w1", commitId as string, "lore: undo", ada),
+		).rejects.toThrow("cannot be undone");
+		expect(await commitCount()).toBe(before);
+		expect((await store.readEntry("w1", "npcs/aldric.md")).body).toBe(
+			"ada later",
+		);
+	});
+});

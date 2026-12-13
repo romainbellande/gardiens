@@ -56,6 +56,30 @@ export type LockInfo = {
 
 type Lease = { holder: Holder; expiresAt: number };
 
+/** The id an agent acting for an Author holds locks under, so tabs of that Author read "X is editing". */
+const agentId = (author: Author & { id: string }) => `agent:${author.id}`;
+
+/**
+ * An agent (the Scribe) working for one Author as a single unit: its writes are staged, take
+ * over the Author's edit locks, and land as exactly one commit (or none, on `abort`).
+ */
+export interface LoreTurn {
+	list(): ReturnType<LoreStore["listEntries"]>;
+	read(path: string): Promise<Entry>;
+	/** Stage a write (no commit) under the lock; returns the soft warnings. */
+	write(
+		path: string,
+		input: { frontmatter: unknown; body: string },
+		create: boolean,
+	): Promise<{ warnings: LoreWarning[] }>;
+	/** Paths staged so far. */
+	readonly touched: ReadonlySet<string>;
+	/** One commit of everything staged, then release the locks. `commitId` is null when nothing changed. */
+	commit(message: string): Promise<{ commitId: string | null }>;
+	/** Drop everything staged and release the locks. */
+	abort(): Promise<void>;
+}
+
 /**
  * Edit locks and editing sessions over a LoreStore.
  * One Holder edits an Entry at a time; the lock is a lease renewed by every save or heartbeat.
@@ -177,6 +201,125 @@ export class LoreSessions {
 			sessions: [...taken.sessions],
 		});
 		return taken.sessions;
+	}
+
+	/**
+	 * Start an agent turn for `author` (see LoreTurn). Staging an Entry takes over the lock the
+	 * Author holds on it (their open session is committed first, so the turn commit holds only the
+	 * agent's work); an Entry locked by another Author is refused. The turn's one commit is
+	 * attributed to `agent` on the Author's behalf.
+	 */
+	beginTurn(
+		worldId: string,
+		author: Author & { id: string },
+		agent: Author,
+	): LoreTurn {
+		const holder: Holder = {
+			id: agentId(author),
+			name: agent.name,
+			email: agent.email,
+		};
+		const touched = new Set<string>();
+		const keys = new Set<string>();
+		const renew = () => {
+			for (const key of keys) {
+				const lease = this.leases.get(key);
+				if (lease) lease.expiresAt = this.now() + this.leaseMs();
+			}
+		};
+		const free = (path: string) => {
+			const key = LoreSessions.key(worldId, path);
+			this.leases.delete(key);
+			keys.delete(key);
+			this.emit({ type: "lock", worldId, path, holder: null });
+		};
+		const finish = () => {
+			for (const key of [...keys]) free(LoreSessions.split(key)[1]);
+		};
+		return {
+			list: () => this.store.listEntries(worldId),
+			read: (path) => this.store.readEntry(worldId, path),
+			touched,
+			write: async (path, input, create) => {
+				this.assertNotTaken(worldId);
+				const key = LoreSessions.key(worldId, path);
+				await this.lapseIfExpired(key);
+				const existing = this.leases.get(key);
+				const ours = existing && sameHolder(existing.holder, holder);
+				if (existing && !ours) {
+					if (existing.holder.id !== author.id)
+						throw lockedBy(existing.holder, holder);
+					await this.release(key, existing); // the Author's own session: commit it, hand over
+				}
+				if (!ours) {
+					this.leases.set(key, {
+						holder,
+						expiresAt: this.now() + this.leaseMs(),
+					});
+					keys.add(key);
+					this.emit({ type: "lock", worldId, path, holder: holder.name });
+				}
+				try {
+					const result = await this.store.stageEntry(
+						worldId,
+						path,
+						input,
+						create,
+					);
+					touched.add(path);
+					renew();
+					return { warnings: result.warnings };
+				} catch (error) {
+					if (!touched.has(path)) free(path);
+					throw error;
+				}
+			},
+			commit: async (message) => {
+				try {
+					const paths = [...touched];
+					const commitId = await this.store.commitPaths(
+						worldId,
+						paths,
+						`${message}\n\nRequested-by: ${author.name} <${author.email}>`,
+						agent,
+					);
+					if (commitId) this.announce(worldId, paths, commitId, holder);
+					return { commitId };
+				} finally {
+					finish();
+				}
+			},
+			abort: async () => {
+				try {
+					await this.store.discardPaths(worldId, [...touched]);
+				} finally {
+					finish();
+				}
+			},
+		};
+	}
+
+	/**
+	 * Undo one earlier commit with a new commit; later commits stay. Refused while another Author
+	 * edits one of its Entries or when later changes overlap it.
+	 */
+	async undoCommit(
+		worldId: string,
+		commit: string,
+		message: string,
+		holder: Holder,
+	): Promise<{ commitId: string }> {
+		this.assertNotTaken(worldId);
+		const paths = await this.store.pathsOfCommit(worldId, commit);
+		for (const path of paths) await this.guard(worldId, path, holder);
+		const commitId = await this.store.revertCommit(
+			worldId,
+			commit,
+			message,
+			holder,
+		);
+		this.announce(worldId, paths, commitId, holder);
+		return { commitId };
 	}
 
 	/** Active locks of a World (for the tree badges). */
