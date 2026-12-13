@@ -25,8 +25,16 @@ All the Characters of one Campaign.
 _Avoid_: group, team
 
 **Host**:
-A Player who owns a Campaign and changes its settings.
+A Player who owns a Campaign: issues and revokes invite links, changes settings, starts, pauses, resumes and ends it, and removes Players or hands the role on. When the Host leaves, the role passes to the longest-standing remaining Player.
 _Avoid_: admin, owner, DM
+
+**Invite link**:
+A revocable link the Host issues; following it joins a Campaign (1 to 5 Players).
+_Avoid_: invitation code
+
+**Shelved Character**:
+A Character whose Player left the Campaign. It stays in the Party's record and is reclaimed when that Player rejoins.
+_Avoid_: deleted Character, orphan
 
 **Round**:
 One cycle in which every Player submits an Action and the Game Master resolves them all in a single Narration.

@@ -19,6 +19,7 @@ import { z } from "zod";
 
 import type { Context } from "../context";
 import { protectedProcedure, router } from "../index";
+import { assertNotEnded, memberOf } from "./campaign";
 
 type Authed = Context & { session: NonNullable<Context["session"]> };
 type Row = typeof character.$inferSelect;
@@ -121,24 +122,9 @@ async function owned(ctx: Authed, id: string): Promise<Row> {
 
 /** A Character is made inside a live Campaign the caller currently plays in. */
 async function joinedCampaign(ctx: Authed, campaignId: string) {
-	const member = await ctx.db.query.campaignPlayer.findFirst({
-		where: {
-			campaignId,
-			userId: ctx.session.user.id,
-			leftAt: { isNull: true },
-		},
-	});
-	const found =
-		member &&
-		(await ctx.db.query.campaign.findFirst({ where: { id: campaignId } }));
-	if (!found)
-		throw new TRPCError({ code: "NOT_FOUND", message: "Campaign not found" });
-	if (found.status === "ended")
-		throw new TRPCError({
-			code: "PRECONDITION_FAILED",
-			message: "The Campaign has ended",
-		});
-	return found;
+	const { campaign } = await memberOf(ctx, campaignId);
+	assertNotEnded(campaign);
+	return campaign;
 }
 
 async function insert(
@@ -289,7 +275,9 @@ export const characterRouter = router({
 				.update(character)
 				.set({
 					validated: true,
-					...(joined.status === "lobby" ? {} : { locked: true }),
+					...(joined.status === "lobby"
+						? {}
+						: { locked: true, level: joined.partyLevel }),
 				})
 				.where(eq(character.id, row.id))
 				.returning();

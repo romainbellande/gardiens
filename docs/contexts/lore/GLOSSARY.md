@@ -21,7 +21,7 @@ A Campaign's own copy of its World's Lore, into which the Game Master writes.
 _Avoid_: fork, save
 
 **Author**:
-A human who writes Lore.
+A human who writes Lore. Authorship of a World is flat-equal (every Author has the same rights) and a World always keeps at least one Author; a Campaign's Lore follows its World's current Authors.
 _Avoid_: editor, admin, world-builder
 
 **Scribe**:
