@@ -8,6 +8,7 @@ import { trpc } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/worlds/$worldId")({
 	component: WorldWorkspace,
+	staticData: { compactShell: true },
 });
 
 const DESKTOP = "(min-width: 1024px)";
