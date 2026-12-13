@@ -15,7 +15,6 @@ function RouteComponent() {
 	const queryClient = useQueryClient();
 	const [name, setName] = useState("");
 
-	const privateData = useQuery(trpc.privateData.queryOptions());
 	const worlds = useQuery(trpc.world.list.queryOptions());
 	const create = useMutation(
 		trpc.world.create.mutationOptions({
@@ -32,7 +31,6 @@ function RouteComponent() {
 		<div className="grid gap-4 p-4">
 			<h1>Tableau de bord</h1>
 			<p>Bienvenue {session.data?.user.name}</p>
-			<p>API : {privateData.data?.message}</p>
 			<section className="grid max-w-md gap-2">
 				<h2 className="font-medium">Mes Mondes</h2>
 				<ul>
