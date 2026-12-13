@@ -23,6 +23,7 @@
         "@gardiens/api": "workspace:*",
         "@gardiens/auth": "workspace:*",
         "@gardiens/db": "workspace:*",
+        "@gardiens/gm": "workspace:*",
         "@gardiens/lore": "workspace:*",
         "@hono/trpc-server": "^0.4.2",
         "@trpc/server": "catalog:",
@@ -94,6 +95,7 @@
         "@gardiens/gm": "workspace:*",
         "@gardiens/lore": "workspace:*",
         "@gardiens/rules": "workspace:*",
+        "@gardiens/scribe": "workspace:*",
         "@trpc/client": "catalog:",
         "@trpc/server": "catalog:",
         "drizzle-orm": "catalog:",
@@ -166,6 +168,19 @@
     },
     "packages/rules": {
       "name": "@gardiens/rules",
+      "devDependencies": {
+        "@gardiens/config": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/scribe": {
+      "name": "@gardiens/scribe",
+      "dependencies": {
+        "@gardiens/gm": "workspace:*",
+        "@gardiens/lore": "workspace:*",
+        "zod": "catalog:",
+      },
       "devDependencies": {
         "@gardiens/config": "workspace:*",
         "@types/bun": "catalog:",
@@ -379,6 +394,8 @@
     "@gardiens/lore": ["@gardiens/lore@workspace:packages/lore"],
 
     "@gardiens/rules": ["@gardiens/rules@workspace:packages/rules"],
+
+    "@gardiens/scribe": ["@gardiens/scribe@workspace:packages/scribe"],
 
     "@gardiens/ui": ["@gardiens/ui@workspace:packages/ui"],
 

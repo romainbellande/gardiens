@@ -1,0 +1,21 @@
+{
+	"name": "@gardiens/scribe",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"check-types": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@gardiens/gm": "workspace:*",
+		"@gardiens/lore": "workspace:*",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@gardiens/config": "workspace:*",
+		"@types/bun": "catalog:",
+		"typescript": "catalog:"
+	}
+}
