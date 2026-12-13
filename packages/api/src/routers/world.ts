@@ -72,8 +72,53 @@ export async function ownedWorld(ctx: Authed, worldId: string) {
 	return found;
 }
 
+/**
+ * The Lore an Author works on: the World's, or one of its Campaigns' when `campaignId`
+ * is given. Only Authors of the World get in; an ended Campaign is read-only.
+ */
+export async function loreScope(
+	ctx: Authed,
+	input: { worldId: string; campaignId?: string },
+) {
+	await ownedWorld(ctx, input.worldId);
+	if (!input.campaignId)
+		return {
+			id: input.worldId,
+			store: ctx.lore,
+			sessions: ctx.sessions,
+			readOnly: false,
+		};
+	const found = await ctx.db.query.campaign.findFirst({
+		where: { id: input.campaignId, worldId: input.worldId },
+	});
+	if (!found)
+		throw new TRPCError({ code: "NOT_FOUND", message: "Campaign not found" });
+	return {
+		id: found.id,
+		store: ctx.campaignLore,
+		sessions: ctx.campaignSessions,
+		readOnly: found.status === "ended",
+	};
+}
+
+/** Like `loreScope`, for calls that change Lore: refused on an ended Campaign. */
+async function writableScope(
+	ctx: Authed,
+	input: { worldId: string; campaignId?: string },
+) {
+	const scope = await loreScope(ctx, input);
+	if (scope.readOnly)
+		throw new TRPCError({
+			code: "PRECONDITION_FAILED",
+			message: "The Campaign has ended",
+		});
+	return scope;
+}
+
 const worldInput = z.object({
 	worldId: z.string().min(1),
+	/** Work on this Campaign's Lore instead of the World's. */
+	campaignId: z.string().min(1).optional(),
 	/** Per-tab id sent by the web app; a lock is held by one user in one tab. */
 	sessionId: z.string().min(1).max(64).optional(),
 });
@@ -182,22 +227,22 @@ export const worldRouter = router({
 	entries: protectedProcedure
 		.input(worldInput)
 		.query(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
-			return loreCall(() => ctx.lore.listEntries(input.worldId));
+			const scope = await loreScope(ctx, input);
+			return loreCall(() => scope.store.listEntries(scope.id));
 		}),
 
 	entry: protectedProcedure.input(pathInput).query(async ({ ctx, input }) => {
-		await ownedWorld(ctx, input.worldId);
-		return loreCall(() => ctx.lore.readEntry(input.worldId, input.path));
+		const scope = await loreScope(ctx, input);
+		return loreCall(() => scope.store.readEntry(scope.id, input.path));
 	}),
 
 	writeEntry: protectedProcedure
 		.input(pathInput.extend({ frontmatter: z.unknown(), body: z.string() }))
 		.mutation(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
+			const scope = await writableScope(ctx, input);
 			return loreCall(() =>
-				ctx.sessions.writeEntry(
-					input.worldId,
+				scope.sessions.writeEntry(
+					scope.id,
 					input.path,
 					{ frontmatter: input.frontmatter, body: input.body },
 					holderOf(ctx, input),
@@ -208,10 +253,10 @@ export const worldRouter = router({
 	createEntry: protectedProcedure
 		.input(pathInput.extend({ frontmatter: z.unknown(), body: z.string() }))
 		.mutation(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
+			const scope = await writableScope(ctx, input);
 			return loreCall(() =>
-				ctx.sessions.createEntry(
-					input.worldId,
+				scope.sessions.createEntry(
+					scope.id,
 					input.path,
 					{ frontmatter: input.frontmatter, body: input.body },
 					holderOf(ctx, input),
@@ -221,17 +266,17 @@ export const worldRouter = router({
 
 	/** Active edit locks, for the tree badges. */
 	locks: protectedProcedure.input(worldInput).query(async ({ ctx, input }) => {
-		await ownedWorld(ctx, input.worldId);
-		return ctx.sessions.locks(input.worldId);
+		const scope = await loreScope(ctx, input);
+		return scope.sessions.locks(scope.id);
 	}),
 
 	/** Enter edit mode: takes the lock (CONFLICT "X is editing" if held) and returns the Entry. */
 	openEdit: protectedProcedure
 		.input(pathInput)
 		.mutation(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
+			const scope = await writableScope(ctx, input);
 			return loreCall(() =>
-				ctx.sessions.open(input.worldId, input.path, holderOf(ctx, input)),
+				scope.sessions.open(scope.id, input.path, holderOf(ctx, input)),
 			);
 		}),
 
@@ -239,10 +284,10 @@ export const worldRouter = router({
 	saveDraft: protectedProcedure
 		.input(pathInput.extend({ content: z.string() }))
 		.mutation(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
+			const scope = await writableScope(ctx, input);
 			return loreCall(() =>
-				ctx.sessions.save(
-					input.worldId,
+				scope.sessions.save(
+					scope.id,
 					input.path,
 					holderOf(ctx, input),
 					input.content,
@@ -253,9 +298,9 @@ export const worldRouter = router({
 	heartbeat: protectedProcedure
 		.input(pathInput)
 		.mutation(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
+			const scope = await writableScope(ctx, input);
 			return loreCall(() =>
-				ctx.sessions.heartbeat(input.worldId, input.path, holderOf(ctx, input)),
+				scope.sessions.heartbeat(scope.id, input.path, holderOf(ctx, input)),
 			);
 		}),
 
@@ -263,21 +308,21 @@ export const worldRouter = router({
 	closeEdit: protectedProcedure
 		.input(pathInput.extend({ content: z.string().optional() }))
 		.mutation(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
+			const scope = await loreScope(ctx, input);
 			return loreCall(() =>
-				ctx.sessions.close(
-					input.worldId,
+				scope.sessions.close(
+					scope.id,
 					input.path,
 					holderOf(ctx, input),
-					input.content,
+					scope.readOnly ? undefined : input.content,
 				),
 			);
 		}),
 
 	/** Entries linking to `path`: shown in the links panel and before a delete. */
 	inbound: protectedProcedure.input(pathInput).query(async ({ ctx, input }) => {
-		await ownedWorld(ctx, input.worldId);
-		return loreCall(() => ctx.lore.inboundLinks(input.worldId, input.path));
+		const scope = await loreScope(ctx, input);
+		return loreCall(() => scope.store.inboundLinks(scope.id, input.path));
 	}),
 
 	renameEntry: protectedProcedure
@@ -285,10 +330,10 @@ export const worldRouter = router({
 			worldInput.extend({ from: z.string().min(1), to: z.string().min(1) }),
 		)
 		.mutation(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
+			const scope = await writableScope(ctx, input);
 			return loreCall(() =>
-				ctx.sessions.renameEntry(
-					input.worldId,
+				scope.sessions.renameEntry(
+					scope.id,
 					input.from,
 					input.to,
 					holderOf(ctx, input),
@@ -299,13 +344,9 @@ export const worldRouter = router({
 	deleteEntry: protectedProcedure
 		.input(pathInput)
 		.mutation(async ({ ctx, input }) => {
-			await ownedWorld(ctx, input.worldId);
+			const scope = await writableScope(ctx, input);
 			return loreCall(() =>
-				ctx.sessions.deleteEntry(
-					input.worldId,
-					input.path,
-					holderOf(ctx, input),
-				),
+				scope.sessions.deleteEntry(scope.id, input.path, holderOf(ctx, input)),
 			);
 		}),
 
@@ -315,11 +356,11 @@ export const worldRouter = router({
 		input,
 		signal,
 	}) {
-		await ownedWorld(ctx, input.worldId);
+		const scope = await loreScope(ctx, input);
 		const queue: LoreEvent[] = [];
 		let wake: (() => void) | undefined;
-		const stop = ctx.sessions.subscribe((event) => {
-			if (event.worldId !== input.worldId) return;
+		const stop = scope.sessions.subscribe((event) => {
+			if (event.worldId !== scope.id) return;
 			queue.push(event);
 			wake?.();
 		});

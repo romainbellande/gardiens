@@ -44,3 +44,67 @@ test("tree shows French kind labels, lock and protected badges, and per-kind cre
 	fireEvent.click(getByRole("button", { name: "Créer" }));
 	expect(created).toEqual(["places/vieux-port.md"]);
 });
+
+const campaignEntries = [
+	...entries,
+	{
+		path: "campaign/so-far.md",
+		folder: "campaign",
+		title: "Jusqu'ici",
+		protected: false,
+	},
+	{
+		path: "journal/npcs/homme.md",
+		folder: "journal",
+		title: "Un homme",
+		protected: false,
+	},
+];
+
+test("Campaign scope shows campaign/ and Journal entries under French labels", () => {
+	const { getByText, queryByText } = render(
+		<EntryTree
+			entries={campaignEntries}
+			locks={[]}
+			meId="u1"
+			scope="campaign"
+			onSelect={() => {}}
+			onCreate={() => {}}
+		/>,
+	);
+	expect(getByText("Campagne")).toBeTruthy();
+	expect(getByText("Personnages")).toBeTruthy();
+	expect(getByText("Journal")).toBeTruthy();
+	expect(getByText("Jusqu'ici")).toBeTruthy();
+	// journal/npcs/ reads with the kind's French label
+	expect(getByText("PNJ/")).toBeTruthy();
+});
+
+test("World scope never shows the Campaign-only folders", () => {
+	const { queryByText } = render(
+		<EntryTree
+			entries={entries}
+			locks={[]}
+			meId="u1"
+			onSelect={() => {}}
+			onCreate={() => {}}
+		/>,
+	);
+	expect(queryByText("Campagne")).toBeNull();
+	expect(queryByText("Personnages")).toBeNull();
+});
+
+test("an ended Campaign offers no entry creation", () => {
+	const { queryAllByRole } = render(
+		<EntryTree
+			entries={campaignEntries}
+			locks={[]}
+			meId="u1"
+			scope="campaign"
+			readOnly
+			onSelect={() => {}}
+			onCreate={() => {}}
+		/>,
+	);
+	expect(queryAllByRole("button", { name: /Entrée/ })).toHaveLength(0);
+});

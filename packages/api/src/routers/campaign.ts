@@ -358,6 +358,17 @@ export const campaignRouter = router({
 			return Object.keys(values).length ? setCampaign(ctx, c.id, values) : c;
 		}),
 
+	/** The Campaigns started from a World, for its Authors (the workspace scope switch). */
+	forWorld: protectedProcedure
+		.input(z.object({ worldId: z.string().min(1) }))
+		.query(async ({ ctx, input }) => {
+			await ownedWorld(ctx, input.worldId);
+			const rows = await ctx.db.query.campaign.findMany({
+				where: { worldId: input.worldId },
+			});
+			return rows.map((c) => ({ id: c.id, name: c.name, status: c.status }));
+		}),
+
 	/** Campaign Lore for the World's current Authors, ended Campaigns included (for Promotion). */
 	lore: protectedProcedure.input(idInput).query(async ({ ctx, input }) => {
 		const found = await ctx.db.query.campaign.findFirst({

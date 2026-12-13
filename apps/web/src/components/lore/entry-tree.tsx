@@ -20,6 +20,10 @@ type Props = {
 	selected?: string;
 	onSelect: (path: string) => void;
 	onCreate: (path: string) => void;
+	/** Default "world"; Campaign Lore also shows `campaign/` and `characters/`. */
+	scope?: "world" | "campaign";
+	/** An ended Campaign: nothing can be created. */
+	readOnly?: boolean;
 };
 
 function Badges({
@@ -60,8 +64,10 @@ export function EntryTree({
 	selected,
 	onSelect,
 	onCreate,
+	scope = "world",
+	readOnly = false,
 }: Props) {
-	const tree = buildTree(entries);
+	const tree = buildTree(entries, scope);
 	const lockOf = (path: string) => locks.find((l) => l.path === path);
 	const [creating, setCreating] = useState<string>();
 	const [name, setName] = useState("");
@@ -94,7 +100,7 @@ export function EntryTree({
 						style={{ paddingLeft: `${depth * 0.75 + 0.5}rem` }}
 						className="text-muted-foreground py-1 text-xs"
 					>
-						{node.name}/
+						{node.label ?? node.name}/
 					</div>
 					{node.children.map((c) => renderNode(c, depth + 1))}
 				</>
@@ -114,7 +120,7 @@ export function EntryTree({
 								{folder}/
 							</span>
 						</h3>
-						{folder !== "journal" && (
+						{folder !== "journal" && !readOnly && (
 							<Button
 								variant="ghost"
 								size="xs"

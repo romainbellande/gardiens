@@ -10,6 +10,9 @@ import { useEditSession } from "./use-edit-session";
 
 type Props = {
 	worldId: string;
+	campaignId?: string;
+	/** An ended Campaign: no edit, rename or delete. */
+	readOnly?: boolean;
 	path: string;
 	meId: string;
 	locks: LockRow[];
@@ -29,6 +32,8 @@ const bodyOf = (content: string) => {
 
 export function EditorPane({
 	worldId,
+	campaignId,
+	readOnly = false,
 	path,
 	meId,
 	locks,
@@ -36,7 +41,7 @@ export function EditorPane({
 	changeSignal,
 	onMoved,
 }: Props) {
-	const s = useEditSession(worldId, path);
+	const s = useEditSession(worldId, campaignId, path);
 	const { markChanged } = s;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: react to each new signal only
 	useEffect(() => {
@@ -67,13 +72,21 @@ export function EditorPane({
 							<Button
 								size="sm"
 								onClick={s.startEdit}
-								disabled={s.busy || heldByOther}
+								disabled={s.busy || heldByOther || readOnly}
 							>
 								Modifier
 							</Button>
 						)}
 					</span>
 				</div>
+				{readOnly && (
+					<p
+						role="status"
+						className="bg-muted text-muted-foreground border-b px-3 py-1 text-sm"
+					>
+						Campagne terminée : lecture seule.
+					</p>
+				)}
 				{lockedBy && !s.editing && (
 					<p
 						role="status"
@@ -145,11 +158,12 @@ export function EditorPane({
 			</section>
 			<Inspector
 				worldId={worldId}
+				campaignId={campaignId}
 				path={path}
 				content={s.content}
 				onContentChange={s.editing ? s.setContent : undefined}
 				existing={existing}
-				canMove={!s.editing && !heldByOther}
+				canMove={!s.editing && !heldByOther && !readOnly}
 				onMoved={onMoved}
 			/>
 		</div>

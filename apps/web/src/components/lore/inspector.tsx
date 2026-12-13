@@ -14,6 +14,7 @@ import { TAB_ID } from "./lore-queries";
 type Fm = Record<string, unknown>;
 type Props = {
 	worldId: string;
+	campaignId?: string;
 	path: string;
 	content: string;
 	/** Present only while the Author holds the lock. */
@@ -113,11 +114,14 @@ function FrontmatterForm({
 
 function LinksPanel({
 	worldId,
+	campaignId,
 	path,
 	content,
 	existing,
-}: Pick<Props, "worldId" | "path" | "content" | "existing">) {
-	const inbound = useQuery(trpc.world.inbound.queryOptions({ worldId, path }));
+}: Pick<Props, "worldId" | "campaignId" | "path" | "content" | "existing">) {
+	const inbound = useQuery(
+		trpc.world.inbound.queryOptions({ worldId, campaignId, path }),
+	);
 	const outbound = extractLinks(content);
 	return (
 		<div className="grid gap-3 text-sm">
@@ -151,15 +155,16 @@ function LinksPanel({
 
 function FileActions({
 	worldId,
+	campaignId,
 	path,
 	canMove,
 	onMoved,
-}: Pick<Props, "worldId" | "path" | "canMove" | "onMoved">) {
+}: Pick<Props, "worldId" | "campaignId" | "path" | "canMove" | "onMoved">) {
 	const [renaming, setRenaming] = useState(false);
 	const [target, setTarget] = useState(path);
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	const inbound = useQuery({
-		...trpc.world.inbound.queryOptions({ worldId, path }),
+		...trpc.world.inbound.queryOptions({ worldId, campaignId, path }),
 		enabled: confirmDelete,
 	});
 	const rename = useMutation(
@@ -199,6 +204,7 @@ function FileActions({
 						e.preventDefault();
 						rename.mutate({
 							worldId,
+							campaignId,
 							from: path,
 							to: target,
 							sessionId: TAB_ID,
@@ -260,7 +266,7 @@ function FileActions({
 							size="sm"
 							disabled={remove.isPending || inbound.isLoading}
 							onClick={() =>
-								remove.mutate({ worldId, path, sessionId: TAB_ID })
+								remove.mutate({ worldId, campaignId, path, sessionId: TAB_ID })
 							}
 						>
 							Supprimer

@@ -7,4 +7,7 @@ export type Context = {
 	db: Database;
 	lore: LoreStore;
 	sessions: LoreSessions;
+	/** The same repositories read as Campaign Lore (`campaign/` and `characters/` folders allowed). */
+	campaignLore: LoreStore;
+	campaignSessions: LoreSessions;
 };

@@ -24,28 +24,30 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 	const queryClient = useQueryClient();
 	const [selected, setSelected] = useState<string>();
 	const [changeSignal, setChangeSignal] = useState(0);
-	const entries = useQuery(trpc.world.entries.queryOptions({ worldId }));
-	const locks = useQuery(trpc.world.locks.queryOptions({ worldId }));
+	const [campaignId, setCampaignId] = useState<string>();
+	const campaigns = useQuery(trpc.campaign.forWorld.queryOptions({ worldId }));
+	const campaign = campaigns.data?.find((c) => c.id === campaignId);
+	const readOnly = campaign?.status === "ended";
+	const scope = { worldId, campaignId };
+	const entries = useQuery(trpc.world.entries.queryOptions(scope));
+	const locks = useQuery(trpc.world.locks.queryOptions(scope));
 
 	// "Entry changed" push: every commit refreshes the tree, a reader's open Entry reloads,
 	// an Author editing that Entry gets the stale banner instead (see EditorPane).
 	useSubscription(
-		trpc.world.events.subscriptionOptions(
-			{ worldId },
-			{
-				onData: (e) => {
-					if (e.type !== "committed") {
-						void queryClient.invalidateQueries({
-							queryKey: trpc.world.locks.queryKey(),
-						});
-						return;
-					}
-					invalidateLore(queryClient);
-					if (selected && e.paths.includes(selected) && e.by !== meId)
-						setChangeSignal((n) => n + 1);
-				},
+		trpc.world.events.subscriptionOptions(scope, {
+			onData: (e) => {
+				if (e.type !== "committed") {
+					void queryClient.invalidateQueries({
+						queryKey: trpc.world.locks.queryKey(),
+					});
+					return;
+				}
+				invalidateLore(queryClient);
+				if (selected && e.paths.includes(selected) && e.by !== meId)
+					setChangeSignal((n) => n + 1);
 			},
-		),
+		}),
 	);
 
 	const create = useMutation(
@@ -70,8 +72,19 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 					<select
 						className="bg-background border-input rounded-sm border px-1 py-0.5"
 						aria-label="Portée"
+						value={campaignId ?? ""}
+						onChange={(e) => {
+							setCampaignId(e.target.value || undefined);
+							setSelected(undefined);
+						}}
 					>
-						<option>Monde : {worldName}</option>
+						<option value="">Monde : {worldName}</option>
+						{campaigns.data?.map((c) => (
+							<option key={c.id} value={c.id}>
+								Campagne : {c.name}
+								{c.status === "ended" ? " (terminée)" : ""}
+							</option>
+						))}
 					</select>
 				</label>
 				<div role="tablist" className="flex gap-3">
@@ -98,10 +111,13 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 						meId={meId}
 						selected={selected}
 						onSelect={setSelected}
+						scope={campaignId ? "campaign" : "world"}
+						readOnly={readOnly}
 						onCreate={(path) => {
 							const folder = path.split("/")[0] ?? "";
 							create.mutate({
 								worldId,
+								campaignId,
 								path,
 								frontmatter: { title: titleFromPath(path), summary: "" },
 								body: templateFor(folder),
@@ -111,8 +127,10 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 				</div>
 				{selected ? (
 					<EditorPane
-						key={selected}
+						key={`${campaignId ?? "world"}:${selected}`}
 						worldId={worldId}
+						campaignId={campaignId}
+						readOnly={readOnly}
 						path={selected}
 						meId={meId}
 						locks={locks.data ?? []}
