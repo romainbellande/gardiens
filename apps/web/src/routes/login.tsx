@@ -1,21 +1,16 @@
 import { Frame } from "@gardiens/ui/components/frame";
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import SignInForm from "@/components/sign-in-form";
 import SignUpForm from "@/components/sign-up-form";
 import TitleLayout from "@/components/title-layout";
-import { authClient } from "@/lib/auth-client";
+import { redirectIfSignedIn } from "@/lib/redirect-if-signed-in";
 
 export const Route = createFileRoute("/login")({
 	staticData: { bareShell: true },
 	validateSearch: (search: Record<string, unknown>): { mode?: "signup" } =>
 		search.mode === "signup" ? { mode: "signup" } : {},
-	beforeLoad: async () => {
-		const session = await authClient.getSession();
-		if (session.data) {
-			throw redirect({ to: "/dashboard" });
-		}
-	},
+	beforeLoad: redirectIfSignedIn,
 	component: RouteComponent,
 });
 

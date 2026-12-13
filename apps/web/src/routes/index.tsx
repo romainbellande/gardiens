@@ -1,19 +1,14 @@
 import { buttonVariants } from "@gardiens/ui/components/button";
 import { Emblem } from "@gardiens/ui/components/emblem";
 import { Frame } from "@gardiens/ui/components/frame";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
 import TitleLayout from "@/components/title-layout";
-import { authClient } from "@/lib/auth-client";
+import { redirectIfSignedIn } from "@/lib/redirect-if-signed-in";
 
 export const Route = createFileRoute("/")({
 	staticData: { bareShell: true },
-	beforeLoad: async () => {
-		const session = await authClient.getSession();
-		if (session.data) {
-			throw redirect({ to: "/dashboard" });
-		}
-	},
+	beforeLoad: redirectIfSignedIn,
 	component: HomeComponent,
 });
 
