@@ -17,3 +17,21 @@ export class LoreNotFoundError extends Error {
 		this.name = "LoreNotFoundError";
 	}
 }
+
+/** Another holder has the Entry's edit lock ("X is editing"). */
+export class LoreLockedError extends Error {
+	readonly holder: string;
+	constructor(holder: string) {
+		super(`${holder} is editing`);
+		this.name = "LoreLockedError";
+		this.holder = holder;
+	}
+}
+
+/** The caller no longer holds the lock (lease lapsed or taken over). */
+export class LoreLockLostError extends Error {
+	constructor(path: string) {
+		super(`The edit lock on ${path} was lost`);
+		this.name = "LoreLockLostError";
+	}
+}

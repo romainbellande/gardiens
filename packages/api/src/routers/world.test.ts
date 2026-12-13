@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { LoreStore } from "@gardiens/lore";
+import { LoreSessions, LoreStore } from "@gardiens/lore";
 
 import type { Context } from "../context";
 import { appRouter } from "./index";
@@ -35,10 +35,13 @@ function fakeDb(rows: Row[]) {
 
 let root: string;
 let rows: Row[];
+let lore: LoreStore;
+let sessions: LoreSessions;
 const caller = (userId: string) =>
 	appRouter.createCaller({
 		db: fakeDb(rows),
-		lore: new LoreStore(root),
+		lore,
+		sessions,
 		session: {
 			user: { id: userId, name: `User ${userId}`, email: `${userId}@x.io` },
 		},
@@ -47,6 +50,8 @@ const caller = (userId: string) =>
 beforeEach(async () => {
 	root = await mkdtemp(join(tmpdir(), "api-lore-"));
 	rows = [];
+	lore = new LoreStore(root);
+	sessions = new LoreSessions(lore);
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -95,5 +100,62 @@ describe("world router", () => {
 			.world.entries({ worldId: w.id })
 			.catch((e) => e);
 		expect(err.code).toBe("NOT_FOUND");
+	});
+
+	test("edit session: lock, autosave, one commit on close, contention", async () => {
+		const a = caller("u1");
+		const w = await a.world.create({ name: "Eldoria" });
+		await a.world.createEntry({
+			worldId: w.id,
+			path: "npcs/aldric.md",
+			frontmatter: { title: "Aldric", summary: "" },
+			body: "v0",
+		});
+		const opened = await a.world.openEdit({
+			worldId: w.id,
+			path: "npcs/aldric.md",
+		});
+		expect(opened.entry.body).toBe("v0");
+		expect(await a.world.locks({ worldId: w.id })).toMatchObject([
+			{ path: "npcs/aldric.md", holder: "User u1" },
+		]);
+		const saved = await a.world.saveDraft({
+			worldId: w.id,
+			path: "npcs/aldric.md",
+			content: '---\ntitle: Aldric\nsummary: ""\n---\nv1',
+		});
+		expect(saved.warnings).toEqual([]);
+		await a.world.heartbeat({ worldId: w.id, path: "npcs/aldric.md" });
+		await a.world.closeEdit({ worldId: w.id, path: "npcs/aldric.md" });
+		expect(
+			(await a.world.entry({ worldId: w.id, path: "npcs/aldric.md" })).body,
+		).toBe("v1");
+		expect(await a.world.locks({ worldId: w.id })).toEqual([]);
+	});
+
+	test("rename returns the rewritten inbound links", async () => {
+		const a = caller("u1");
+		const w = await a.world.create({ name: "Eldoria" });
+		await a.world.createEntry({
+			worldId: w.id,
+			path: "npcs/aldric.md",
+			frontmatter: { title: "Aldric", summary: "" },
+			body: "",
+		});
+		await a.world.createEntry({
+			worldId: w.id,
+			path: "places/forge.md",
+			frontmatter: { title: "Forge", summary: "" },
+			body: "[A](/npcs/aldric.md)",
+		});
+		expect(
+			await a.world.inbound({ worldId: w.id, path: "npcs/aldric.md" }),
+		).toEqual(["places/forge.md"]);
+		const res = await a.world.renameEntry({
+			worldId: w.id,
+			from: "npcs/aldric.md",
+			to: "npcs/forgeron.md",
+		});
+		expect(res.rewritten).toEqual(["places/forge.md"]);
 	});
 });
