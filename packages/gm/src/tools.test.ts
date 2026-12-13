@@ -288,6 +288,23 @@ describe("game tools", () => {
 			expect(s.combat.order?.[s.combat.turn ?? 0]).toBe(order[2]);
 		});
 
+		test("a creature downed on its own turn is skipped, not stuck", async () => {
+			const { s, call } = await goblinFight();
+			await call("start_combat", {});
+			const order = s.combat.order as string[];
+			await call("roll_effect", {
+				targetId: order[0],
+				effect: "damage",
+				count: 10,
+				sides: 12,
+				bonus: 20,
+			});
+			const r = await call("take_turn", { creatureId: order[0] });
+			expect(r.ok).toBe(true);
+			expect(r.result?.action).toBe("skip");
+			expect(s.combat.order?.[s.combat.turn ?? 0]).toBe(order[1]);
+		});
+
 		test("end_combat clears the cursor", async () => {
 			const { s, call } = await goblinFight();
 			await call("start_combat", {});

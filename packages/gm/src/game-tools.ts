@@ -443,8 +443,16 @@ export const gameTools = [
 				throw new ToolError(
 					`It is ${current}'s turn, not ${a.creatureId}'s. Initiative order: ${order.join(", ")}`,
 				);
-			if (!isUp(ctx, current))
-				throw new ToolError(`${current} is down and cannot take a turn`);
+			if (!isUp(ctx, current)) {
+				// Downed mid-turn: lose the turn instead of blocking the cursor.
+				advanceTurn(ctx);
+				return {
+					turn: current,
+					action: "skip",
+					round: combat.round,
+					next: combatOrder(ctx)[combat.turn ?? 0],
+				};
+			}
 			const outcome = a.targetId
 				? resolveAttack(ctx, {
 						attackerId: current,

@@ -55,7 +55,7 @@ export type CreatureState = {
 /**
  * The combat turn cursor. `order` is the initiative order (creature ids, highest first) and
  * `turn` indexes the creature whose turn is current. States stored before the cursor existed
- * have neither field, so read them through `combatOrder` and `combatTurn`.
+ * have neither field, so default `order` to `[]` and `turn` to 0 when reading them.
  */
 export type CombatState = {
 	active: boolean;
