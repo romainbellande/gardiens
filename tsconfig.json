@@ -1,0 +1,3 @@
+{
+  "extends": "@gardiens/config/tsconfig.base.json"
+}
