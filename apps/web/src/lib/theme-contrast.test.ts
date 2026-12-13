@@ -51,8 +51,23 @@ function ratio(a: string, b: string): number {
 	return ((hi as number) + 0.05) / ((lo as number) + 0.05);
 }
 
+/** Flattens `fg` drawn at `alpha` over `bg` into one hex colour. */
+function blend(fg: string, bg: string, alpha: number): string {
+	const channel = (hex: string, i: number) =>
+		Number.parseInt(hex.slice(i, i + 2), 16);
+	return `#${[1, 3, 5]
+		.map((i) =>
+			Math.round(alpha * channel(fg, i) + (1 - alpha) * channel(bg, i))
+				.toString(16)
+				.padStart(2, "0"),
+		)
+		.join("")}`;
+}
+
 const PARCH_DARKEST = root["parch-edge"] as string;
 const PARCH_FLAT = root["parch-flat"] as string;
+// The selected Choice tints parchment with oxblood at 8% (globals.css).
+const CHOICE_SELECTED = blend(root.oxblood as string, PARCH_DARKEST, 0.08);
 
 const pairs: [string, string, string, number][] = [
 	["text on leather", root.foreground as string, root.leather as string, 4.5],
@@ -126,6 +141,20 @@ const pairs: [string, string, string, number][] = [
 		1.5,
 	],
 	["parchment focus ring", parchment.ring as string, PARCH_DARKEST, 3],
+	["ink on selected Choice", parchment.ink as string, CHOICE_SELECTED, 4.5],
+	[
+		"muted ink on selected Choice",
+		parchment["muted-foreground"] as string,
+		CHOICE_SELECTED,
+		4.5,
+	],
+	["selected Choice marker", parchment.oxblood as string, CHOICE_SELECTED, 3],
+	[
+		"selected Choice numeral",
+		root["parch-quote"] as string,
+		root.oxblood as string,
+		4.5,
+	],
 ];
 
 for (const [name, fg, bg, min] of pairs) {

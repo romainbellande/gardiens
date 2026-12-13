@@ -61,12 +61,26 @@ function Frame({
   );
 }
 
+type ParchmentProps = React.ComponentProps<"article"> & {
+  /** `ornate` (darkened rim, stronger grain) is for showcase surfaces only. */
+  variant?: "ornate" | "restrained";
+};
+
 /** Reading surface: ink on parchment, oxblood accent, dark focus ring. */
-function Parchment({ className, ...props }: React.ComponentProps<"article">) {
+function Parchment({
+  variant = "restrained",
+  className,
+  ...props
+}: ParchmentProps) {
   return (
     <article
       data-slot="parchment"
-      className={cn("parchment", className)}
+      data-variant={variant}
+      className={cn(
+        "parchment",
+        variant === "ornate" && "parchment-ornate",
+        className,
+      )}
       {...props}
     />
   );
