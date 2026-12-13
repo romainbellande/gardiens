@@ -382,23 +382,20 @@ export class LoreStore {
 		mustBeNew: boolean,
 	): Promise<WriteResult> {
 		const dir = this.repoDir(worldId);
-		const { frontmatter, warnings } = validateEntry(
+		const checked = validateEntry(
 			path,
 			input.frontmatter,
 			input.body,
 			this.scope,
 		);
 		return this.locked(worldId, async () => {
-			if (!(await exists(dir))) throw new LoreNotFoundError("World");
-			const existed = await exists(join(dir, path));
-			if (existed && mustBeNew)
-				throw new LoreValidationError([
-					{ field: "path", message: "Entry already exists" },
-				]);
-			await mkdir(dirname(join(dir, path)), { recursive: true });
-			const content = serializeEntry(frontmatter, input.body);
-			await Bun.write(join(dir, path), content);
-			warnings.push(...(await this.lint(dir, content)));
+			const { existed, warnings } = await this.place(
+				dir,
+				path,
+				checked,
+				input.body,
+				mustBeNew,
+			);
 			await this.git(dir, ["add", "--", path]);
 			const dirty = await this.git(dir, ["status", "--porcelain", "--", path]);
 			if (!dirty)
@@ -413,6 +410,143 @@ export class LoreStore {
 				author,
 			);
 			return { commitId, warnings };
+		});
+	}
+
+	/** Write the working file of a validated Entry (inside the World's write queue); commits nothing. */
+	private async place(
+		dir: string,
+		path: string,
+		checked: { frontmatter: Frontmatter; warnings: LoreWarning[] },
+		body: string,
+		mustBeNew: boolean,
+	): Promise<{ existed: boolean; warnings: LoreWarning[] }> {
+		if (!(await exists(dir))) throw new LoreNotFoundError("World");
+		const existed = await exists(join(dir, path));
+		if (existed && mustBeNew)
+			throw new LoreValidationError([
+				{ field: "path", message: "Entry already exists" },
+			]);
+		await mkdir(dirname(join(dir, path)), { recursive: true });
+		const content = serializeEntry(checked.frontmatter, body);
+		await Bun.write(join(dir, path), content);
+		return {
+			existed,
+			warnings: [...checked.warnings, ...(await this.lint(dir, content))],
+		};
+	}
+
+	/**
+	 * Validate and write an Entry's working file without committing it, so several Entries can
+	 * land in one commit (`commitPaths`) or be dropped (`discardPaths`). A turn's building block.
+	 */
+	async stageEntry(
+		worldId: string,
+		path: string,
+		input: { frontmatter: unknown; body: string },
+		mustBeNew: boolean,
+	): Promise<{ existed: boolean; warnings: LoreWarning[] }> {
+		const dir = this.repoDir(worldId);
+		const checked = validateEntry(
+			path,
+			input.frontmatter,
+			input.body,
+			this.scope,
+		);
+		return this.locked(worldId, () =>
+			this.place(dir, path, checked, input.body, mustBeNew),
+		);
+	}
+
+	/** Commit the working files of `paths` as one commit. `null` when none of them changed. */
+	async commitPaths(
+		worldId: string,
+		paths: string[],
+		message: string,
+		author: Author,
+	): Promise<string | null> {
+		const dir = this.repoDir(worldId);
+		return this.locked(worldId, async () => {
+			if (paths.length === 0) return null;
+			await this.git(dir, ["add", "--", ...paths]);
+			if (!(await this.git(dir, ["status", "--porcelain", "--", ...paths])))
+				return null;
+			return this.commit(dir, message, author);
+		});
+	}
+
+	/** Drop uncommitted working-file changes of `paths`: restore them to HEAD, remove the new ones. */
+	async discardPaths(worldId: string, paths: string[]): Promise<void> {
+		const dir = this.repoDir(worldId);
+		await this.locked(worldId, async () => {
+			for (const path of paths) {
+				const tracked = await this.git(dir, [
+					"cat-file",
+					"-e",
+					`HEAD:${path}`,
+				]).then(
+					() => true,
+					() => false,
+				);
+				if (tracked)
+					await this.git(dir, ["checkout", "-q", "HEAD", "--", path]);
+				else await rm(join(dir, path), { force: true });
+			}
+		});
+	}
+
+	/** The `*.md` paths a commit changed. */
+	async pathsOfCommit(worldId: string, commit: string): Promise<string[]> {
+		const out = await this.git(this.repoDir(worldId), [
+			"diff-tree",
+			"--no-commit-id",
+			"--name-only",
+			"-r",
+			commit,
+			"--",
+			"*.md",
+		]);
+		return out.split("\n").filter(Boolean);
+	}
+
+	/**
+	 * Undo one commit with a new commit that reverts only that commit's changes; later commits
+	 * stay. Refused (nothing changes) when later work touched the same text.
+	 */
+	async revertCommit(
+		worldId: string,
+		commit: string,
+		message: string,
+		author: Author,
+	): Promise<string> {
+		const dir = this.repoDir(worldId);
+		return this.locked(worldId, async () => {
+			const env = {
+				GIT_AUTHOR_NAME: author.name,
+				GIT_AUTHOR_EMAIL: author.email,
+				GIT_COMMITTER_NAME: author.name,
+				GIT_COMMITTER_EMAIL: author.email,
+			};
+			try {
+				await this.git(dir, ["revert", "--no-commit", commit], env);
+			} catch {
+				await this.git(dir, ["revert", "--abort"]).catch(() => {});
+				await this.git(dir, ["reset", "-q", "--merge"]).catch(() => {});
+				throw new LoreValidationError([
+					{
+						field: "commit",
+						message:
+							"cannot be undone: later changes touch the same Entries, or the commit is unknown",
+					},
+				]);
+			}
+			if (!(await this.git(dir, ["diff", "--cached", "--name-only"]))) {
+				await this.git(dir, ["revert", "--abort"]).catch(() => {});
+				throw new LoreValidationError([
+					{ field: "commit", message: "already undone" },
+				]);
+			}
+			return this.commit(dir, message, author);
 		});
 	}
 
