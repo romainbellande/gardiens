@@ -88,15 +88,6 @@ export class ToolRunner {
 		this.byName = new Map(tools.map((t) => [t.name, t]));
 	}
 
-	get callCount() {
-		return this.used;
-	}
-
-	/** Raise the call cap, e.g. when Chronicle starts with its own allowance. */
-	extendBudget(extra: number) {
-		this.options.maxCalls += extra;
-	}
-
 	specs(phase: Phase): ToolSpec[] {
 		return [...this.byName.values()]
 			.filter((t) => t.phases.includes(phase))

@@ -3,11 +3,11 @@ import { type Rng, secureRng } from "@gardiens/rules";
 import { type CreationResult, createCharacterLore } from "./character-creation";
 import { type DenylistHit, scanDenylist } from "./denylist";
 import { gameTools } from "./game-tools";
+import { runToolLoop, UsageMeter } from "./loop";
 import type { CampaignLore } from "./lore-access";
 import { brokenLinks, loreTools, SUMMARY_PATH } from "./lore-tools";
 import {
 	addUsage,
-	collectTurn,
 	type GmModel,
 	type Message,
 	NO_USAGE,
@@ -33,7 +33,6 @@ import {
 	syncParty,
 } from "./state";
 import {
-	BudgetExceededError,
 	type NarrationChoices,
 	type RollRecord,
 	type ToolCallRecord,
@@ -345,7 +344,7 @@ export class GameMaster {
 		input: PlayRoundInput;
 		lore: CampaignLore;
 		base: GameState;
-		round: { number: number; recent: RecentRound[] };
+		round: RoundHead;
 		changedPaths: string[];
 	}) {
 		const { model } = this.deps;
@@ -357,14 +356,7 @@ export class GameMaster {
 			{ maxCalls: this.config.maxResolveToolCalls },
 		);
 		const signal = AbortSignal.timeout(this.config.resolveTimeoutMs);
-		let usage = NO_USAGE;
-		const spend = (turn: Usage) => {
-			usage = addUsage(usage, turn);
-			if (usage.outputTokens > this.config.maxOutputTokens)
-				throw new BudgetExceededError(
-					`more than ${this.config.maxOutputTokens} output tokens`,
-				);
-		};
+		const meter = new UsageMeter(this.config.maxOutputTokens);
 		try {
 			const context = await buildContext({
 				lore: a.lore,
@@ -380,64 +372,41 @@ export class GameMaster {
 					content: `${context}\n\n${actionsSection(a.round.number, a.input.actions)}`,
 				},
 			];
-			const request = (phase: "resolve" | "narrate") => ({
+			const loop = (phase: "resolve" | "narrate") => ({
+				model,
+				runner,
+				phase,
 				messages,
-				tools: runner.specs(phase),
-				maxOutputTokens: this.config.maxTurnTokens,
 				signal,
+				maxTurnTokens: this.config.maxTurnTokens,
+				meter,
 			});
-			const runCalls = async (
-				phase: "resolve" | "narrate",
-				turn: Awaited<ReturnType<typeof collectTurn>>,
-			) => {
-				messages.push({
-					role: "assistant",
-					content: turn.text,
-					toolCalls: turn.toolCalls,
-				});
-				for (const call of turn.toolCalls)
-					messages.push({
-						role: "tool",
-						toolCallId: call.id,
-						content: await runner.execute(phase, call),
-					});
-			};
 
 			// Resolve: tools only, until the GM stops calling them.
-			for (;;) {
-				signal.throwIfAborted();
-				const turn = await collectTurn(model, request("resolve"));
-				spend(turn.usage);
-				if (turn.toolCalls.length === 0) break;
-				await runCalls("resolve", turn);
-			}
+			await runToolLoop(loop("resolve"));
 
 			// Narrate: the first text streams to Players as it is written.
 			messages.push({ role: "user", content: NARRATE_PROMPT });
 			let narration = "";
 			let nudged = false;
-			for (;;) {
-				signal.throwIfAborted();
-				const turn = await collectTurn(
-					model,
-					request("narrate"),
-					narration === "" ? a.input.events?.narration : undefined,
-				);
-				spend(turn.usage);
-				if (narration === "" && turn.text.trim() !== "")
-					narration = turn.text.trim();
-				if (turn.toolCalls.length > 0) await runCalls("narrate", turn);
-				if (ctx.choices) break;
-				if (turn.toolCalls.length === 0) {
+			await runToolLoop({
+				...loop("narrate"),
+				onText: (delta) => {
+					if (narration === "") a.input.events?.narration?.(delta);
+				},
+				next(turn) {
+					if (narration === "" && turn.text.trim() !== "")
+						narration = turn.text.trim();
+					if (ctx.choices) return "done";
+					if (turn.toolCalls.length > 0) return "continue";
 					if (nudged)
 						throw new Error(
 							"the Game Master never closed the Narration with Choices",
 						);
 					nudged = true;
-					messages.push({ role: "assistant", content: turn.text });
-					messages.push({ role: "user", content: NUDGE_CLOSE });
-				}
-			}
+					return { nudge: NUDGE_CLOSE };
+				},
+			});
 			if (narration === "")
 				throw new Error("the Game Master wrote no Narration");
 
@@ -452,10 +421,10 @@ export class GameMaster {
 				rolls: ctx.rolls,
 				toolCalls: runner.records,
 				flags,
-				usage,
+				usage: meter.usage,
 			};
 		} catch (error) {
-			throw new AttemptFailure(error, usage);
+			throw new AttemptFailure(error, meter.usage);
 		}
 	}
 
@@ -537,7 +506,7 @@ export class GameMaster {
 			maxCalls: this.config.maxChronicleToolCalls,
 		});
 		const signal = AbortSignal.timeout(this.config.chronicleTimeoutMs);
-		let usage = NO_USAGE;
+		const meter = new UsageMeter(this.config.maxOutputTokens);
 		try {
 			const context = await buildContext({
 				lore,
@@ -559,51 +528,34 @@ export class GameMaster {
 				},
 			];
 			let nudges = 0;
-			for (;;) {
-				signal.throwIfAborted();
-				const turn = await collectTurn(model, {
-					messages,
-					tools: runner.specs("chronicle"),
-					maxOutputTokens: this.config.maxTurnTokens,
-					signal,
-				});
-				usage = addUsage(usage, turn.usage);
-				if (usage.outputTokens > this.config.maxOutputTokens)
-					throw new BudgetExceededError(
-						`more than ${this.config.maxOutputTokens} output tokens`,
-					);
-				messages.push({
-					role: "assistant",
-					content: turn.text,
-					toolCalls: turn.toolCalls.length ? turn.toolCalls : undefined,
-				});
-				if (turn.toolCalls.length > 0) {
-					for (const call of turn.toolCalls)
-						messages.push({
-							role: "tool",
-							toolCallId: call.id,
-							content: await runner.execute("chronicle", call),
-						});
-					continue;
-				}
-				// The GM says it is done. Links are checked now, at commit time, so it may link to an
-				// Entry it created later in the same Chronicle; the Summary must have been rewritten.
-				const problems = await brokenLinks(ctx);
-				if (!ctx.touched.has(SUMMARY_PATH))
-					problems.push(
-						"The Campaign Summary has not been rewritten: call write_campaign_summary",
-					);
-				if (problems.length === 0) break;
-				if (++nudges > 2)
-					throw new Error(`Chronicle left problems: ${problems.join("; ")}`);
-				messages.push({
-					role: "user",
-					content: `Fix this before the Chronicle can be committed:\n${problems.join("\n")}`,
-				});
-			}
-			return { toolCalls: runner.records, usage };
+			await runToolLoop({
+				model,
+				runner,
+				phase: "chronicle",
+				messages,
+				signal,
+				maxTurnTokens: this.config.maxTurnTokens,
+				meter,
+				async next(turn) {
+					if (turn.toolCalls.length > 0) return "continue";
+					// The GM says it is done. Links are checked now, at commit time, so it may link to an
+					// Entry it created later in the same Chronicle; the Summary must have been rewritten.
+					const problems = await brokenLinks(ctx);
+					if (!ctx.touched.has(SUMMARY_PATH))
+						problems.push(
+							"The Campaign Summary has not been rewritten: call write_campaign_summary",
+						);
+					if (problems.length === 0) return "done";
+					if (++nudges > 2)
+						throw new Error(`Chronicle left problems: ${problems.join("; ")}`);
+					return {
+						nudge: `Fix this before the Chronicle can be committed:\n${problems.join("\n")}`,
+					};
+				},
+			});
+			return { toolCalls: runner.records, usage: meter.usage };
 		} catch (error) {
-			throw new AttemptFailure(error, usage);
+			throw new AttemptFailure(error, meter.usage);
 		}
 	}
 }
