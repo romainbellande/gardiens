@@ -6,6 +6,7 @@ import {
 	campaignLore,
 	campaignSessions,
 	db,
+	gm,
 	lore,
 	sessions,
 } from "./services";
@@ -22,6 +23,7 @@ export async function createContext({
 	});
 	return {
 		db,
+		gm,
 		lore,
 		sessions,
 		campaignLore,

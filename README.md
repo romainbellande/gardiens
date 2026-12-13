@@ -38,6 +38,8 @@ This project uses PostgreSQL with Drizzle ORM.
 bun run db:push
 ```
 
+Re-run it after pulling: the Round tables (`round`, `campaign_state`) are new and queries on them fail until they are pushed.
+
 Then, run the development server:
 
 ```bash
@@ -117,3 +119,10 @@ gardiens/
 ## Better Auth Schema Generation
 
 After changing auth plugins or schema options, run `bun run auth:generate` from the project root. The script runs the Better Auth CLI through `varlock run` from the owning app directory, loading the auth instance from `src/services.ts`. Review the schema changes, then use your ORM's migration workflow to apply them.
+
+## Game Master
+
+The Game Master runs Rounds and character creation through the `round` tRPC procedures (`play` streams the Narration, including `narrationReset` when a failed attempt discards text already shown; `markRead` releases Chronicle once every Player has read; `createCharacter`). It needs an OpenAI-compatible model, set in `apps/server/.env`:
+
+- `GM_API_KEY`: enables the Game Master. Without it the server boots normally and the `round` procedures answer `PRECONDITION_FAILED`.
+- `GM_BASE_URL`, `GM_MODEL`, `GM_REASONING_EFFORT` (`none`, `low`, `medium`, `high`): optional, with defaults.
