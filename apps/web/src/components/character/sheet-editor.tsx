@@ -128,7 +128,7 @@ export function SheetEditor(props: Props) {
 					)}
 					<h2 className="text-sm tracking-[0.16em] uppercase">À compléter</h2>
 					{missing.length === 0 ? (
-						<p>Rien : le personnage peut être validé.</p>
+						<p>Rien à compléter : le personnage peut être validé.</p>
 					) : (
 						<ul className="list-disc pl-5">
 							{missing.map((m) => (
@@ -547,7 +547,7 @@ function ProficiencyRow(props: {
 			<span>
 				{props.label}
 				<span className="sr-only">
-					{props.proficient ? " (maîtrisé)" : " (non maîtrisé)"}
+					{props.proficient ? " (maîtrise)" : " (sans maîtrise)"}
 				</span>
 			</span>
 			<span className="text-gold-hi ml-auto font-bold tabular-nums">

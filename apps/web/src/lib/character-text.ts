@@ -27,15 +27,15 @@ export const TERMS = {
 	prepared:
 		"Les sorts préparés sont ceux que vous pouvez lancer aujourd'hui. On les change après un repos long.",
 	spellDc:
-		"Le DD de sauvegarde des sorts est la difficulté que vos cibles doivent égaler pour résister à vos sorts.",
+		"Le DD de sauvegarde des sorts est le seuil que vos cibles doivent atteindre ou dépasser pour résister à vos sorts.",
 	pointBuy:
-		"L'achat de points vous donne 27 points à dépenser pour monter chaque caractéristique entre 8 et 15.",
+		"L'achat de points vous donne 27 points à répartir pour monter chaque caractéristique entre 8 et 15.",
 	pack: "Le paquetage de départ est l'équipement fourni par votre classe : rien ne s'achète à la création.",
 } as const;
 export type TermId = keyof typeof TERMS;
 
 export const BACKGROUND_PAGES: Record<string, string> = {
-	acolyte: "J'ai servi dans un temple, au service des offices et des fidèles.",
+	acolyte: "J'ai servi dans un temple, à servir les offices et les fidèles.",
 	criminal: "J'ai vécu en marge de la loi, des ruelles aux planques.",
 	sage: "J'ai passé mes jours dans les livres, à chercher des réponses.",
 	soldier:
@@ -52,9 +52,9 @@ export const CLASS_PAGES: Record<string, string> = {
 export const SPECIES_PAGES: Record<string, string> = {
 	dragonborn: "Descendant des dragons, fier et au souffle redoutable.",
 	dwarf: "Robuste et têtu, façonné par la pierre et la forge.",
-	elf: "Gracieux et long-vivant, proche de la magie des bois.",
+	elf: "Gracieux, d'une très longue vie, proche de la magie des bois.",
 	gnome: "Petit, vif et curieux, inventeur dans l'âme.",
-	goliath: "Haut comme un roc, habitué aux sommets.",
+	goliath: "Grand comme un roc, habitué aux sommets.",
 	halfling: "Discret et chanceux, attaché à son foyer.",
 	human: "Adaptable et ambitieux : un don d'origine en plus.",
 	orc: "Endurant et puissant, d'une volonté de fer.",
