@@ -4,7 +4,7 @@ import {
 	ADAPTATION_NOTE_FR,
 	CC_BY_URL,
 	LEGAL_INTRO_FR,
-	SRD_ATTRIBUTION_EN,
+	SRD_ATTRIBUTION_PREFIX_EN,
 	SRD_URL,
 } from "@/lib/legal";
 
@@ -18,7 +18,7 @@ function LegalPage() {
 			<h1 className="text-2xl font-bold">À propos / Mentions légales</h1>
 			<p>{LEGAL_INTRO_FR}</p>
 			<blockquote className="border-l-2 pl-4 italic">
-				{SRD_ATTRIBUTION_EN.split(SRD_URL)[0]}
+				{SRD_ATTRIBUTION_PREFIX_EN}
 				<a
 					className="underline"
 					href={SRD_URL}
