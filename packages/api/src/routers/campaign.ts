@@ -34,7 +34,7 @@ async function activePlayers(ctx: Authed, campaignId: string) {
 }
 
 /** A Campaign as seen by one of its current Players; anyone else gets NOT_FOUND. */
-async function memberOf(ctx: Authed, campaignId: string) {
+export async function memberOf(ctx: Authed, campaignId: string) {
 	const found = await ctx.db.query.campaign.findFirst({
 		where: { id: campaignId },
 	});
@@ -45,14 +45,14 @@ async function memberOf(ctx: Authed, campaignId: string) {
 }
 
 async function hostOf(ctx: Authed, campaignId: string) {
-	const ctxCampaign = await memberOf(ctx, campaignId);
-	if (ctxCampaign.campaign.hostId !== ctx.session.user.id)
+	const membership = await memberOf(ctx, campaignId);
+	if (membership.campaign.hostId !== ctx.session.user.id)
 		throw fail("FORBIDDEN", "Only the Host can do this");
-	return ctxCampaign;
+	return membership;
 }
 
 /** Ending is irreversible: an ended Campaign accepts no further change. */
-function assertNotEnded(c: Campaign) {
+export function assertNotEnded(c: Campaign) {
 	if (c.status === "ended")
 		throw fail("PRECONDITION_FAILED", "The Campaign has ended");
 }
