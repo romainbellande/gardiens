@@ -22,13 +22,13 @@ const authorOf = (ctx: Authed) => ({
 });
 
 /** The Author plus the browser tab (`sessionId`) acting for them: locks belong to one tab. */
-const holderOf = (ctx: Authed, input: { sessionId?: string }) => ({
+export const holderOf = (ctx: Authed, input: { sessionId?: string }) => ({
 	...authorOf(ctx),
 	sessionId: input.sessionId,
 });
 
 /** Map Lore store errors onto tRPC codes (field errors travel in `data.fieldErrors`). */
-async function loreCall<T>(fn: () => Promise<T>): Promise<T> {
+export async function loreCall<T>(fn: () => Promise<T>): Promise<T> {
 	try {
 		return await fn();
 	} catch (cause) {
