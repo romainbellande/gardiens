@@ -14,9 +14,15 @@ export const db = createDb(ENV);
 export const auth = createAuth(ENV, db);
 export const lore = new LoreStore(ENV.LORE_ROOT, { denylist });
 export const sessions = new LoreSessions(lore);
+export const campaignLore = new LoreStore(ENV.LORE_ROOT, {
+	denylist,
+	scope: "campaign",
+});
+export const campaignSessions = new LoreSessions(campaignLore);
 
 // No lease survives a restart: commit autosaved work that was never committed.
-await lore
+// The Campaign-scoped store covers every repository, World ones included.
+await campaignLore
 	.recoverDirty({ name: "Gardiens", email: "recovery@gardiens.local" })
 	.then((recovered) => {
 		if (recovered.length > 0)
@@ -24,3 +30,4 @@ await lore
 	})
 	.catch((error) => console.error("lore: recovery failed", error));
 sessions.startSweeper();
+campaignSessions.startSweeper();

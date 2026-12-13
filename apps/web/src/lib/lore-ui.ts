@@ -1,7 +1,10 @@
 import { KINDS, type Kind } from "@gardiens/lore/kinds";
 
 /** French labels of the fixed kind folders (paths stay English). */
-export const KIND_LABELS: Record<Kind | "journal", string> = {
+export const KIND_LABELS: Record<
+	Kind | "journal" | "campaign" | "characters",
+	string
+> = {
 	world: "Monde",
 	places: "Lieux",
 	npcs: "PNJ",
@@ -9,10 +12,18 @@ export const KIND_LABELS: Record<Kind | "journal", string> = {
 	story: "Intrigues",
 	items: "Objets",
 	journal: "Journal",
+	campaign: "Campagne",
+	characters: "Personnages",
 };
 
 export const FOLDER_ORDER = [...KINDS, "journal"] as const;
-export type Folder = (typeof FOLDER_ORDER)[number];
+/** Campaign Lore adds the Campaign-only folders after the shared ones. */
+export const CAMPAIGN_FOLDER_ORDER = [
+	...FOLDER_ORDER,
+	"campaign",
+	"characters",
+] as const;
+export type Folder = (typeof CAMPAIGN_FOLDER_ORDER)[number];
 
 export type EntryRow = {
 	path: string;
@@ -23,6 +34,8 @@ export type EntryRow = {
 
 export type TreeNode = {
 	name: string;
+	/** French label when the folder name is a kind (`journal/npcs/` reads "PNJ"). */
+	label?: string;
 	path: string;
 	entry?: EntryRow;
 	children: TreeNode[];
@@ -34,8 +47,13 @@ export type Tree = {
 };
 
 /** Group Entries under the fixed kind folders (always shown), free subfolders nested below. */
-export function buildTree(entries: EntryRow[]): Tree {
-	const folders = FOLDER_ORDER.map((folder) => ({
+export function buildTree(
+	entries: EntryRow[],
+	scope: "world" | "campaign" = "world",
+): Tree {
+	const folders = (
+		scope === "campaign" ? CAMPAIGN_FOLDER_ORDER : FOLDER_ORDER
+	).map((folder) => ({
 		folder,
 		label: KIND_LABELS[folder],
 		nodes: [] as TreeNode[],
@@ -56,7 +74,15 @@ export function buildTree(entries: EntryRow[]): Tree {
 			const last = i === rest.length - 1;
 			let node = level.find((n) => n.name === segment);
 			if (!node) {
-				node = { name: segment, path: acc, children: [] };
+				node = {
+					name: segment,
+					path: acc,
+					label:
+						top === "journal" && i === 0
+							? KIND_LABELS[segment as Kind]
+							: undefined,
+					children: [],
+				};
 				level.push(node);
 			}
 			if (last) node.entry = entry;

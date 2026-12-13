@@ -17,9 +17,15 @@ const errorData = (error: unknown): ErrorData | undefined =>
 		: undefined;
 
 /** Read/edit state of one Entry: edit lock, autosave, heartbeat and stale detection. */
-export function useEditSession(worldId: string, path: string) {
+export function useEditSession(
+	worldId: string,
+	campaignId: string | undefined,
+	path: string,
+) {
 	const queryClient = useQueryClient();
-	const entry = useQuery(trpc.world.entry.queryOptions({ worldId, path }));
+	const entry = useQuery(
+		trpc.world.entry.queryOptions({ worldId, campaignId, path }),
+	);
 	const [editing, setEditing] = useState(false);
 	const [content, setContent] = useState("");
 	const [warnings, setWarnings] = useState<Warning[]>([]);
@@ -105,20 +111,20 @@ export function useEditSession(worldId: string, path: string) {
 		if (!editing || content === saved.current) return;
 		const timer = setTimeout(() => {
 			saved.current = content;
-			save.mutate({ worldId, path, content, sessionId: TAB_ID });
+			save.mutate({ worldId, campaignId, path, content, sessionId: TAB_ID });
 		}, AUTOSAVE_MS);
 		return () => clearTimeout(timer);
-	}, [editing, content, worldId, path]);
+	}, [editing, content, worldId, campaignId, path]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `heartbeat` is a stable mutation handle
 	useEffect(() => {
 		if (!editing) return;
 		const timer = setInterval(
-			() => heartbeat.mutate({ worldId, path, sessionId: TAB_ID }),
+			() => heartbeat.mutate({ worldId, campaignId, path, sessionId: TAB_ID }),
 			HEARTBEAT_MS,
 		);
 		return () => clearInterval(timer);
-	}, [editing, worldId, path]);
+	}, [editing, worldId, campaignId, path]);
 
 	// Leaving the page while editing ends the session (the lease lapse covers a dead tab).
 	useEffect(
@@ -127,13 +133,14 @@ export function useEditSession(worldId: string, path: string) {
 				void trpcClient.world.closeEdit
 					.mutate({
 						worldId,
+						campaignId,
 						path,
 						sessionId: TAB_ID,
 						content: contentRef.current,
 					})
 					.catch(() => {});
 		},
-		[worldId, path],
+		[worldId, campaignId, path],
 	);
 
 	/** Another commit touched this Entry: banner for an editor, plain refetch for a reader. */
@@ -144,7 +151,10 @@ export function useEditSession(worldId: string, path: string) {
 	/** "Refresh": jump to the latest saved text (the working file, which includes our own autosave). */
 	const refresh = async () => {
 		const latest = await queryClient.fetchQuery(
-			trpc.world.entry.queryOptions({ worldId, path }, { staleTime: 0 }),
+			trpc.world.entry.queryOptions(
+				{ worldId, campaignId, path },
+				{ staleTime: 0 },
+			),
 		);
 		saved.current = latest.content;
 		setContent(latest.content);
@@ -164,11 +174,13 @@ export function useEditSession(worldId: string, path: string) {
 		stale,
 		markChanged,
 		refresh,
-		startEdit: () => open.mutate({ worldId, path, sessionId: TAB_ID }),
+		startEdit: () =>
+			open.mutate({ worldId, campaignId, path, sessionId: TAB_ID }),
 		// The final buffer rides along: typing from the last debounce window is not lost.
 		stopEdit: () =>
 			close.mutate({
 				worldId,
+				campaignId,
 				path,
 				sessionId: TAB_ID,
 				content: contentRef.current,

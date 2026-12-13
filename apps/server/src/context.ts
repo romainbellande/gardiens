@@ -1,7 +1,14 @@
 import type { Context as ApiContext } from "@gardiens/api/context";
 import type { Context as HonoContext } from "hono";
 
-import { auth, db, lore, sessions } from "./services";
+import {
+	auth,
+	campaignLore,
+	campaignSessions,
+	db,
+	lore,
+	sessions,
+} from "./services";
 
 export type CreateContextOptions = {
 	context: HonoContext;
@@ -17,6 +24,8 @@ export async function createContext({
 		db,
 		lore,
 		sessions,
+		campaignLore,
+		campaignSessions,
 		session,
 	};
 }
