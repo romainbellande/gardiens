@@ -5,7 +5,7 @@ Glossaries live under `docs/contexts/` until each context has its own package; m
 ## Contexts
 
 - [Lore](./docs/contexts/lore/GLOSSARY.md): the markdown documents describing worlds and what happened in them, written by Authors and the Game Master
-- [Play](./docs/contexts/play/GLOSSARY.md): Campaigns played in Rounds by a Party under D&D 3.5 rules, run by the Game Master
+- [Play](./docs/contexts/play/GLOSSARY.md): Campaigns played in Rounds by a Party under SRD 5.2.1 rules, run by the Game Master
 
 ## Relationships
 

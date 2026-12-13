@@ -1,6 +1,6 @@
 # Play
 
-Campaigns played turn by turn by a Party of Players under D&D 3.5 rules, narrated and adjudicated by the Game Master.
+Campaigns played turn by turn by a Party of Players under SRD 5.2.1 rules, narrated and adjudicated by the Game Master.
 
 ## Language
 
@@ -17,7 +17,7 @@ A human taking part in a Campaign through one Character.
 _Avoid_: user
 
 **Character**:
-A Player's D&D 3.5 persona, bound to one Campaign.
+A Player's SRD 5.2.1 persona, bound to one Campaign.
 _Avoid_: hero, avatar, PC
 
 **Party**:
@@ -26,7 +26,7 @@ _Avoid_: group, team
 
 **Round**:
 One cycle in which every Player submits an Action and the Game Master resolves them all in a single Narration.
-_Avoid_: turn (reserved for the D&D 3.5 combat sense)
+_Avoid_: turn (reserved for one creature's slot in initiative order)
 
 **Narration**:
 The Game Master's text closing a Round, which may offer Choices.
@@ -41,4 +41,8 @@ _Avoid_: option
 
 **Written Action**:
 An Action the Player describes in their own words instead of picking a Choice.
-_Avoid_: free action (a D&D 3.5 rules term), custom action
+_Avoid_: free action (a rules term), custom action
+
+**Range Band**:
+How far one creature is from another in combat: engaged, near or far. Stands in for a grid.
+_Avoid_: zone, square, distance
