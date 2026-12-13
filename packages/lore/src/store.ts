@@ -89,8 +89,7 @@ export class LoreStore {
 			.filter((f) => f && typeof locateEntry(f) !== "string");
 	}
 
-	/** Parse a full Entry source (frontmatter block included) and validate it. */
-	/** @internal shared with LoreSync */
+	/** Parse a full Entry source (frontmatter block included) and validate it. @internal shared with LoreSync */
 	parseSource(path: string, content: string) {
 		let parsed: ReturnType<typeof parseEntry>;
 		try {
@@ -158,8 +157,8 @@ export class LoreStore {
 	 * Serialize writes per World so concurrent saves never interleave git commands.
 	 * `tail` is the queue's end (errors swallowed so one failure doesn't block the next);
 	 * the map entry is dropped once the queue drains, so idle Worlds hold no memory.
+	 * @internal shared with LoreSync
 	 */
-	/** @internal shared with LoreSync */
 	locked<T>(worldId: string, fn: () => Promise<T>): Promise<T> {
 		const run = (this.locks.get(worldId) ?? Promise.resolve()).then(fn, fn);
 		const tail = run.catch(() => {});

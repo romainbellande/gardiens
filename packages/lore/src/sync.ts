@@ -290,6 +290,14 @@ export class LoreSync {
 			const head = await this.fetchWorld(dir);
 			const base = await this.baseOf(dir);
 			const out: Located[] = [];
+			const seen = new Map<string, number>();
+			// Identical changes in one Entry get distinct ids: the id carries the occurrence number.
+			const uniqueId = (path: string, before: string[], after: string[]) => {
+				const id = chunkId(path, before, after);
+				const n = seen.get(id) ?? 0;
+				seen.set(id, n + 1);
+				return n === 0 ? id : chunkId(path, before, [...after, `#${n}`]);
+			};
 			for (const [status, path] of await this.changes(dir, base, "HEAD")) {
 				if (status === "D" || !promotable(path)) continue;
 				const campaignText = (await this.show(dir, "HEAD", path)) as string;
@@ -298,7 +306,7 @@ export class LoreSync {
 					if (worldText === campaignText) continue;
 					const after = toLines(campaignText);
 					out.push({
-						id: chunkId(path, [], after),
+						id: uniqueId(path, [], after),
 						path,
 						kind: "new",
 						before: [],
@@ -343,7 +351,7 @@ export class LoreSync {
 						campaignAt + newCount,
 					);
 					const chunk: Located = {
-						id: chunkId(path, before, after),
+						id: uniqueId(path, before, after),
 						path,
 						kind: "change",
 						before,
@@ -430,6 +438,23 @@ export class LoreSync {
 		const wdir = this.store.repoDir(worldId);
 		const cdir = this.store.repoDir(campaignId);
 
+		// Fail before the World changes when the write-back could not land afterwards.
+		const staleBeforeCommit = () =>
+			this.store.locked(campaignId, async () => {
+				const text = await readFile(join(cdir, path), "utf8").catch(() => {
+					throw stale(path);
+				});
+				const at = chunk.campaignAt;
+				if (
+					!sameLines(
+						toLines(text).slice(at, at + chunk.after.length),
+						chunk.after,
+					)
+				)
+					throw stale(path);
+			});
+		await staleBeforeCommit();
+
 		const settled = await this.store.locked(worldId, async () => {
 			const worldText = await readFile(join(wdir, path), "utf8").catch(
 				() => undefined,
@@ -485,6 +510,10 @@ export class LoreSync {
 			content: undefined,
 			writeBack: chunk.conflict ? chunk.conflict.world : undefined,
 		};
+		if (choice.type === "world" && !chunk.conflict)
+			throw new LoreValidationError([
+				{ field: "choice", message: "a clean chunk has no World text to take" },
+			]);
 		if (chunk.kind === "new") {
 			if (choice.type === "world") {
 				if (worldText === undefined)
