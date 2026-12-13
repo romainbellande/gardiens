@@ -182,6 +182,9 @@ describe("start gating and settings", () => {
 		const mine = await validatedCharacter("u1", campaign.id);
 		const started = await host.campaign.start({ campaignId: campaign.id });
 		expect(started.status).toBe("playing");
+		// The first Round opens for Actions with the Timer setting as it stands.
+		expect(started.roundOpenedAt).toBeInstanceOf(Date);
+		expect(started.roundTimed).toBe(true);
 		expect((await host.character.get({ id: mine.id })).locked).toBe(true);
 	});
 
@@ -222,7 +225,10 @@ describe("pause, resume and end", () => {
 			).code,
 		).toBe("FORBIDDEN");
 		expect((await host.campaign.pause(id)).status).toBe("paused");
-		expect((await host.campaign.resume(id)).status).toBe("playing");
+		const resumed = await host.campaign.resume(id);
+		expect(resumed.status).toBe("playing");
+		// Time spent paused is not the Players': the Round Timer restarts.
+		expect(resumed.roundOpenedAt).toBeInstanceOf(Date);
 
 		expect(
 			(
