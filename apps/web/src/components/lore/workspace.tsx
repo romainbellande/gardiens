@@ -102,9 +102,7 @@ export function Workspace({
 					))}
 				</div>
 			</div>
-			<div>
-				<IndexTierWarning scope={scope} entries={rows} />
-			</div>
+			<IndexTierWarning scope={scope} entries={rows} />
 			<div className="grid min-h-0 grid-cols-[16rem_1fr]">
 				<div className="min-h-0 overflow-y-auto border-r">
 					<EntryTree

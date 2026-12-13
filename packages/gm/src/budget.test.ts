@@ -6,7 +6,7 @@ import {
 	refusalMessage,
 	TokenBudget,
 } from "./budget";
-import { loreTools } from "./lore-tools";
+import { LIST_LORE_MAX_ENTRIES, loreTools } from "./lore-tools";
 import { buildContext } from "./prompt";
 import { GameMaster, RoundInFlightError } from "./round";
 import { emptyState } from "./state";
@@ -50,7 +50,7 @@ describe("Lore index tiers in the GM context", () => {
 	test("above it: folder tier, truncation notice, Protected still in full", async () => {
 		const text = await context(1);
 		expect(text).toContain("Index tronqué");
-		expect(text).toContain("- places/ | 1 entrée");
+		expect(text).toContain("- places | 1 entrée");
 		expect(text).not.toContain("Le Gué | Un village");
 		expect(text).toContain(
 			"- npcs/aldric.md | Aldric le forgeron | Forgeron du village | PROTÉGÉ",
@@ -66,6 +66,22 @@ describe("Lore index tiers in the GM context", () => {
 			} as never,
 		)) as string[];
 		expect(out).toEqual(["- places/gue.md | Le Gué | Un village sur le gué"]);
+	});
+
+	test("list_lore caps a big folder with a truncation notice", async () => {
+		const list = loreTools.find((t) => t.name === "list_lore");
+		const many = Array.from({ length: LIST_LORE_MAX_ENTRIES + 5 }, (_, i) => ({
+			path: `npcs/n${i}.md`,
+			title: `N${i}`,
+			summary: "x",
+			protected: false,
+		}));
+		const out = (await list?.run(
+			{ lore: { list: async () => many } } as unknown as ToolContext,
+			{ folder: "npcs" } as never,
+		)) as string[];
+		expect(out).toHaveLength(LIST_LORE_MAX_ENTRIES + 1);
+		expect(out.at(-1)).toContain("tronquée");
 	});
 });
 
@@ -246,7 +262,7 @@ describe("the Round loop and the budgets", () => {
 		expect(resolved.ok).toBe(false);
 		expect(model.calls).toBe(6);
 		expect(store.failed[0]?.attempts).toBe(2);
-		expect(store.failed[0]?.error).toContain("Daily token budget reached");
+		expect(store.failed[0]?.error).toContain("Budget atteint");
 		expect(ledger.entries.length).toBe(2);
 		// and a manual « Réessayer » is refused up front, not counted as an Author flag
 		await expect(gm.playRound(input())).rejects.toBeInstanceOf(

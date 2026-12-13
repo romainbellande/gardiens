@@ -4,9 +4,14 @@ import { type Rng, secureRng } from "@gardiens/rules";
 import {
 	BudgetExhaustedError,
 	type BudgetTarget,
+	refusalMessage,
 	type TokenBudget,
 } from "./budget";
-import { type CreationResult, createCharacterLore } from "./character-creation";
+import {
+	CreationFailedError,
+	type CreationResult,
+	createCharacterLore,
+} from "./character-creation";
 import { type DenylistHit, scanDenylist } from "./denylist";
 import { gameTools } from "./game-tools";
 import type { CampaignLore } from "./lore-access";
@@ -236,8 +241,8 @@ export class GameMaster {
 				await this.deps.budget?.record(target, "creation", result.usage);
 				return result;
 			} catch (error) {
-				const spent = (error as { usage?: Usage }).usage;
-				if (spent) await this.deps.budget?.record(target, "creation", spent);
+				if (error instanceof CreationFailedError)
+					await this.deps.budget?.record(target, "creation", error.usage);
 				throw error;
 			} finally {
 				await this.deps.handoff?.resume(campaignId);
@@ -319,7 +324,7 @@ export class GameMaster {
 					await this.deps.budget.admit(target);
 				} catch (error) {
 					if (!(error instanceof BudgetExhaustedError)) throw error;
-					lastError = error.message;
+					lastError = refusalMessage(error, "player");
 					break;
 				}
 			attemptsMade = attempt;

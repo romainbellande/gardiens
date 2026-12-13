@@ -44,8 +44,8 @@ describe("buildLoreIndex", () => {
 		const index = buildLoreIndex(entries, 50);
 		expect(index.tier).toBe("folder");
 		expect(index.text).toContain("Index tronqué");
-		expect(index.text).toContain("- npcs/ | 30 entrées");
-		expect(index.text).toContain("- places/nord/ | 1 entrée");
+		expect(index.text).toContain("- npcs | 30 entrées");
+		expect(index.text).toContain("- places/nord | 1 entrée");
 		expect(index.text).not.toContain("pnj-3.md");
 	});
 
