@@ -55,6 +55,10 @@ export interface Damage {
 export interface Species {
 	id: string;
 	size: "small" | "medium" | "medium-or-small";
+	/**
+	 * Feet, kept as SRD data only. Range Bands (range-band.ts) are the only
+	 * distance model: never convert this into a distance or movement rule.
+	 */
 	speed: number;
 }
 export const SPECIES: readonly Species[] = [
@@ -238,12 +242,6 @@ export const SPELLS: readonly Spell[] = [
 		classes: C,
 		effect: { kind: "save", save: "dex", damage: d(1, 8, "radiant") },
 	},
-	{
-		id: "toll-the-dead",
-		level: 0,
-		classes: WC,
-		effect: { kind: "save", save: "wis", damage: d(1, 8, "necrotic") },
-	},
 	{ id: "guidance", level: 0, classes: C, effect: util },
 	{ id: "light", level: 0, classes: WC, effect: util },
 	{ id: "mage-hand", level: 0, classes: W, effect: util },
@@ -329,6 +327,7 @@ export const SPELLS: readonly Spell[] = [
 		level: 2,
 		classes: C,
 		effect: { kind: "attack", damage: d(1, 8, "force") },
+		upcast: { count: 1, sides: 8 },
 	},
 	{ id: "misty-step", level: 2, classes: W, effect: util },
 	{ id: "hold-person", level: 2, classes: WC, effect: util },
@@ -383,7 +382,20 @@ export const SPELLS: readonly Spell[] = [
 
 // ---- Items ---------------------------------------------------------------
 
-export type WeaponProperty = "finesse" | "light" | "two-handed" | "thrown";
+/**
+ * SRD weapon properties. Versatile is `versatileSides`; Range is not modelled
+ * (Range Bands only). "reach" is the SRD property (+5 ft. melee), not the
+ * melee/ranged `reach` field below.
+ */
+export type WeaponProperty =
+	| "ammunition"
+	| "finesse"
+	| "heavy"
+	| "light"
+	| "loading"
+	| "reach"
+	| "thrown"
+	| "two-handed";
 export interface Weapon {
 	kind: "weapon";
 	id: string;
@@ -452,16 +464,30 @@ export const ITEMS: readonly Item[] = [
 	w("mace", "simple", "melee", 1, 6, "bludgeoning"),
 	w("quarterstaff", "simple", "melee", 1, 6, "bludgeoning", [], 8),
 	w("spear", "simple", "melee", 1, 6, "piercing", ["thrown"], 8),
-	w("light-crossbow", "simple", "ranged", 1, 8, "piercing", ["two-handed"]),
-	w("shortbow", "simple", "ranged", 1, 6, "piercing", ["two-handed"]),
+	w("light-crossbow", "simple", "ranged", 1, 8, "piercing", [
+		"ammunition",
+		"loading",
+		"two-handed",
+	]),
+	w("shortbow", "simple", "ranged", 1, 6, "piercing", [
+		"ammunition",
+		"two-handed",
+	]),
 	w("battleaxe", "martial", "melee", 1, 8, "slashing", [], 10),
-	w("greataxe", "martial", "melee", 1, 12, "slashing", ["two-handed"]),
-	w("greatsword", "martial", "melee", 2, 6, "slashing", ["two-handed"]),
+	w("greataxe", "martial", "melee", 1, 12, "slashing", ["heavy", "two-handed"]),
+	w("greatsword", "martial", "melee", 2, 6, "slashing", [
+		"heavy",
+		"two-handed",
+	]),
 	w("longsword", "martial", "melee", 1, 8, "slashing", [], 10),
 	w("rapier", "martial", "melee", 1, 8, "piercing", ["finesse"]),
 	w("shortsword", "martial", "melee", 1, 6, "piercing", ["finesse", "light"]),
 	w("warhammer", "martial", "melee", 1, 8, "bludgeoning", [], 10),
-	w("longbow", "martial", "ranged", 1, 8, "piercing", ["two-handed"]),
+	w("longbow", "martial", "ranged", 1, 8, "piercing", [
+		"ammunition",
+		"heavy",
+		"two-handed",
+	]),
 	a("padded-armor", "light", 11, null, true),
 	a("leather-armor", "light", 11, null),
 	a("studded-leather-armor", "light", 12, null),
@@ -498,6 +524,8 @@ export interface Monster {
 	hp: number;
 	hpDice: { count: number; sides: number; bonus: number };
 	abilities: Record<Ability, number>;
+	/** Stat-block saving throw bonuses that differ from the ability modifier. */
+	saves?: Partial<Record<Ability, number>>;
 	attacks: readonly MonsterAttack[];
 }
 const ab = (
@@ -509,16 +537,22 @@ const ab = (
 	cha: number,
 ) => ({ str, dex, con, int, wis, cha });
 
+/**
+ * Stat blocks per SRD 5.2.1. Only the primary damage of each attack is
+ * modelled: riders (Giant Spider 2d6 Poison, Cultist 1 Necrotic, Wolf Prone,
+ * Pack Tactics) are left to the Game Master.
+ */
 export const MONSTERS: readonly Monster[] = [
 	{
 		id: "giant-rat",
 		cr: "1/8",
-		ac: 12,
+		ac: 13,
 		hp: 7,
 		hpDice: { count: 2, sides: 6, bonus: 0 },
-		abilities: ab(7, 15, 11, 2, 10, 4),
+		abilities: ab(7, 16, 11, 2, 10, 4),
+		saves: { dex: 5 },
 		attacks: [
-			{ id: "bite", toHit: 4, damage: d(1, 4, "piercing", 2), reach: "melee" },
+			{ id: "bite", toHit: 5, damage: d(1, 4, "piercing", 3), reach: "melee" },
 		],
 	},
 	{
@@ -572,6 +606,7 @@ export const MONSTERS: readonly Monster[] = [
 		hp: 9,
 		hpDice: { count: 2, sides: 8, bonus: 0 },
 		abilities: ab(11, 12, 10, 10, 11, 10),
+		saves: { wis: 2 },
 		attacks: [
 			{
 				id: "ritual-sickle",
@@ -585,7 +620,7 @@ export const MONSTERS: readonly Monster[] = [
 		id: "skeleton",
 		cr: "1/4",
 		ac: 14,
-		hp: 16,
+		hp: 13,
 		hpDice: { count: 2, sides: 8, bonus: 4 },
 		abilities: ab(10, 16, 15, 6, 8, 5),
 		attacks: [
@@ -610,6 +645,7 @@ export const MONSTERS: readonly Monster[] = [
 		hp: 15,
 		hpDice: { count: 2, sides: 8, bonus: 6 },
 		abilities: ab(13, 6, 16, 3, 6, 5),
+		saves: { wis: 0 },
 		attacks: [
 			{
 				id: "slam",
@@ -622,12 +658,12 @@ export const MONSTERS: readonly Monster[] = [
 	{
 		id: "wolf",
 		cr: "1/4",
-		ac: 13,
+		ac: 12,
 		hp: 11,
 		hpDice: { count: 2, sides: 8, bonus: 2 },
 		abilities: ab(14, 15, 12, 3, 12, 6),
 		attacks: [
-			{ id: "bite", toHit: 4, damage: d(2, 4, "piercing", 2), reach: "melee" },
+			{ id: "bite", toHit: 4, damage: d(1, 6, "piercing", 2), reach: "melee" },
 		],
 	},
 	{
