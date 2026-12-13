@@ -27,11 +27,17 @@ const Toaster = ({ ...props }: ToasterProps) => {
 					"--normal-text": "var(--popover-foreground)",
 					"--normal-border": "var(--border)",
 					"--border-radius": "var(--radius)",
+					"--success-bg": "var(--popover)",
+					"--success-text": "#9fc27a",
+					"--success-border": "var(--border)",
+					"--error-bg": "var(--popover)",
+					"--error-text": "var(--destructive)",
+					"--error-border": "var(--border)",
 				} as React.CSSProperties
 			}
 			toastOptions={{
 				classNames: {
-					toast: "cn-toast",
+					toast: "cn-toast font-sans",
 				},
 			}}
 			{...props}
