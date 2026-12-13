@@ -141,6 +141,14 @@
         "typescript": "catalog:",
       },
     },
+    "packages/rules": {
+      "name": "@gardiens/rules",
+      "devDependencies": {
+        "@gardiens/config": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/ui": {
       "name": "@gardiens/ui",
       "version": "0.0.0",
@@ -313,6 +321,8 @@
     "@gardiens/db": ["@gardiens/db@workspace:packages/db"],
 
     "@gardiens/lore": ["@gardiens/lore@workspace:packages/lore"],
+
+    "@gardiens/rules": ["@gardiens/rules@workspace:packages/rules"],
 
     "@gardiens/ui": ["@gardiens/ui@workspace:packages/ui"],
 
