@@ -30,6 +30,7 @@ import {
 	type CharacterState,
 	CONDITIONS,
 	type CreatureState,
+	IDLE_COMBAT,
 	ToolError,
 } from "./state";
 import { defineTool, type Phase, type ToolContext } from "./tools";
@@ -91,6 +92,135 @@ function creatureSave(
 }
 
 const damageTypes = z.enum(DAMAGE_TYPES);
+
+type AttackArgs = {
+	attackerId: string;
+	targetId: string;
+	attack?: string;
+	mode: RollMode;
+};
+
+function resolveAttack(ctx: ToolContext, a: AttackArgs) {
+	if (a.attackerId === a.targetId)
+		throw new ToolError("A creature cannot attack itself");
+	const attacker = target(ctx, a.attackerId);
+	const victim = target(ctx, a.targetId);
+	if (attacker.c.hp <= 0)
+		throw new ToolError(`${attacker.c.id} is down and cannot attack`);
+	let toHit: number;
+	let dice: { count: number; sides: number; bonus: number; type: string };
+	let label: string;
+	if (attacker.kind === "character") {
+		const own = attacker.c.items
+			.map((i) => ITEMS.find((x) => x.id === i))
+			.filter((i) => i?.kind === "weapon");
+		const weapon = a.attack ? own.find((w) => w?.id === a.attack) : own[0];
+		if (a.attack && !weapon)
+			throw new ToolError(
+				`'${a.attack}' is not a weapon ${attacker.c.id} carries`,
+			);
+		const abilities = attacker.c.stats.abilities;
+		const str = abilityModifier(abilities.str);
+		const dex = abilityModifier(abilities.dex);
+		const mod = !weapon
+			? str
+			: weapon.reach === "ranged"
+				? dex
+				: weapon.properties.includes("finesse")
+					? Math.max(str, dex)
+					: str;
+		toHit = mod + (weapon ? proficiencyBonus(attacker.c.stats.level) : 0);
+		dice = weapon
+			? { ...weapon.damage, bonus: mod }
+			: {
+					count: 0,
+					sides: 4,
+					bonus: Math.max(1, 1 + str),
+					type: "bludgeoning",
+				};
+		label = weapon?.id ?? "unarmed";
+	} else {
+		const m = MONSTERS.find((x) => x.id === attacker.c.statBlock);
+		const atk = a.attack
+			? m?.attacks.find((x) => x.id === a.attack)
+			: m?.attacks[0];
+		if (!atk)
+			throw new ToolError(
+				`Unknown attack '${a.attack}'. ${attacker.c.statBlock} attacks: ${m?.attacks.map((x) => x.id).join(", ")}`,
+			);
+		toHit = atk.toHit;
+		dice = {
+			count: atk.damage.count,
+			sides: atk.damage.sides,
+			bonus: atk.damage.bonus ?? 0,
+			type: atk.damage.type,
+		};
+		label = atk.id;
+	}
+	const r = attackRoll(toHit, victim.c.ac, { mode: a.mode, rng: ctx.rng });
+	let damage = 0;
+	let damageRolls: number[] = [];
+	if (r.hit) {
+		const d = rollDamage(dice, r.crit, ctx.rng);
+		damage = d.total;
+		damageRolls = d.rolls;
+		hurt(victim, damage);
+	}
+	ctx.rolls.push({
+		tool: "request_attack",
+		actor: attacker.c.id,
+		label,
+		rolls: [...r.roll.rolls, ...damageRolls],
+		total: r.total,
+		dc: victim.c.ac,
+		success: r.hit,
+		detail: r.hit ? `${damage} ${dice.type}` : undefined,
+	});
+	return {
+		natural: r.roll.natural,
+		total: r.total,
+		ac: victim.c.ac,
+		hit: r.hit,
+		crit: r.crit,
+		damage,
+		damageType: dice.type,
+		targetHp: victim.c.hp,
+	};
+}
+
+const combatOrder = (ctx: ToolContext) => ctx.state.combat.order ?? [];
+
+/** Whoever is not down; downed creatures lose their turn. */
+const isUp = (ctx: ToolContext, id: string) => {
+	const c =
+		ctx.state.characters.find((x) => x.id === id) ??
+		ctx.state.creatures.find((x) => x.id === id);
+	return !!c && c.hp > 0;
+};
+
+/** Move the cursor to the next creature that is up, counting a new combat round on wrap. */
+function advanceTurn(ctx: ToolContext) {
+	const order = combatOrder(ctx);
+	const combat = ctx.state.combat;
+	for (let i = 0; i < order.length; i++) {
+		const next = (combat.turn ?? 0) + 1;
+		if (next >= order.length) {
+			combat.turn = 0;
+			combat.round += 1;
+		} else combat.turn = next;
+		if (isUp(ctx, order[combat.turn ?? 0] as string)) return;
+	}
+}
+
+const initiativeOf = (ctx: ToolContext, id: string) => {
+	const c = ctx.state.characters.find((x) => x.id === id);
+	const dex = c
+		? c.stats.abilities.dex
+		: (monsters.get(
+				ctx.state.creatures.find((x) => x.id === id)?.statBlock ?? "",
+			)?.abilities.dex ?? 10);
+	return rollD20("normal", ctx.rng).natural + abilityModifier(dex);
+};
 
 export const gameTools = [
 	defineTool({
@@ -175,93 +305,7 @@ export const gameTools = [
 			attack: z.string().min(1).max(64).optional(),
 			mode,
 		}),
-		run(ctx, a) {
-			if (a.attackerId === a.targetId)
-				throw new ToolError("A creature cannot attack itself");
-			const attacker = target(ctx, a.attackerId);
-			const victim = target(ctx, a.targetId);
-			if (attacker.c.hp <= 0)
-				throw new ToolError(`${attacker.c.id} is down and cannot attack`);
-			let toHit: number;
-			let dice: { count: number; sides: number; bonus: number; type: string };
-			let label: string;
-			if (attacker.kind === "character") {
-				const own = attacker.c.items
-					.map((i) => ITEMS.find((x) => x.id === i))
-					.filter((i) => i?.kind === "weapon");
-				const weapon = a.attack ? own.find((w) => w?.id === a.attack) : own[0];
-				if (a.attack && !weapon)
-					throw new ToolError(
-						`'${a.attack}' is not a weapon ${attacker.c.id} carries`,
-					);
-				const abilities = attacker.c.stats.abilities;
-				const str = abilityModifier(abilities.str);
-				const dex = abilityModifier(abilities.dex);
-				const mod = !weapon
-					? str
-					: weapon.reach === "ranged"
-						? dex
-						: weapon.properties.includes("finesse")
-							? Math.max(str, dex)
-							: str;
-				toHit = mod + (weapon ? proficiencyBonus(attacker.c.stats.level) : 0);
-				dice = weapon
-					? { ...weapon.damage, bonus: mod }
-					: {
-							count: 0,
-							sides: 4,
-							bonus: Math.max(1, 1 + str),
-							type: "bludgeoning",
-						};
-				label = weapon?.id ?? "unarmed";
-			} else {
-				const m = MONSTERS.find((x) => x.id === attacker.c.statBlock);
-				const atk = a.attack
-					? m?.attacks.find((x) => x.id === a.attack)
-					: m?.attacks[0];
-				if (!atk)
-					throw new ToolError(
-						`Unknown attack '${a.attack}'. ${attacker.c.statBlock} attacks: ${m?.attacks.map((x) => x.id).join(", ")}`,
-					);
-				toHit = atk.toHit;
-				dice = {
-					count: atk.damage.count,
-					sides: atk.damage.sides,
-					bonus: atk.damage.bonus ?? 0,
-					type: atk.damage.type,
-				};
-				label = atk.id;
-			}
-			const r = attackRoll(toHit, victim.c.ac, { mode: a.mode, rng: ctx.rng });
-			let damage = 0;
-			let damageRolls: number[] = [];
-			if (r.hit) {
-				const d = rollDamage(dice, r.crit, ctx.rng);
-				damage = d.total;
-				damageRolls = d.rolls;
-				hurt(victim, damage);
-			}
-			ctx.rolls.push({
-				tool: "request_attack",
-				actor: attacker.c.id,
-				label,
-				rolls: [...r.roll.rolls, ...damageRolls],
-				total: r.total,
-				dc: victim.c.ac,
-				success: r.hit,
-				detail: r.hit ? `${damage} ${dice.type}` : undefined,
-			});
-			return {
-				natural: r.roll.natural,
-				total: r.total,
-				ac: victim.c.ac,
-				hit: r.hit,
-				crit: r.crit,
-				damage,
-				damageType: dice.type,
-				targetHp: victim.c.hp,
-			};
-		},
+		run: (ctx, a) => resolveAttack(ctx, a),
 	}),
 	defineTool({
 		name: "roll_effect",
@@ -369,30 +413,90 @@ export const gameTools = [
 				conditions: [],
 			};
 			ctx.state.creatures.push(creature);
+			// A creature that joins a combat acts last in the current order.
+			if (ctx.state.combat.active) ctx.state.combat.order?.push(creature.id);
 			return creature;
 		},
 	}),
 	defineTool({
+		name: "take_turn",
+		description:
+			"Play the current creature's turn in combat and move the cursor to the next one. `creatureId` must be the creature whose turn it is (see start_combat or the game state). Give `targetId` to attack (optionally `attack` and `mode`), or omit it to pass. Out-of-order or invalid calls are refused and change nothing.",
+		phases: ROLL,
+		schema: z.object({
+			creatureId: id,
+			targetId: id.optional(),
+			attack: z.string().min(1).max(64).optional(),
+			mode,
+		}),
+		run(ctx, a) {
+			const combat = ctx.state.combat;
+			if (!combat.active)
+				throw new ToolError("There is no combat: call start_combat first");
+			const order = combatOrder(ctx);
+			const current = order[combat.turn ?? 0];
+			if (!current)
+				throw new ToolError(
+					"This combat has no initiative order: end it and start it again",
+				);
+			if (a.creatureId !== current)
+				throw new ToolError(
+					`It is ${current}'s turn, not ${a.creatureId}'s. Initiative order: ${order.join(", ")}`,
+				);
+			if (!isUp(ctx, current))
+				throw new ToolError(`${current} is down and cannot take a turn`);
+			const outcome = a.targetId
+				? resolveAttack(ctx, {
+						attackerId: current,
+						targetId: a.targetId,
+						attack: a.attack,
+						mode: a.mode,
+					})
+				: undefined;
+			advanceTurn(ctx);
+			return {
+				turn: current,
+				action: outcome ? "attack" : "pass",
+				outcome,
+				round: combat.round,
+				next: combatOrder(ctx)[combat.turn ?? 0],
+			};
+		},
+	}),
+	defineTool({
 		name: "start_combat",
-		description: "Begin combat: the server tracks combat rounds from now on.",
+		description:
+			"Begin combat. The server rolls initiative for every Character and creature that is up and holds the turn cursor; use take_turn to play each creature's turn in order.",
 		phases: ROLL,
 		schema: z.object({}),
 		run(ctx) {
 			if (ctx.state.combat.active)
 				throw new ToolError("Combat has already started");
-			ctx.state.combat = { active: true, round: 1 };
-			return ctx.state.combat;
+			const ids = [...ctx.state.characters, ...ctx.state.creatures]
+				.filter((c) => c.hp > 0)
+				.map((c) => c.id);
+			if (ids.length < 2)
+				throw new ToolError("Combat needs at least two creatures that are up");
+			const initiative = Object.fromEntries(
+				ids.map((i) => [i, initiativeOf(ctx, i)]),
+			);
+			const order = [...ids].sort(
+				(x, y) => (initiative[y] as number) - (initiative[x] as number),
+			);
+			ctx.state.combat = { active: true, round: 1, order, turn: 0 };
+			return { ...ctx.state.combat, initiative, current: order[0] };
 		},
 	}),
 	defineTool({
 		name: "end_combat",
-		description: "End combat and clear the Range Bands.",
+		description:
+			"End combat: clear the turn cursor, the initiative order and the Range Bands.",
 		phases: ROLL,
 		schema: z.object({}),
 		run(ctx) {
 			if (!ctx.state.combat.active)
 				throw new ToolError("There is no combat to end");
-			ctx.state.combat = { active: false, round: 0 };
+			ctx.state.combat = { ...IDLE_COMBAT, order: [] };
 			ctx.state.bands = {};
 			return ctx.state.combat;
 		},

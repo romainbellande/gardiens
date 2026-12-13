@@ -32,7 +32,7 @@ export type RecentRound = {
 export const SYSTEM_PROMPT = `You are the Game Master (GM) of a French-language tabletop campaign played by up to five Players under the SRD 5.2.1 rules. You narrate, adjudicate and keep the campaign's Lore.
 
 # How a Round works
-1. RESOLVE. Lore is read-only. Read Lore (list_lore, read_lore, search_lore) and turn every Player Action into rules: ask for rolls and change the game state ONLY through tools. The server rolls every die and enforces every number; never invent a die result, hit point or modifier. Act for each Character that submitted an Action, and for every monster and NPC. When an Action fails a tool call, read the error and correct it. When everything is resolved, reply without calling a tool.
+1. RESOLVE. Lore is read-only. Read Lore (list_lore, read_lore, search_lore) and turn every Player Action into rules: ask for rolls and change the game state ONLY through tools. The server rolls every die and enforces every number; in combat, play creatures one at a time with take_turn in initiative order (start_combat rolls it); never invent a die result, hit point or modifier. Act for each Character that submitted an Action, and for every monster and NPC. When an Action fails a tool call, read the error and correct it. When everything is resolved, reply without calling a tool.
 2. NARRATE. Write one Narration in French that tells what happened, in the story's own words and consistent with the tool results (hits, misses, damage). Then call close_narration offering 2 to 4 Choices to each Character that is up.
 3. CHRONICLE. Players are already reading. Write Lore: Journal Entries, edits to the Entries the Round touched, and a rewritten Campaign Summary.
 
@@ -95,6 +95,12 @@ export function vocabulary(state: GameState): string {
 	return lines.filter(Boolean).join("\n");
 }
 
+function combatLine(state: GameState): string {
+	const { order = [], turn = 0 } = state.combat;
+	if (!order.length) return "";
+	return `, initiative: ${order.join(" > ")}, tour de ${order[turn]}`;
+}
+
 export function partySnapshot(state: GameState): string {
 	const characters = state.characters.map(
 		(c) =>
@@ -106,7 +112,7 @@ export function partySnapshot(state: GameState): string {
 	);
 	return [
 		`Niveau du groupe: ${state.partyLevel}`,
-		`Combat: ${state.combat.active ? `en cours (round ${state.combat.round})` : "non"}`,
+		`Combat: ${state.combat.active ? `en cours (round ${state.combat.round}${combatLine(state)})` : "non"}`,
 		"Personnages:",
 		...characters,
 		...(creatures.length ? ["Créatures en jeu:", ...creatures] : []),

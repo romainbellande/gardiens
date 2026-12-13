@@ -53,6 +53,25 @@ export type CreatureState = {
 };
 
 /**
+ * The combat turn cursor. `order` is the initiative order (creature ids, highest first) and
+ * `turn` indexes the creature whose turn is current. States stored before the cursor existed
+ * have neither field, so read them through `combatOrder` and `combatTurn`.
+ */
+export type CombatState = {
+	active: boolean;
+	round: number;
+	order?: string[];
+	turn?: number;
+};
+
+export const IDLE_COMBAT: CombatState = {
+	active: false,
+	round: 0,
+	order: [],
+	turn: 0,
+};
+
+/**
  * Game state: structured, server-owned numbers the GM changes only through tools. It is plain
  * JSON so one Round attempt can work on a copy and commit it atomically.
  */
@@ -61,7 +80,7 @@ export type GameState = {
 	milestones: number;
 	characters: CharacterState[];
 	creatures: CreatureState[];
-	combat: { active: boolean; round: number };
+	combat: CombatState;
 	/** "<id>|<id>" (sorted) to the Range Band between the two creatures. */
 	bands: Record<string, RangeBand>;
 };
@@ -71,7 +90,7 @@ export const emptyState = (partyLevel = 1): GameState => ({
 	milestones: 0,
 	characters: [],
 	creatures: [],
-	combat: { active: false, round: 0 },
+	combat: { ...IDLE_COMBAT, order: [] },
 	bands: {},
 });
 
