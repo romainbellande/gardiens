@@ -47,8 +47,12 @@ _Avoid_: option
 An Action the Player describes in their own words instead of picking a Choice.
 _Avoid_: free action (a rules term), custom action
 
+**Ready**:
+The state of a Player who has confirmed their Action for the current Round. Any change to that Action makes them not Ready again.
+_Avoid_: done, locked in, validated
+
 **Default Action**:
-The Action given to a Player who has not submitted one when the Round closes: follow the Party, or Dodge in combat.
+The Action given to a Player who has picked or written nothing when the Round closes: follow the Party, or Dodge in combat.
 _Avoid_: idle action, auto action
 
 **Round Timer**:
