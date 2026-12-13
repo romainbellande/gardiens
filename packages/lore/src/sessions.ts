@@ -7,6 +7,13 @@ import {
 	type LoreWarning,
 } from "./errors";
 import type { Author, Entry, LoreStore, WriteResult } from "./store";
+import {
+	type Choice,
+	type InheritanceConflict,
+	type InheritResult,
+	type KeptText,
+	LoreSync,
+} from "./sync";
 
 /** Idle minutes after which an edit lock lapses and its session is committed. */
 export const LEASE_MS = 5 * 60_000;
@@ -51,11 +58,15 @@ export class LoreSessions {
 	private readonly leases = new Map<string, Lease>();
 	private readonly emitter = new EventEmitter();
 
+	/** Inheritance and Promotion between a World and its Campaigns' repositories. */
+	readonly sync: LoreSync;
+
 	constructor(
 		readonly store: LoreStore,
 		private readonly options: { now?: () => number; leaseMs?: number } = {},
 	) {
 		this.emitter.setMaxListeners(0);
+		this.sync = new LoreSync(store);
 	}
 
 	private now = () => (this.options.now ?? Date.now)();
@@ -292,5 +303,62 @@ export class LoreSessions {
 		const result = await this.store.deleteEntry(worldId, path, holder);
 		this.announce(worldId, [path, ...result.broken], result.commitId, holder);
 		return result;
+	}
+
+	/**
+	 * Inheritance into a Campaign. Refused while someone else edits an Entry the World changed,
+	 * so their draft is never overwritten.
+	 */
+	async inherit(campaignId: string, holder: Holder): Promise<InheritResult> {
+		for (const path of await this.sync.pendingPaths(campaignId))
+			await this.guard(campaignId, path, holder);
+		const result = await this.sync.inherit(campaignId, holder);
+		if (result.commitId)
+			this.announce(campaignId, result.merged, result.commitId, holder);
+		return result;
+	}
+
+	/** Promote (or resolve) one chunk of a Campaign into its World; see `LoreSync.promote`. */
+	async promote(
+		campaignId: string,
+		worldId: string,
+		chunkId: string,
+		choice: Choice | undefined,
+		kept: KeptText[],
+		holder: Holder,
+	) {
+		const path = await this.sync.chunkPath(campaignId, chunkId, kept);
+		await this.guard(worldId, path, holder);
+		await this.guard(campaignId, path, holder);
+		const result = await this.sync.promote(
+			campaignId,
+			worldId,
+			chunkId,
+			choice,
+			kept,
+			holder,
+		);
+		for (const [id, commit] of [
+			[worldId, result.worldCommit],
+			[campaignId, result.campaignCommit],
+		] as const)
+			if (commit) this.announce(id, [path], commit, holder);
+		return result;
+	}
+
+	/** "Take the World's text": replace the conflicting chunk, then open the Entry under lock. */
+	async takeWorldText(
+		campaignId: string,
+		conflict: InheritanceConflict,
+		holder: Holder,
+	) {
+		await this.guard(campaignId, conflict.path, holder);
+		const commitId = await this.sync.takeWorldText(
+			campaignId,
+			conflict,
+			holder,
+		);
+		this.announce(campaignId, [conflict.path], commitId, holder);
+		return this.open(campaignId, conflict.path, holder);
 	}
 }
