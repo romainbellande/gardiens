@@ -26,13 +26,11 @@ export default function UserMenu({ user }: Props) {
 					<Button
 						variant="outline"
 						size="sm"
-						className="border-gold-dim text-gold-hi min-w-0 px-2 sm:px-2.5"
+						className="border-gold-dim text-gold-hi min-w-0 shrink px-2 sm:px-2.5"
 					/>
 				}
 			>
-				<span className="max-w-[4rem] truncate sm:max-w-[12rem]">
-					{user.name}
-				</span>
+				<span className="max-w-[12rem] truncate">{user.name}</span>
 				<ChevronDownIcon aria-hidden="true" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent
