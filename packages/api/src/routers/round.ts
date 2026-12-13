@@ -1,18 +1,19 @@
 import type { character } from "@gardiens/db/schema/character";
-import type { PartyCharacter, RoundAction } from "@gardiens/gm";
+import type {
+	NarrationChoices,
+	PartyCharacter,
+	RoundAction,
+} from "@gardiens/gm";
 import { deriveSheet } from "@gardiens/rules";
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type { Context } from "../context";
+import { fail } from "../errors";
 import { protectedProcedure, router } from "../index";
 import { assertNotEnded, memberOf } from "./campaign";
 
 type Authed = Context & { session: NonNullable<Context["session"]> };
 type Row = typeof character.$inferSelect;
-
-const fail = (code: TRPCError["code"], message: string) =>
-	new TRPCError({ code, message });
 
 /** The Game Master needs server model settings; without them the rest of the app still works. */
 function engineOf(ctx: Context) {
@@ -50,7 +51,7 @@ export type RoundEvent =
 			type: "resolved";
 			number: number;
 			narration: string;
-			choices: unknown;
+			choices: NarrationChoices;
 	  }
 	| { type: "failed"; number: number; error: string };
 
@@ -65,27 +66,35 @@ export const roundRouter = router({
 		)
 		.subscription(async function* ({ ctx, input, signal }) {
 			const engine = engineOf(ctx);
-			const { campaign } = await hostOf(ctx, input.campaignId);
-			assertNotEnded(campaign);
-			if (campaign.status !== "playing")
-				throw fail("PRECONDITION_FAILED", "The Campaign is not playing");
-			if (engine.reads.isPending(campaign.id))
+			// Claim the Campaign before any await: concurrent plays must not both start a Round.
+			if (engine.reads.isPending(input.campaignId))
 				throw fail(
 					"PRECONDITION_FAILED",
-					"Players have not all read the last Narration yet",
+					"A Round is running or Players have not all read the last Narration yet",
 				);
-
-			const rows = await ctx.db.query.character.findMany({
-				where: { campaignId: campaign.id, validated: true },
-			});
-			const party = rows.filter((r) => !r.shelved).map(toParty);
-			const ids = new Set(party.map((c) => c.id));
+			const playersRead = engine.reads.begin(input.campaignId);
+			let campaign: Awaited<ReturnType<typeof hostOf>>["campaign"];
+			let party: PartyCharacter[];
 			const actions: RoundAction[] = input.actions;
-			if (actions.some((a) => !ids.has(a.characterId)))
-				throw fail(
-					"BAD_REQUEST",
-					"An Action names a Character outside the Party",
-				);
+			try {
+				({ campaign } = await hostOf(ctx, input.campaignId));
+				assertNotEnded(campaign);
+				if (campaign.status !== "playing")
+					throw fail("PRECONDITION_FAILED", "The Campaign is not playing");
+				const rows = await ctx.db.query.character.findMany({
+					where: { campaignId: campaign.id, validated: true },
+				});
+				party = rows.filter((r) => !r.shelved).map(toParty);
+				const ids = new Set(party.map((c) => c.id));
+				if (actions.some((a) => !ids.has(a.characterId)))
+					throw fail(
+						"BAD_REQUEST",
+						"An Action names a Character outside the Party",
+					);
+			} catch (error) {
+				engine.reads.finish(input.campaignId);
+				throw error;
+			}
 
 			const queue: RoundEvent[] = [];
 			let wake: (() => void) | undefined;
@@ -93,7 +102,6 @@ export const roundRouter = router({
 				queue.push(event);
 				wake?.();
 			};
-			const playersRead = engine.reads.begin(campaign.id);
 			const run = engine.master
 				.playRound({
 					campaignId: campaign.id,

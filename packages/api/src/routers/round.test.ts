@@ -149,6 +149,59 @@ describe("round.play", () => {
 		expect(data.round?.[0]?.chronicleStatus).toBe("done");
 	});
 
+	test("surfaces narrationReset when a failed attempt is retried", async () => {
+		const { host, campaign, characters } = await setup();
+		const ids = characters.map((c) => c.id);
+		gm = engine([{ fail: "model hiccup" }, ...roundScript(ids)]);
+		const events = await collect(
+			await host.round.play({
+				campaignId: campaign.id,
+				actions: [
+					{ characterId: ids[0] as string, kind: "choice", text: "Je pars." },
+				],
+			}),
+		);
+		expect(events.some((e) => e.type === "narrationReset")).toBe(true);
+		expect(events.at(-1)?.type).toBe("resolved");
+	});
+
+	test("refuses a second play while a Round is running or unread", async () => {
+		const { host, campaign, characters } = await setup();
+		const ids = characters.map((c) => c.id);
+		gm = engine(roundScript(ids));
+		const input = {
+			campaignId: campaign.id,
+			actions: [
+				{ characterId: ids[0] as string, kind: "choice" as const, text: "Go." },
+			],
+		};
+		const [first, second] = await Promise.all([
+			host.round.play(input),
+			host.round.play(input),
+		]);
+		const results = await Promise.all([
+			collect(first).catch((e) => e),
+			collect(second).catch((e) => e),
+		]);
+		const refused = results.filter((r) => !Array.isArray(r));
+		expect(refused).toHaveLength(1);
+		expect(refused[0].code).toBe("PRECONDITION_FAILED");
+		expect(data.round).toHaveLength(1);
+	});
+
+	test("a rejected play releases the Campaign for the next one", async () => {
+		const { host, campaign } = await setup();
+		gm = engine([]);
+		const err = await collect(
+			await host.round.play({
+				campaignId: campaign.id,
+				actions: [{ characterId: "ghost", kind: "choice", text: "Go." }],
+			}),
+		).catch((e) => e);
+		expect(err.code).toBe("BAD_REQUEST");
+		expect(gm.reads.isPending(campaign.id)).toBe(false);
+	});
+
 	test("a failed Round is reported and leaves nothing to read", async () => {
 		const { host, campaign, characters } = await setup();
 		const ids = characters.map((c) => c.id);
