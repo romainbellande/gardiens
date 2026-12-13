@@ -343,7 +343,12 @@ export class LoreSessions {
 			[campaignId, result.campaignCommit],
 		] as const)
 			if (commit) this.announce(id, [path], commit, holder);
-		return result;
+		// "Take the World's text" opens the Campaign's Entry in the editor under lock.
+		const session =
+			choice?.type === "world"
+				? await this.open(campaignId, path, holder)
+				: null;
+		return { ...result, session };
 	}
 
 	/** "Take the World's text": replace the conflicting chunk, then open the Entry under lock. */
