@@ -15,6 +15,7 @@
 		"@gardiens/api": "workspace:*",
 		"@gardiens/auth": "workspace:*",
 		"@gardiens/db": "workspace:*",
+		"@gardiens/gm": "workspace:*",
 		"@gardiens/lore": "workspace:*",
 		"@hono/trpc-server": "^0.4.2",
 		"@trpc/server": "catalog:",
