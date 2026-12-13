@@ -3,59 +3,14 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { recommendedBuild } from "@gardiens/rules";
 
 import type { Context } from "../context";
+import { fakeDb } from "../test-db";
 import { partyView } from "./character";
 import { appRouter } from "./index";
 
-type Row = Record<string, unknown> & { id: string; playerId: string };
-
-/** In-memory stand-in for the character table. */
-function fakeDb(rows: Row[]) {
-	let current: Row | undefined;
-	return {
-		insert: () => ({
-			values: (v: Row) => ({
-				returning: async () => {
-					const row = {
-						validated: false,
-						locked: false,
-						secret: null,
-						...v,
-					} as Row;
-					rows.push(row);
-					return [row];
-				},
-			}),
-		}),
-		update: () => ({
-			set: (values: Record<string, unknown>) => ({
-				where: () => ({
-					returning: async () => [Object.assign(current as Row, values)],
-				}),
-			}),
-		}),
-		query: {
-			character: {
-				findFirst: async ({ where }: { where: Partial<Row> }) => {
-					current = rows.find(
-						(r) => r.id === where.id && r.playerId === where.playerId,
-					);
-					return current;
-				},
-				findMany: async ({ where }: { where: Partial<Row> }) =>
-					rows.filter(
-						(r) =>
-							r.campaignId === where.campaignId &&
-							r.playerId === where.playerId,
-					),
-			},
-		},
-	} as unknown as Context["db"];
-}
-
-let rows: Row[];
+let data: Record<string, Record<string, unknown>[]>;
 const caller = (userId: string) =>
 	appRouter.createCaller({
-		db: fakeDb(rows),
+		db: fakeDb(data),
 		lore: {},
 		session: { user: { id: userId, name: userId, email: `${userId}@x.io` } },
 	} as unknown as Context);
@@ -71,8 +26,16 @@ const profile = {
 	gmMayAddTies: true,
 };
 
+const rows = () => data.character as Record<string, unknown>[];
+
 beforeEach(() => {
-	rows = [];
+	// u1 plays in Campaign c1; u2 does not.
+	data = {
+		campaign: [{ id: "c1", status: "lobby", partyLevel: 1 }],
+		campaignPlayer: [
+			{ id: "p1", campaignId: "c1", userId: "u1", leftAt: null },
+		],
+	};
 });
 
 describe("character router", () => {
@@ -109,7 +72,7 @@ describe("character router", () => {
 				build: { ...build, classIds: ["wizard", "cleric"] },
 			}),
 		).rejects.toThrow(/Multiclassing/);
-		expect(rows).toHaveLength(0);
+		expect(rows() ?? []).toHaveLength(0);
 	});
 
 	test("validation requires a complete Character", async () => {
@@ -122,7 +85,7 @@ describe("character router", () => {
 		await expect(a.character.validate({ id: draft.id })).rejects.toThrow(
 			/incomplete/,
 		);
-		Object.assign(rows[0] as Row, profile);
+		Object.assign(rows()[0] as Record<string, unknown>, profile);
 		const ok = await a.character.validate({ id: draft.id });
 		expect(ok.missing).toEqual([]);
 	});
@@ -149,7 +112,7 @@ describe("character router", () => {
 			readyMadeId: "ready-wizard",
 			name: "Lo",
 		});
-		(rows[0] as Row).locked = true;
+		(rows()[0] as Record<string, unknown>).locked = true;
 		const build = {
 			...c.build,
 			scores: { str: 8, dex: 8, con: 8, int: 15, wis: 15, cha: 15 },
@@ -189,7 +152,7 @@ describe("character router", () => {
 			profile,
 			build: recommendedBuild("rogue", "criminal", "halfling"),
 		});
-		const view = partyView(rows[0] as never);
+		const view = partyView(rows()[0] as never);
 		expect(JSON.stringify(view)).not.toContain("trahi");
 		expect(view.profile).not.toHaveProperty("secret");
 	});

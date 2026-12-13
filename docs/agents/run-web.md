@@ -9,5 +9,5 @@ Read this before checking anything in a browser: responsive widths, tooltips, fo
 5. Stop the servers when done.
 
 Gotchas:
-- `campaignId` has no foreign key yet (campaigns arrive with #38), so any string works for Characters.
+- Characters need a real Campaign the user plays in; the seed creates a World and a Campaign for them. After schema changes, run `bun run db:push` again.
 - A `sonner` toast sits over the bottom-right buttons after a save; wait for it or trigger the button with `eval`.

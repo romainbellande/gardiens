@@ -119,6 +119,28 @@ async function owned(ctx: Authed, id: string): Promise<Row> {
 	return found;
 }
 
+/** A Character is made inside a live Campaign the caller currently plays in. */
+async function joinedCampaign(ctx: Authed, campaignId: string) {
+	const member = await ctx.db.query.campaignPlayer.findFirst({
+		where: {
+			campaignId,
+			userId: ctx.session.user.id,
+			leftAt: { isNull: true },
+		},
+	});
+	const found =
+		member &&
+		(await ctx.db.query.campaign.findFirst({ where: { id: campaignId } }));
+	if (!found)
+		throw new TRPCError({ code: "NOT_FOUND", message: "Campaign not found" });
+	if (found.status === "ended")
+		throw new TRPCError({
+			code: "PRECONDITION_FAILED",
+			message: "The Campaign has ended",
+		});
+	return found;
+}
+
 async function insert(
 	ctx: Authed,
 	campaignId: string,
@@ -126,6 +148,7 @@ async function insert(
 	profile: CharacterProfile,
 ) {
 	assertValid(build);
+	const joined = await joinedCampaign(ctx, campaignId);
 	const [created] = await ctx.db
 		.insert(character)
 		.values({
@@ -133,6 +156,8 @@ async function insert(
 			campaignId,
 			playerId: ctx.session.user.id,
 			build,
+			// After start a new Character is a replacement and joins at the Party's level (#15).
+			level: joined.status === "lobby" ? 1 : joined.partyLevel,
 			...profile,
 		})
 		.returning();
@@ -258,9 +283,14 @@ export const characterRouter = router({
 					code: "BAD_REQUEST",
 					message: `Character is incomplete: ${missing.join(", ")}`,
 				});
+			const joined = await joinedCampaign(ctx, row.campaignId);
+			// A replacement validated mid-Campaign is locked at once, like the founders at start.
 			const [updated] = await ctx.db
 				.update(character)
-				.set({ validated: true })
+				.set({
+					validated: true,
+					...(joined.status === "lobby" ? {} : { locked: true }),
+				})
 				.where(eq(character.id, row.id))
 				.returning();
 			if (!updated) throw new Error("Character update returned no row");
