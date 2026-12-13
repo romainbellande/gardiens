@@ -28,7 +28,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
 					"--normal-border": "var(--border)",
 					"--border-radius": "var(--radius)",
 					"--success-bg": "var(--popover)",
-					"--success-text": "#9fc27a",
+					"--success-text": "var(--success)",
 					"--success-border": "var(--border)",
 					"--error-bg": "var(--popover)",
 					"--error-text": "var(--destructive)",
