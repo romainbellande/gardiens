@@ -10,6 +10,7 @@ import {
 	POINT_BUY_BUDGET,
 	pointBuyCost,
 	REACTION_PREFERENCES,
+	SKILLS,
 	type SkillId,
 	SPELLS,
 	STARTING_PACKS,
@@ -23,9 +24,11 @@ import {
 	CardTitle,
 } from "@gardiens/ui/components/card";
 import { Checkbox } from "@gardiens/ui/components/checkbox";
+import { Frame, Parchment } from "@gardiens/ui/components/frame";
 import { Label } from "@gardiens/ui/components/label";
 import { TooltipProvider } from "@gardiens/ui/components/tooltip";
-import { useState } from "react";
+import { cn } from "@gardiens/ui/lib/utils";
+import { type ReactNode, useState } from "react";
 
 import { fr, REACTION_LABELS } from "@/lib/character-text";
 
@@ -73,83 +76,95 @@ export function SheetEditor(props: Props) {
 
 	return (
 		<TooltipProvider>
-			<div className="space-y-6">
-				<Card>
-					<CardHeader>
-						<CardTitle>
-							{profile.name || "Sans nom"} : {klass ? fr("class", classId) : ""}{" "}
-							{fr("species", build.speciesId)},{" "}
-							{fr("background", build.backgroundId)}
-						</CardTitle>
-					</CardHeader>
-					<CardContent className="space-y-3">
-						{locked && (
-							<p role="status">
-								La Campagne a commencé : seules les réactions et les sorts
-								préparés se modifient.
-							</p>
-						)}
-						{props.validated && <p role="status">Personnage validé.</p>}
-						{errors.length > 0 && (
-							<ul className="text-red-500" role="alert">
-								{errors.map((e) => (
-									<li key={e}>{e}</li>
-								))}
-							</ul>
-						)}
-						<h3 className="font-medium">À compléter</h3>
-						{missing.length === 0 ? (
-							<p>Rien : le personnage peut être validé.</p>
-						) : (
-							<ul className="list-disc pl-5">
-								{missing.map((m) => (
-									<li key={m}>{m}</li>
-								))}
-							</ul>
-						)}
-					</CardContent>
-				</Card>
-
-				<Card>
-					<CardHeader>
-						<CardTitle>Caractéristiques</CardTitle>
-					</CardHeader>
-					<CardContent className="space-y-4">
-						<p role="status">
-							<Term id="pointBuy">Achat de points</Term> : {cost ?? "?"} /{" "}
-							{POINT_BUY_BUDGET} points dépensés
+			<div className="screen-enter space-y-6">
+				<Frame
+					variant="ornate"
+					className="flex flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8"
+				>
+					<div className="min-w-0">
+						<p className="font-display text-muted-foreground text-xs tracking-[0.2em] uppercase">
+							Fiche de personnage
 						</p>
-						<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+						<h1 className="gilt mt-1 text-2xl break-words sm:text-3xl">
+							{profile.name || "Sans nom"}
+						</h1>
+						<p className="text-muted-foreground mt-1">
+							{[
+								klass ? fr("class", classId) : null,
+								fr("species", build.speciesId),
+								fr("background", build.backgroundId),
+								"Niveau 1",
+							]
+								.filter(Boolean)
+								.join(" · ")}
+						</p>
+					</div>
+					<span
+						className={cn(
+							"font-display inline-flex items-center gap-1.5 rounded-sm border border-current px-2.5 py-1.5 text-xs tracking-[0.14em] uppercase",
+							props.validated ? "text-success" : "text-gold-hi",
+						)}
+						data-testid="sheet-state"
+					>
+						<span aria-hidden="true">{props.validated ? "✓" : "◆"}</span>
+						{props.validated ? "Validé" : "Brouillon"}
+					</span>
+				</Frame>
+
+				<Frame className="space-y-3 p-4">
+					{locked && (
+						<p role="status">
+							La Campagne a commencé : seules les réactions et les sorts
+							préparés se modifient.
+						</p>
+					)}
+					{props.validated && <p role="status">Personnage validé.</p>}
+					{errors.length > 0 && (
+						<ul className="text-destructive" role="alert">
+							{errors.map((e) => (
+								<li key={e}>{e}</li>
+							))}
+						</ul>
+					)}
+					<h2 className="text-sm tracking-[0.16em] uppercase">À compléter</h2>
+					{missing.length === 0 ? (
+						<p>Rien : le personnage peut être validé.</p>
+					) : (
+						<ul className="list-disc pl-5">
+							{missing.map((m) => (
+								<li key={m}>{m}</li>
+							))}
+						</ul>
+					)}
+				</Frame>
+
+				<div className="grid gap-6 lg:grid-cols-[11rem_1fr_1fr] lg:items-start">
+					<section aria-labelledby="abilities-title" className="space-y-3">
+						<h2 className="sr-only" id="abilities-title">
+							Caractéristiques
+						</h2>
+						<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-1">
 							{ABILITIES.map((a: Ability) => (
-								<div key={a} className="space-y-1">
-									<Label htmlFor={`score-${a}`}>{fr("ability", a)}</Label>
-									<input
-										id={`score-${a}`}
-										type="number"
-										min={8}
-										max={15}
-										disabled={locked}
-										className="w-full border bg-transparent p-1"
-										value={build.scores[a]}
-										onChange={(e) =>
-											patch({
-												scores: {
-													...build.scores,
-													[a]: Number(e.target.value),
-												},
-											})
-										}
-									/>
-									{sheet && (
-										<p>
-											Total {sheet.abilities[a]} (
-											<Term id="modifier">{signed(sheet.modifiers[a])}</Term>)
-										</p>
-									)}
-								</div>
+								<Medallion
+									key={a}
+									ability={a}
+									score={build.scores[a]}
+									total={sheet?.abilities[a]}
+									modifier={sheet?.modifiers[a]}
+									disabled={locked}
+									canIncrease={canRaise(build.scores, a)}
+									onChange={(v) =>
+										patch({ scores: { ...build.scores, [a]: v } })
+									}
+								/>
 							))}
 						</div>
-						<p>
+						<p className="text-center text-sm" role="status">
+							<Term id="pointBuy">Achat de points</Term> :{" "}
+							<b className="text-gold-hi">{cost ?? "?"}</b> / {POINT_BUY_BUDGET}{" "}
+							points dépensés
+						</p>
+						<p className="text-sm">
 							Historique : +2 en{" "}
 							<AbilitySelect
 								value={build.backgroundBonus.plus2}
@@ -171,74 +186,115 @@ export function SheetEditor(props: Props) {
 								}
 							/>
 						</p>
-					</CardContent>
-				</Card>
+					</section>
 
-				{sheet && (
-					<Card>
-						<CardHeader>
-							<CardTitle>Statistiques</CardTitle>
-						</CardHeader>
-						<CardContent className="space-y-2">
-							<p>
-								<Term id="hp">PV</Term> {sheet.hp} · <Term id="ac">CA</Term>{" "}
-								{sheet.ac} · <Term id="hitDie">Dé de vie</Term> d{sheet.hitDie}{" "}
-								· <Term id="proficiency">Maîtrise</Term>{" "}
-								{signed(sheet.proficiencyBonus)}
-							</p>
-							<p>
-								<Term id="save">Sauvegardes</Term> :{" "}
-								{ABILITIES.map(
-									(a) => `${fr("ability", a)} ${signed(sheet.saves[a])}`,
-								).join(", ")}
-							</p>
-							<p>
-								<Term id="feat">Dons d'origine</Term> :{" "}
-								{sheet.feats.map((f) => FEAT_LABELS_FR[f] ?? f).join(", ")}
-							</p>
-							{sheet.spellcasting && (
-								<p>
-									<Term id="spellDc">DD des sorts</Term>{" "}
-									{sheet.spellcasting.saveDc} · attaque{" "}
-									{signed(sheet.spellcasting.attack)}
-								</p>
-							)}
-						</CardContent>
-					</Card>
-				)}
-
-				<Card>
-					<CardHeader>
-						<CardTitle>
-							<Term id="skill">Compétences</Term>
-						</CardTitle>
-					</CardHeader>
-					<CardContent className="space-y-2">
-						{klass && (
-							<p>
-								Choisissez {klass.skillChoices.count} compétences de classe.
-							</p>
-						)}
-						<div className="grid grid-cols-2 gap-2">
-							{(klass?.skillChoices.from ?? []).map((s) => (
-								<Label key={s} className="gap-2">
-									<Checkbox
-										checked={build.skills.includes(s)}
-										disabled={
-											locked ||
-											sheet?.skillProficiencies.slice(0, 2).includes(s)
-										}
-										onCheckedChange={() =>
-											patch({ skills: toggle<SkillId>(build.skills, s) })
-										}
+					<div className="min-w-0 space-y-6">
+						{sheet && (
+							<>
+								<div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+									<StatTile label={<Term id="ac">CA</Term>} value={sheet.ac} />
+									<StatTile label={<Term id="hp">PV</Term>} value={sheet.hp} />
+									<StatTile
+										label="Initiative"
+										value={signed(sheet.modifiers.dex)}
 									/>
-									{fr("skill", s)}
-									{sheet && ` ${signed(sheet.skills[s])}`}
-								</Label>
-							))}
-						</div>
-					</CardContent>
-				</Card>
+									<StatTile
+										label={<Term id="proficiency">Maîtrise</Term>}
+										value={signed(sheet.proficiencyBonus)}
+									/>
+								</div>
+								<Frame className="space-y-2 p-4">
+									<h2 className="text-gold text-sm tracking-[0.16em] uppercase">
+										<Term id="save">Jets de sauvegarde</Term>
+									</h2>
+									<ul className="m-0 grid list-none gap-0.5 p-0">
+										{ABILITIES.map((a) => (
+											<ProficiencyRow
+												key={a}
+												label={fr("ability", a)}
+												value={sheet.saves[a]}
+												proficient={klass?.savingThrows.some((x) => x === a)}
+											/>
+										))}
+									</ul>
+								</Frame>
+								<Frame className="space-y-2 p-4">
+									<h2 className="text-gold text-sm tracking-[0.16em] uppercase">
+										<Term id="skill">Compétences</Term>
+									</h2>
+									<ul className="m-0 grid list-none gap-0.5 p-0">
+										{(Object.keys(SKILLS) as SkillId[]).map((s) => (
+											<ProficiencyRow
+												key={s}
+												label={fr("skill", s)}
+												value={sheet.skills[s]}
+												proficient={sheet.skillProficiencies.includes(s)}
+											/>
+										))}
+									</ul>
+								</Frame>
+								<Frame className="space-y-2 p-4">
+									<p>
+										<Term id="hitDie">Dé de vie</Term> d{sheet.hitDie}
+									</p>
+									<p>
+										<Term id="feat">Dons d'origine</Term> :{" "}
+										{sheet.feats.map((f) => FEAT_LABELS_FR[f] ?? f).join(", ")}
+									</p>
+									{sheet.spellcasting && (
+										<p>
+											<Term id="spellDc">DD des sorts</Term>{" "}
+											{sheet.spellcasting.saveDc} · attaque{" "}
+											{signed(sheet.spellcasting.attack)}
+										</p>
+									)}
+								</Frame>
+							</>
+						)}
+						<Card>
+							<CardHeader>
+								<CardTitle>Choix de compétences</CardTitle>
+							</CardHeader>
+							<CardContent className="space-y-2">
+								{klass && (
+									<p>
+										Choisissez {klass.skillChoices.count} compétences de classe.
+									</p>
+								)}
+								<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+									{(klass?.skillChoices.from ?? []).map((s) => (
+										<Label key={s} className="gap-2">
+											<Checkbox
+												checked={build.skills.includes(s)}
+												disabled={
+													locked ||
+													sheet?.skillProficiencies.slice(0, 2).includes(s)
+												}
+												onCheckedChange={() =>
+													patch({ skills: toggle<SkillId>(build.skills, s) })
+												}
+											/>
+											{fr("skill", s)}
+										</Label>
+									))}
+								</div>
+							</CardContent>
+						</Card>
+					</div>
+
+					<div className="min-w-0 space-y-6">
+						<Parchment className="space-y-4 p-5 sm:p-6">
+							<h2 className="text-base tracking-[0.12em] uppercase">
+								Histoire
+							</h2>
+							<ProfileFields
+								profile={profile}
+								onChange={setProfile}
+								disabled={locked}
+							/>
+						</Parchment>
+					</div>
+				</div>
 
 				<Card>
 					<CardHeader>
@@ -318,20 +374,7 @@ export function SheetEditor(props: Props) {
 					</CardContent>
 				</Card>
 
-				<Card>
-					<CardHeader>
-						<CardTitle>Histoire</CardTitle>
-					</CardHeader>
-					<CardContent>
-						<ProfileFields
-							profile={profile}
-							onChange={setProfile}
-							disabled={locked}
-						/>
-					</CardContent>
-				</Card>
-
-				<div className="flex gap-3">
+				<div className="flex flex-wrap justify-end gap-3">
 					<Button
 						disabled={props.saving || errors.length > 0 || !dirty}
 						onClick={() => props.onSave(build, profile)}
@@ -363,7 +406,7 @@ function AbilitySelect(props: {
 	return (
 		<select
 			aria-label="Caractéristique"
-			className="border bg-transparent p-1"
+			className="border-input rounded-sm border bg-transparent p-1"
 			disabled={props.disabled}
 			value={props.value}
 			onChange={(e) => props.onChange(e.target.value as Ability)}
@@ -396,5 +439,120 @@ function SpellList(props: {
 				</Label>
 			))}
 		</div>
+	);
+}
+
+function canRaise(scores: CharacterBuild["scores"], a: Ability): boolean {
+	if (scores[a] >= 15) return false;
+	try {
+		return pointBuyCost({ ...scores, [a]: scores[a] + 1 }) <= POINT_BUY_BUDGET;
+	} catch {
+		return false;
+	}
+}
+
+function Medallion(props: {
+	ability: Ability;
+	score: number;
+	total?: number;
+	modifier?: number;
+	disabled: boolean;
+	canIncrease: boolean;
+	onChange: (v: number) => void;
+}) {
+	const { ability: a, score } = props;
+	const name = fr("ability", a);
+	const step =
+		"inline-flex size-9 items-center justify-center rounded-full border border-gold-dim text-gold-hi hover:border-gold disabled:opacity-50";
+	return (
+		<Frame className="px-2 py-3 text-center">
+			<Label
+				htmlFor={`score-${a}`}
+				className="font-display text-muted-foreground justify-center text-xs tracking-[0.12em] uppercase"
+			>
+				{name}
+			</Label>
+			<p className="font-display text-gold-hi text-3xl leading-tight font-bold">
+				{props.modifier === undefined ? "–" : signed(props.modifier)}
+			</p>
+			<div className="mt-1 flex items-center justify-center gap-1.5">
+				<button
+					type="button"
+					aria-label={`Baisser ${name}`}
+					className={step}
+					disabled={props.disabled || score <= 8}
+					onClick={() => props.onChange(score - 1)}
+				>
+					<span aria-hidden="true">−</span>
+				</button>
+				<input
+					id={`score-${a}`}
+					type="number"
+					min={8}
+					max={15}
+					disabled={props.disabled}
+					className="border-input w-10 [appearance:textfield] rounded-sm border bg-transparent py-1 text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+					value={score}
+					onChange={(e) => props.onChange(Number(e.target.value))}
+				/>
+				<button
+					type="button"
+					aria-label={`Monter ${name}`}
+					className={step}
+					disabled={props.disabled || !props.canIncrease}
+					onClick={() => props.onChange(score + 1)}
+				>
+					<span aria-hidden="true">+</span>
+				</button>
+			</div>
+			{props.total !== undefined && (
+				<p className="text-muted-foreground mt-1 text-sm">
+					Total {props.total}
+				</p>
+			)}
+		</Frame>
+	);
+}
+
+function StatTile(props: { label: ReactNode; value: ReactNode }) {
+	return (
+		<Frame className="flex flex-col-reverse px-2 py-3 text-center">
+			<span className="font-display text-muted-foreground text-xs tracking-[0.16em] uppercase">
+				{props.label}
+			</span>{" "}
+			<span className="font-display text-gold-hi text-2xl leading-tight font-bold">
+				{props.value}
+			</span>
+		</Frame>
+	);
+}
+
+/** Proficiency is a filled vs hollow diamond plus text, never colour alone. */
+function ProficiencyRow(props: {
+	label: string;
+	value: number;
+	proficient?: boolean;
+}) {
+	return (
+		<li className="border-gold-dim/30 flex items-center gap-2.5 border-b py-1.5">
+			<span
+				aria-hidden="true"
+				className={cn(
+					"size-2.5 shrink-0 rotate-45 border",
+					props.proficient
+						? "border-gold-hi bg-gold"
+						: "border-gold-dim bg-transparent",
+				)}
+			/>
+			<span>
+				{props.label}
+				<span className="sr-only">
+					{props.proficient ? " (maîtrisé)" : " (non maîtrisé)"}
+				</span>
+			</span>
+			<span className="text-gold-hi ml-auto font-bold tabular-nums">
+				{signed(props.value)}
+			</span>
+		</li>
 	);
 }

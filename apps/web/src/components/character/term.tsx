@@ -15,13 +15,15 @@ export function Term({ id, children }: { id: TermId; children: ReactNode }) {
 				render={
 					<button
 						type="button"
-						className="cursor-help underline decoration-dotted underline-offset-4"
+						className="cursor-help underline decoration-dotted underline-offset-4 focus-visible:rounded-sm"
 					/>
 				}
 			>
 				{children}
 			</TooltipTrigger>
-			<TooltipContent>{TERMS[id]}</TooltipContent>
+			<TooltipContent className="frame-restrained max-w-64 px-3 py-2 text-left text-sm">
+				{TERMS[id]}
+			</TooltipContent>
 		</Tooltip>
 	);
 }

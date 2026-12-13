@@ -40,7 +40,7 @@ function CharacterSheet() {
 	if (!character.data) return <Loader />;
 	const c = character.data;
 	return (
-		<div className="mx-auto max-w-3xl p-6">
+		<div className="mx-auto max-w-6xl p-4 sm:p-6">
 			<SheetEditor
 				// Remount on a fresh server copy so the draft matches what was stored.
 				key={JSON.stringify([c.build, c.profile, c.validated])}
