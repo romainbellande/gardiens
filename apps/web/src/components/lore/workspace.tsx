@@ -9,6 +9,7 @@ import { trpc } from "@/utils/trpc";
 import { EditorPane } from "./editor-pane";
 import { EntryTree } from "./entry-tree";
 import { invalidateLore } from "./lore-queries";
+import { ScopeSelect } from "./scope-select";
 
 const TABS = [
 	"Éditer",
@@ -67,26 +68,15 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 		// Fills the root layout's content row, under the top bar.
 		<div className="frame-restrained grid h-full min-h-0 grid-rows-[auto_1fr] overflow-hidden">
 			<div className="flex items-center gap-4 border-b px-3 py-1.5 text-sm">
-				<label className="flex items-center gap-2">
-					Portée
-					<select
-						className="bg-background border-input rounded-sm border px-1 py-0.5"
-						aria-label="Portée"
-						value={campaignId ?? ""}
-						onChange={(e) => {
-							setCampaignId(e.target.value || undefined);
-							setSelected(undefined);
-						}}
-					>
-						<option value="">Monde : {worldName}</option>
-						{campaigns.data?.map((c) => (
-							<option key={c.id} value={c.id}>
-								Campagne : {c.name}
-								{c.status === "ended" ? " (terminée)" : ""}
-							</option>
-						))}
-					</select>
-				</label>
+				<ScopeSelect
+					worldName={worldName}
+					campaigns={campaigns.data ?? []}
+					value={campaignId}
+					onChange={(id) => {
+						setCampaignId(id);
+						setSelected(undefined);
+					}}
+				/>
 				<div role="tablist" className="flex gap-3">
 					{TABS.map((tab, i) => (
 						<button
