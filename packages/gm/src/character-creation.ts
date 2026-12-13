@@ -115,6 +115,7 @@ export async function createCharacterLore(
 		maxToolCalls?: number;
 		maxOutputTokens?: number;
 		retries?: number;
+		timeoutMs?: number;
 	},
 	input: { campaignName: string; character: CreationCharacter },
 ): Promise<CreationResult> {
@@ -231,13 +232,16 @@ export async function createCharacterLore(
 			{ role: "system", content: CREATION_PROMPT },
 			{ role: "user", content: creationPrompt(c, ties) },
 		];
+		const signal = AbortSignal.timeout(deps.timeoutMs ?? 120_000);
 		try {
 			let nudges = 0;
 			for (;;) {
+				signal.throwIfAborted();
 				const turn = await collectTurn(model, {
 					messages,
 					tools: runner.specs("chronicle"),
 					maxOutputTokens: deps.maxOutputTokens ?? 4_096,
+					signal,
 				});
 				usage = addUsage(usage, turn.usage);
 				messages.push({
