@@ -3,6 +3,7 @@ import { campaignRouter } from "./campaign";
 import { characterRouter } from "./character";
 import { promotionRouter } from "./promotion";
 import { roundRouter } from "./round";
+import { scribeRouter } from "./scribe";
 import { worldRouter } from "./world";
 
 export const appRouter = router({
@@ -10,6 +11,7 @@ export const appRouter = router({
 	character: characterRouter,
 	promotion: promotionRouter,
 	round: roundRouter,
+	scribe: scribeRouter,
 	world: worldRouter,
 });
 export type AppRouter = typeof appRouter;

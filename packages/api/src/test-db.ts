@@ -60,6 +60,8 @@ const DEFAULTS: Record<string, Row> = {
 	campaignPlayer: { leftAt: null },
 	campaignInvite: { revokedAt: null },
 	inheritanceConflict: { status: "open" },
+	scribeProposal: { status: "pending", commitId: null },
+	scribeTurn: { undoneAt: null, undoCommitId: null, stoppedBy: null },
 	character: {
 		validated: false,
 		locked: false,

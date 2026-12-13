@@ -5,6 +5,7 @@ import {
 import { dbRoundStore } from "@gardiens/api/round-store";
 import { createAuth } from "@gardiens/auth";
 import { createDb } from "@gardiens/db";
+import { OpenAiCompatModel } from "@gardiens/gm";
 import { LoreSessions, LoreStore } from "@gardiens/lore";
 
 import { ENV } from "./env.server";
@@ -40,6 +41,17 @@ export const gm = model
 			lore: campaignLore,
 			sessions,
 		})
+	: undefined;
+
+/** The Scribe's model is its own setting (issue #43); without an API key the Scribe stays off. */
+export const scribe = ENV.SCRIBE_API_KEY
+	? {
+			model: new OpenAiCompatModel({
+				apiKey: ENV.SCRIBE_API_KEY,
+				baseUrl: ENV.SCRIBE_BASE_URL,
+				model: ENV.SCRIBE_MODEL,
+			}),
+		}
 	: undefined;
 
 // No lease survives a restart: commit autosaved work that was never committed.
