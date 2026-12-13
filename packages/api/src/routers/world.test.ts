@@ -6,40 +6,16 @@ import { join } from "node:path";
 import { LoreSessions, LoreStore } from "@gardiens/lore";
 
 import type { Context } from "../context";
+import { fakeDb } from "../test-db";
 import { appRouter } from "./index";
 
-type Row = { id: string; name: string; authorId: string };
-
-/** Minimal in-memory stand-in for the world table: no Lore ever reaches it. */
-function fakeDb(rows: Row[]) {
-	return {
-		insert: () => ({
-			values: (v: Row) => ({
-				returning: async () => {
-					rows.push(v);
-					return [v];
-				},
-			}),
-		}),
-		delete: () => ({ where: async () => {} }),
-		query: {
-			world: {
-				findFirst: async ({ where }: { where: Partial<Row> }) =>
-					rows.find((r) => r.id === where.id && r.authorId === where.authorId),
-				findMany: async ({ where }: { where: Partial<Row> }) =>
-					rows.filter((r) => r.authorId === where.authorId),
-			},
-		},
-	} as unknown as Context["db"];
-}
-
 let root: string;
-let rows: Row[];
+let data: Record<string, Record<string, unknown>[]>;
 let lore: LoreStore;
 let sessions: LoreSessions;
 const caller = (userId: string) =>
 	appRouter.createCaller({
-		db: fakeDb(rows),
+		db: fakeDb(data),
 		lore,
 		sessions,
 		session: {
@@ -49,7 +25,7 @@ const caller = (userId: string) =>
 
 beforeEach(async () => {
 	root = await mkdtemp(join(tmpdir(), "api-lore-"));
-	rows = [];
+	data = {};
 	lore = new LoreStore(root);
 	sessions = new LoreSessions(lore);
 });

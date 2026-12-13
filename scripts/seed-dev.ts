@@ -35,23 +35,34 @@ async function authenticate(): Promise<string> {
 }
 
 const cookie = await authenticate();
-const res = await fetch(`${SERVER}/trpc/character.adoptReadyMade`, {
-	method: "POST",
-	headers: { ...headers, cookie },
-	body: JSON.stringify({
-		campaignId: "dev-campaign",
-		readyMadeId: "ready-fighter",
-		name: "Brann",
-	}),
-});
-const json = (await res.json()) as {
-	result?: { data: { id: string } };
-	error?: { message: string };
-};
-if (!json.result) {
-	throw new Error(
-		`adoptReadyMade failed: ${json.error?.message ?? res.status} (is the schema pushed? run \`bun run db:push\`)`,
-	);
+
+type Envelope<T> = { result?: { data: T }; error?: { message: string } };
+
+async function call<T>(procedure: string, input: unknown): Promise<T> {
+	const res = await fetch(`${SERVER}/trpc/${procedure}`, {
+		method: "POST",
+		headers: { ...headers, cookie },
+		body: JSON.stringify(input),
+	});
+	const json = (await res.json()) as Envelope<T>;
+	if (!json.result) {
+		throw new Error(
+			`${procedure} failed: ${json.error?.message ?? res.status} (is the schema pushed? run \`bun run db:push\`)`,
+		);
+	}
+	return json.result.data;
 }
+
+// A Campaign needs a World and a Host: the seeded user is both.
+const world = await call<{ id: string }>("world.create", { name: "Monde QA" });
+const campaign = await call<{ id: string }>("campaign.create", {
+	worldId: world.id,
+	name: "Campagne QA",
+});
+const character = await call<{ id: string }>("character.adoptReadyMade", {
+	campaignId: campaign.id,
+	readyMadeId: "ready-fighter",
+	name: "Brann",
+});
 console.log(`login:  ${EMAIL} / ${PASSWORD}`);
-console.log(`sheet:  ${WEB}/characters/${json.result.data.id}`);
+console.log(`sheet:  ${WEB}/characters/${character.id}`);

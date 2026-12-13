@@ -261,3 +261,34 @@ describe("malformed files on disk", () => {
 		);
 	});
 });
+
+describe("cloneWorld", () => {
+	test("clones the World's Lore, which then evolves independently", async () => {
+		await store.createWorld("w1", "Eldoria", author);
+		const head = await store.cloneWorld("w1", "c1");
+		expect(head).toMatch(/^[0-9a-f]{40}$/);
+		expect((await store.listEntries("c1")).map((e) => e.path)).toEqual([
+			"overview.md",
+		]);
+
+		await store.writeEntry(
+			"c1",
+			"npcs/aldric.md",
+			{ frontmatter: { title: "Aldric", summary: "" }, body: "Texte" },
+			author,
+		);
+		expect((await store.listEntries("c1")).length).toBe(2);
+		expect((await store.listEntries("w1")).length).toBe(1);
+	});
+
+	test("refuses a missing World or an existing Campaign repository", async () => {
+		await expect(store.cloneWorld("nope", "c1")).rejects.toBeInstanceOf(
+			LoreNotFoundError,
+		);
+		await store.createWorld("w1", "Eldoria", author);
+		await store.cloneWorld("w1", "c1");
+		await expect(store.cloneWorld("w1", "c1")).rejects.toBeInstanceOf(
+			LoreValidationError,
+		);
+	});
+});

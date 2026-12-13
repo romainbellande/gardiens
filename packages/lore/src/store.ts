@@ -210,6 +210,37 @@ export class LoreStore {
 		});
 	}
 
+	/**
+	 * Clone a World's repository into a new Campaign's own repository (ADR 0001).
+	 * The clone keeps the World's history; from then on the two evolve independently.
+	 */
+	async cloneWorld(worldId: string, campaignId: string): Promise<string> {
+		const source = this.repoDir(worldId);
+		const dir = this.repoDir(campaignId);
+		if (!(await exists(source))) throw new LoreNotFoundError("World");
+		return this.locked(campaignId, async () => {
+			if (await exists(dir)) {
+				throw new LoreValidationError([
+					{ field: "campaignId", message: "Campaign Lore already exists" },
+				]);
+			}
+			try {
+				await mkdir(this.root, { recursive: true });
+				await this.git(this.root, [
+					"clone",
+					"-q",
+					"--no-hardlinks",
+					source,
+					dir,
+				]);
+				return await this.git(dir, ["rev-parse", "HEAD"]);
+			} catch (error) {
+				await rm(dir, { recursive: true, force: true });
+				throw error;
+			}
+		});
+	}
+
 	async listEntries(worldId: string): Promise<EntrySummary[]> {
 		const dir = this.repoDir(worldId);
 		const files = await this.git(dir, ["ls-files", "*.md"]).catch(() => {

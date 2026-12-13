@@ -2,6 +2,7 @@ import type { CharacterBuild } from "@gardiens/rules";
 import {
 	boolean,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -9,17 +10,19 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
+import { campaign } from "./campaign";
 
 /**
- * A Player's Character, bound to exactly one Campaign. `campaignId` has no
- * foreign key yet: the campaign table arrives with Campaign start (#38).
+ * A Player's Character, bound to exactly one Campaign.
  * `secret` is GM-only: never select it for other Players.
  */
 export const character = pgTable(
 	"character",
 	{
 		id: text("id").primaryKey(),
-		campaignId: text("campaign_id").notNull(),
+		campaignId: text("campaign_id")
+			.notNull()
+			.references(() => campaign.id, { onDelete: "cascade" }),
 		playerId: text("player_id")
 			.notNull()
 			.references(() => user.id, { onDelete: "cascade" }),
@@ -36,6 +39,10 @@ export const character = pgTable(
 		validated: boolean("validated").notNull().default(false),
 		/** Set when the Campaign starts: only reactions and prepared spells change. */
 		locked: boolean("locked").notNull().default(false),
+		/** Party level at creation: 1 for the founding Party, the Party's level for a replacement (#15). */
+		level: integer("level").notNull().default(1),
+		/** Set when the Player leaves; the same Player can reclaim it by rejoining. */
+		shelved: boolean("shelved").notNull().default(false),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 		updatedAt: timestamp("updated_at")
 			.defaultNow()
