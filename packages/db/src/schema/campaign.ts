@@ -44,6 +44,12 @@ export const campaign = pgTable(
 			.default(false),
 		/** Level a replacement Character joins at (#15). Raised by the Round loop. */
 		partyLevel: integer("party_level").notNull().default(1),
+		/** When the current Round opened for Actions (the previous Narration's end): the Round Timer counts from here. */
+		roundOpenedAt: timestamp("round_opened_at"),
+		/** Round Timer on for the current Round: a setting change applies from the next Round. */
+		roundTimed: boolean("round_timed").notNull().default(true),
+		/** When only one Player was left not Ready: the Round Timer is cut to 30 s from here. */
+		roundCutAt: timestamp("round_cut_at"),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 		startedAt: timestamp("started_at"),
 		endedAt: timestamp("ended_at"),

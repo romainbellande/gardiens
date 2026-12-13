@@ -8,6 +8,7 @@ import {
 	db,
 	gm,
 	lore,
+	rounds,
 	scribe,
 	sessions,
 } from "./services";
@@ -30,6 +31,7 @@ export async function createContext({
 		campaignLore,
 		campaignSessions,
 		scribe,
+		rounds,
 		session,
 	};
 }

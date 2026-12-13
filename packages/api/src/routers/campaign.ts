@@ -97,6 +97,13 @@ async function depart(ctx: Authed, c: Campaign, player: Player) {
 	return Object.keys(values).length ? setCampaign(ctx, c.id, values) : c;
 }
 
+/** A Round opens for Actions now: its Timer restarts and the Timer setting applies from here. */
+const openRound = (c: Campaign): Partial<Campaign> => ({
+	roundOpenedAt: new Date(),
+	roundTimed: c.roundTimer,
+	roundCutAt: null,
+});
+
 const idInput = z.object({ campaignId: z.string().min(1) });
 
 export const campaignRouter = router({
@@ -309,6 +316,7 @@ export const campaignRouter = router({
 		return setCampaign(ctx, c.id, {
 			status: "playing",
 			startedAt: new Date(),
+			...openRound(c),
 		});
 	}),
 
@@ -327,7 +335,8 @@ export const campaignRouter = router({
 		const { campaign: c } = await hostOf(ctx, input.campaignId);
 		if (c.status !== "paused")
 			throw fail("PRECONDITION_FAILED", "Only a paused Campaign can resume");
-		return setCampaign(ctx, c.id, { status: "playing" });
+		// The Round Timer restarts: time spent paused is not the Players' to lose.
+		return setCampaign(ctx, c.id, { status: "playing", ...openRound(c) });
 	}),
 
 	/** Irreversible. Lore, Promotion and the read-only Journal survive; no play resumes. */

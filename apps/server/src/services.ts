@@ -2,6 +2,10 @@ import {
 	createGameMasterEngine,
 	modelFromSettings,
 } from "@gardiens/api/game-master";
+import {
+	RoundCoordinator,
+	type RoundRunner,
+} from "@gardiens/api/round-coordinator";
 import { dbRoundStore } from "@gardiens/api/round-store";
 import { createAuth } from "@gardiens/auth";
 import { createDb } from "@gardiens/db";
@@ -53,6 +57,20 @@ export const scribe = ENV.SCRIBE_API_KEY
 			}),
 		}
 	: undefined;
+
+/** Without a Game Master (no GM_API_KEY) Rounds go stuck and say why. */
+const runner: RoundRunner = gm
+	? gm.master
+	: {
+			playRound: async () => {
+				throw new Error("The Game Master is not configured (GM_API_KEY)");
+			},
+		};
+export const rounds = new RoundCoordinator({
+	db,
+	runner,
+	onError: (error) => console.error("round loop failed", error),
+});
 
 // No lease survives a restart: commit autosaved work that was never committed.
 // The Campaign-scoped store covers every repository, World ones included.

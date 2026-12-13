@@ -1,4 +1,5 @@
 import {
+	boolean,
 	index,
 	integer,
 	jsonb,
@@ -8,7 +9,9 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import { user } from "./auth";
 import { campaign } from "./campaign";
+import { character } from "./character";
 
 export const ROUND_STATUSES = ["narrated", "failed"] as const;
 export type RoundStatus = (typeof ROUND_STATUSES)[number];
@@ -94,5 +97,39 @@ export const gmUsage = pgTable(
 		index("gm_usage_created_idx").on(t.createdAt),
 		index("gm_usage_campaign_idx").on(t.campaignId, t.createdAt),
 		index("gm_usage_world_idx").on(t.worldId, t.createdAt),
+	],
+);
+
+export const ACTION_KINDS = ["choice", "written"] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
+
+/**
+ * A Player's pending Action for the open Round: what they selected or typed and whether they are
+ * Ready. Never shown to other Players; deleted once the Round has been resolved.
+ */
+export const roundAction = pgTable(
+	"round_action",
+	{
+		id: text("id").primaryKey(),
+		campaignId: text("campaign_id")
+			.notNull()
+			.references(() => campaign.id, { onDelete: "cascade" }),
+		characterId: text("character_id")
+			.notNull()
+			.references(() => character.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		/** Null when the Player is Ready with nothing picked: they get the Default Action. */
+		kind: text("kind").$type<ActionKind>(),
+		text: text("text").notNull().default(""),
+		ready: boolean("ready").notNull().default(false),
+		updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	},
+	(t) => [
+		uniqueIndex("round_action_character_unique").on(
+			t.campaignId,
+			t.characterId,
+		),
 	],
 );

@@ -1,19 +1,25 @@
-import type { character } from "@gardiens/db/schema/character";
-import type {
-	NarrationChoices,
-	PartyCharacter,
-	RoundAction,
-} from "@gardiens/gm";
-import { deriveSheet } from "@gardiens/rules";
+import { roundAction } from "@gardiens/db/schema/round";
+import type { GameState, RollRecord } from "@gardiens/gm";
+import { deriveSheet, frenchLabel } from "@gardiens/rules";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Context } from "../context";
 import { fail } from "../errors";
 import { protectedProcedure, router } from "../index";
+import type { Table } from "../round-coordinator";
+import {
+	canCloseNow,
+	DEFAULT_ACTION_TEXT,
+	deadline,
+	WRITTEN_ACTION_MAX,
+} from "../round-play";
 import { assertNotEnded, memberOf } from "./campaign";
 
 type Authed = Context & { session: NonNullable<Context["session"]> };
-type Row = typeof character.$inferSelect;
+
+/** Earlier Rounds sent to the Table with the current one. */
+const LOG_ROUNDS = 20;
 
 /** The Game Master needs server model settings; without them the rest of the app still works. */
 function engineOf(ctx: Context) {
@@ -22,156 +28,252 @@ function engineOf(ctx: Context) {
 	return ctx.gm;
 }
 
-const toParty = (row: Row): PartyCharacter => ({
-	id: row.id,
-	name: row.name,
-	build: row.build,
-	level: row.level,
-	shelved: row.shelved,
-});
+const idInput = z.object({ campaignId: z.string().min(1) });
 
-async function hostOf(ctx: Authed, campaignId: string) {
-	const found = await memberOf(ctx, campaignId);
-	if (found.campaign.hostId !== ctx.session.user.id)
-		throw fail("FORBIDDEN", "Only the Host can do this");
-	return found;
+type Offered = { characterId: string; choices: string[] }[];
+type Played = { characterId: string; kind: string; text: string }[];
+
+/** The caller's Character and the Table, for a Campaign they currently play in. */
+async function seated(ctx: Authed, campaignId: string) {
+	await memberOf(ctx, campaignId);
+	const table = await ctx.rounds.table(campaignId);
+	if (!table) throw fail("NOT_FOUND", "Campaign not found");
+	const mine = table.characters.find((c) => c.playerId === ctx.session.user.id);
+	return { table, mine };
 }
 
-const campaignInput = z.object({ campaignId: z.string().min(1) });
-const actionInput = z.object({
-	characterId: z.string().min(1),
-	kind: z.enum(["choice", "written", "default"]),
-	text: z.string().trim().min(1).max(2000),
-});
+/** Actions are accepted only while the Round is open: playing, nothing resolving, nothing stuck. */
+function assertOpen(ctx: Authed, table: Table) {
+	if (table.campaign.status !== "playing")
+		throw fail("PRECONDITION_FAILED", "The Campaign is not being played");
+	if (ctx.rounds.isResolving(table.campaign.id) || table.stuck)
+		throw fail("PRECONDITION_FAILED", "The Round is closed to new Actions");
+}
 
-export type RoundEvent =
-	| { type: "narration"; delta: string }
-	| { type: "narrationReset" }
-	| {
-			type: "resolved";
-			number: number;
-			narration: string;
-			choices: NarrationChoices;
-	  }
-	| { type: "failed"; number: number; error: string };
+async function mySeat(ctx: Authed, campaignId: string) {
+	const { table, mine } = await seated(ctx, campaignId);
+	if (!mine)
+		throw fail("PRECONDITION_FAILED", "You have no Character in this Campaign");
+	assertOpen(ctx, table);
+	return { table, mine };
+}
+
+/** Write the caller's pending Action: any change makes them not Ready again unless `ready` says so. */
+async function save(
+	ctx: Authed,
+	table: Table,
+	characterId: string,
+	values: Partial<typeof roundAction.$inferInsert>,
+) {
+	const campaignId = table.campaign.id;
+	const existing = await ctx.db.query.roundAction.findFirst({
+		where: { campaignId, characterId },
+	});
+	const changed = { ...values, updatedAt: new Date() };
+	if (existing)
+		await ctx.db
+			.update(roundAction)
+			.set(changed)
+			.where(
+				and(
+					eq(roundAction.campaignId, campaignId),
+					eq(roundAction.characterId, characterId),
+				),
+			);
+	else
+		await ctx.db.insert(roundAction).values({
+			id: crypto.randomUUID(),
+			campaignId,
+			characterId,
+			userId: ctx.session.user.id,
+			...changed,
+		});
+	await ctx.rounds.syncCut(campaignId);
+	await ctx.rounds.evaluate(campaignId);
+}
+
+/** The Choices the GM offered this Character in the latest Narration. */
+async function offeredTo(ctx: Authed, campaignId: string, characterId: string) {
+	const [last] = await ctx.db.query.round.findMany({
+		where: { campaignId, status: "narrated" },
+		orderBy: { number: "desc" },
+		limit: 1,
+	});
+	const offered = (last?.choices ?? []) as Offered;
+	return offered.find((o) => o.characterId === characterId)?.choices ?? [];
+}
 
 export const roundRouter = router({
 	/**
-	 * Starts a Round from the Players' Actions and streams the Narration. The stream ends with
-	 * `resolved` or `failed`; Chronicle then waits for every Player to call `markRead`.
+	 * Everything the Table needs, polled. Other Players appear only as Ready or thinking: their
+	 * Actions never leave the server before the Round closes.
 	 */
-	play: protectedProcedure
-		.input(
-			campaignInput.extend({ actions: z.array(actionInput).min(1).max(5) }),
-		)
-		.subscription(async function* ({ ctx, input, signal }) {
-			const engine = engineOf(ctx);
-			// Claim the Campaign before any await: concurrent plays must not both start a Round.
-			if (engine.reads.isPending(input.campaignId))
-				throw fail(
-					"PRECONDITION_FAILED",
-					"A Round is running or Players have not all read the last Narration yet",
-				);
-			const playersRead = engine.reads.begin(input.campaignId);
-			let campaign: Awaited<ReturnType<typeof hostOf>>["campaign"];
-			let party: PartyCharacter[];
-			const actions: RoundAction[] = input.actions;
-			try {
-				({ campaign } = await hostOf(ctx, input.campaignId));
-				assertNotEnded(campaign);
-				if (campaign.status !== "playing")
-					throw fail("PRECONDITION_FAILED", "The Campaign is not playing");
-				const rows = await ctx.db.query.character.findMany({
-					where: { campaignId: campaign.id, validated: true },
-				});
-				party = rows.filter((r) => !r.shelved).map(toParty);
-				const ids = new Set(party.map((c) => c.id));
-				if (actions.some((a) => !ids.has(a.characterId)))
-					throw fail(
-						"BAD_REQUEST",
-						"An Action names a Character outside the Party",
-					);
-			} catch (error) {
-				engine.reads.finish(input.campaignId);
-				throw error;
-			}
+	state: protectedProcedure.input(idInput).query(async ({ ctx, input }) => {
+		await memberOf(ctx, input.campaignId);
+		await ctx.rounds.evaluate(input.campaignId);
+		const { table, mine } = await seated(ctx, input.campaignId);
+		const { campaign: c, seats, timing } = table;
+		const id = c.id;
+		const state = (await ctx.db.query.campaignState.findFirst({
+			where: { campaignId: id },
+		})) as { state: GameState } | undefined;
+		const rows = await ctx.db.query.round.findMany({
+			where: { campaignId: id },
+			orderBy: { number: "desc" },
+			limit: LOG_ROUNDS + 1,
+		});
+		const resolving = ctx.rounds.isResolving(id);
+		const narrated = rows.filter((r) => r.status === "narrated");
+		const current = narrated[0];
+		const myId = mine?.id;
 
-			const queue: RoundEvent[] = [];
-			let wake: (() => void) | undefined;
-			const push = (event: RoundEvent) => {
-				queue.push(event);
-				wake?.();
-			};
-			const run = engine.master
-				.playRound({
-					campaignId: campaign.id,
-					campaignName: campaign.name,
-					worldId: campaign.worldId,
-					party,
-					actions,
-					playersRead,
-					events: {
-						narration: (delta) => push({ type: "narration", delta }),
-						narrationReset: () => push({ type: "narrationReset" }),
-					},
-				})
-				.then(({ resolved }) => {
-					if (resolved.ok)
-						push({
-							type: "resolved",
-							number: resolved.number,
-							narration: resolved.narration,
-							choices: resolved.choices,
-						});
-					else {
-						engine.reads.finish(campaign.id);
-						push({
-							type: "failed",
-							number: resolved.number,
-							error: resolved.error,
-						});
+		const phase =
+			c.status !== "playing"
+				? c.status
+				: resolving
+					? "resolving"
+					: table.stuck
+						? "stuck"
+						: "open";
+		const mySeat = seats.find((s) => s.characterId === myId);
+		const limit = deadline(timing);
+		const now = Date.now();
+
+		return {
+			campaignId: id,
+			name: c.name,
+			phase,
+			isHost: c.hostId === ctx.session.user.id,
+			roundNumber: (rows[0]?.status === "failed"
+				? rows[0].number
+				: (rows[0]?.number ?? 0) + 1) as number,
+			timer: {
+				on: timing.timed,
+				combat: timing.combat,
+				deadline: phase === "open" ? limit : null,
+				now,
+			},
+			party: table.characters.map((ch) => {
+				const seat = seats.find((s) => s.characterId === ch.id);
+				const live = state?.state.characters.find((x) => x.id === ch.id);
+				const sheet = deriveSheet(ch.build);
+				const klass = ch.build.classIds[0] as string;
+				const label = frenchLabel("class", klass);
+				return {
+					characterId: ch.id,
+					name: ch.name,
+					className: label.found ? label.label : "",
+					hp: live?.hp ?? sheet.hp,
+					maxHp: live?.maxHp ?? sheet.hp,
+					conditions: live?.conditions ?? [],
+					ready: seat?.ready ?? false,
+					mine: ch.id === myId,
+				};
+			}),
+			me: mine
+				? {
+						characterId: mine.id,
+						pronoun: mine.pronoun,
+						ready: mySeat?.ready ?? false,
+						draft: mySeat?.draft ?? null,
+						choices: await offeredTo(ctx, id, mine.id),
+						defaultAction:
+							DEFAULT_ACTION_TEXT[timing.combat ? "combat" : "exploration"],
 					}
-				})
-				.catch((error) => {
-					engine.reads.finish(campaign.id);
-					push({
-						type: "failed",
-						number: 0,
-						error: error instanceof Error ? error.message : String(error),
-					});
-				});
-			let over = false;
-			void run.then(() => {
-				over = true;
-				wake?.();
-			});
+				: null,
+			canClose: phase === "open" && canCloseNow(timing, seats),
+			streaming: resolving ? ctx.rounds.streamed(id) : null,
+			log: narrated
+				.slice(0, LOG_ROUNDS)
+				.reverse()
+				.map((r) => {
+					const played = r.actions as Played;
+					const own = played.find((a) => a.characterId === myId);
+					return {
+						number: r.number,
+						narration: r.narration,
+						// Rolls show only next to a finished Narration, which a saved Round always is.
+						rolls: r.rolls as RollRecord[],
+						myAction: own ? { kind: own.kind, text: own.text } : null,
+					};
+				}),
+			currentRound: current?.number ?? null,
+		};
+	}),
 
-			// A dropped client does not cancel the Round: it is saved and Chronicle still runs.
-			while (!signal?.aborted) {
-				const next = queue.shift();
-				if (next) yield next;
-				else if (over) return;
-				else
-					await new Promise<void>((resolve) => {
-						wake = resolve;
-						signal?.addEventListener("abort", () => resolve(), { once: true });
-					});
-			}
-		}),
-
-	/** A Player has read the Narration; Chronicle starts once every current Player has. */
-	markRead: protectedProcedure
-		.input(campaignInput)
+	/** Select a Choice or write a Written Action. Any change makes the Player not Ready. */
+	setAction: protectedProcedure
+		.input(
+			idInput.extend({
+				action: z.discriminatedUnion("kind", [
+					z.object({
+						kind: z.literal("choice"),
+						index: z.number().int().min(0),
+					}),
+					z.object({
+						kind: z.literal("written"),
+						text: z.string().trim().min(1).max(WRITTEN_ACTION_MAX),
+					}),
+				]),
+			}),
+		)
 		.mutation(async ({ ctx, input }) => {
-			const engine = engineOf(ctx);
-			const { players } = await memberOf(ctx, input.campaignId);
-			const waiting = engine.reads.markRead(
-				input.campaignId,
-				ctx.session.user.id,
-				players.map((p) => p.userId),
-			);
-			return { waiting };
+			const { table, mine } = await mySeat(ctx, input.campaignId);
+			let text: string;
+			if (input.action.kind === "choice") {
+				const choice = (await offeredTo(ctx, input.campaignId, mine.id))[
+					input.action.index
+				];
+				if (choice === undefined)
+					throw fail("BAD_REQUEST", "That Choice is not on offer");
+				text = choice;
+			} else text = input.action.text;
+			await save(ctx, table, mine.id, {
+				kind: input.action.kind,
+				text,
+				ready: false,
+			});
+			return { ok: true };
 		}),
+
+	/** Withdraw the selected or typed Action. */
+	clearAction: protectedProcedure
+		.input(idInput)
+		.mutation(async ({ ctx, input }) => {
+			const { table, mine } = await mySeat(ctx, input.campaignId);
+			await save(ctx, table, mine.id, { kind: null, text: "", ready: false });
+			return { ok: true };
+		}),
+
+	/** « Je suis prêt·e »: confirm the Action (or none, for the Default Action), or take it back. */
+	setReady: protectedProcedure
+		.input(idInput.extend({ ready: z.boolean() }))
+		.mutation(async ({ ctx, input }) => {
+			const { table, mine } = await mySeat(ctx, input.campaignId);
+			await save(ctx, table, mine.id, { ready: input.ready });
+			return { ok: true };
+		}),
+
+	/** With the Round Timer off, any Player closes the Round once every other Player is Ready. */
+	close: protectedProcedure.input(idInput).mutation(async ({ ctx, input }) => {
+		const { table } = await mySeat(ctx, input.campaignId);
+		if (!canCloseNow(table.timing, table.seats))
+			throw fail(
+				"PRECONDITION_FAILED",
+				"The Round closes by itself, or other Players are not Ready yet",
+			);
+		void ctx.rounds.close(input.campaignId, "manual");
+		return { ok: true };
+	}),
+
+	/** Any Player may retry a stuck Game Master, without a count limit. */
+	retry: protectedProcedure.input(idInput).mutation(async ({ ctx, input }) => {
+		const { table } = await seated(ctx, input.campaignId);
+		if (table.campaign.status !== "playing" || !table.stuck)
+			throw fail("PRECONDITION_FAILED", "The Round is not stuck");
+		void ctx.rounds.close(input.campaignId, "retry");
+		return { ok: true };
+	}),
 
 	/**
 	 * Runs the Game Master's character-creation call for one of the caller's validated
