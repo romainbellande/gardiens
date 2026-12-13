@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { trpc, trpcClient } from "@/utils/trpc";
 
+import { invalidateLore, TAB_ID } from "./lore-queries";
+
 type Warning = { field: string; message: string };
 const AUTOSAVE_MS = 700;
 const HEARTBEAT_MS = 60_000;
@@ -28,18 +30,13 @@ export function useEditSession(worldId: string, path: string) {
 	const saved = useRef("");
 	const editingRef = useRef(false);
 	editingRef.current = editing;
+	const contentRef = useRef("");
+	contentRef.current = content;
 
-	const refreshAll = useCallback(() => {
-		void queryClient.invalidateQueries({
-			queryKey: trpc.world.entries.queryKey(),
-		});
-		void queryClient.invalidateQueries({
-			queryKey: trpc.world.locks.queryKey(),
-		});
-		void queryClient.invalidateQueries({
-			queryKey: trpc.world.entry.queryKey(),
-		});
-	}, [queryClient]);
+	const refreshAll = useCallback(
+		() => invalidateLore(queryClient),
+		[queryClient],
+	);
 
 	const open = useMutation(
 		trpc.world.openEdit.mutationOptions({
@@ -108,7 +105,7 @@ export function useEditSession(worldId: string, path: string) {
 		if (!editing || content === saved.current) return;
 		const timer = setTimeout(() => {
 			saved.current = content;
-			save.mutate({ worldId, path, content });
+			save.mutate({ worldId, path, content, sessionId: TAB_ID });
 		}, AUTOSAVE_MS);
 		return () => clearTimeout(timer);
 	}, [editing, content, worldId, path]);
@@ -117,7 +114,7 @@ export function useEditSession(worldId: string, path: string) {
 	useEffect(() => {
 		if (!editing) return;
 		const timer = setInterval(
-			() => heartbeat.mutate({ worldId, path }),
+			() => heartbeat.mutate({ worldId, path, sessionId: TAB_ID }),
 			HEARTBEAT_MS,
 		);
 		return () => clearInterval(timer);
@@ -128,7 +125,12 @@ export function useEditSession(worldId: string, path: string) {
 		() => () => {
 			if (editingRef.current)
 				void trpcClient.world.closeEdit
-					.mutate({ worldId, path })
+					.mutate({
+						worldId,
+						path,
+						sessionId: TAB_ID,
+						content: contentRef.current,
+					})
 					.catch(() => {});
 		},
 		[worldId, path],
@@ -162,8 +164,15 @@ export function useEditSession(worldId: string, path: string) {
 		stale,
 		markChanged,
 		refresh,
-		startEdit: () => open.mutate({ worldId, path }),
-		stopEdit: () => close.mutate({ worldId, path }),
+		startEdit: () => open.mutate({ worldId, path, sessionId: TAB_ID }),
+		// The final buffer rides along: typing from the last debounce window is not lost.
+		stopEdit: () =>
+			close.mutate({
+				worldId,
+				path,
+				sessionId: TAB_ID,
+				content: contentRef.current,
+			}),
 		busy: open.isPending || close.isPending,
 	};
 }

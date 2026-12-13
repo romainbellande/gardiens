@@ -243,3 +243,135 @@ describe("link helpers", () => {
 		});
 	});
 });
+
+describe("closing with the final buffer", () => {
+	test("typing the debounced autosave never sent is saved and committed", async () => {
+		await sessions.open("w1", "npcs/aldric.md", ada);
+		await sessions.save("w1", "npcs/aldric.md", ada, source("Aldric", "sent"));
+		const before = await commitCount();
+		await sessions.close(
+			"w1",
+			"npcs/aldric.md",
+			ada,
+			source("Aldric", "sent + last 700ms"),
+		);
+		expect(await commitCount()).toBe(before + 1);
+		expect((await store.readEntry("w1", "npcs/aldric.md")).body).toBe(
+			"sent + last 700ms",
+		);
+	});
+
+	test("an invalid final buffer still ends the session with the last valid autosave", async () => {
+		await sessions.open("w1", "npcs/aldric.md", ada);
+		await sessions.save("w1", "npcs/aldric.md", ada, source("Aldric", "valid"));
+		await sessions.close("w1", "npcs/aldric.md", ada, "broken, no frontmatter");
+		expect((await store.readEntry("w1", "npcs/aldric.md")).body).toBe("valid");
+		expect(sessions.locks("w1")).toEqual([]);
+	});
+
+	test("the commit re-checks links and returns non-blocking warnings", async () => {
+		await sessions.open("w1", "npcs/aldric.md", ada);
+		await sessions.save(
+			"w1",
+			"npcs/aldric.md",
+			ada,
+			source("Aldric", "[x](/npcs/ghost.md) forbidden"),
+		);
+		const { warnings } = await sessions.close("w1", "npcs/aldric.md", ada);
+		expect(warnings.map((w) => w.field).sort()).toEqual(["denylist", "links"]);
+		expect((await store.readEntry("w1", "npcs/aldric.md")).body).toContain(
+			"ghost",
+		); // committed anyway
+	});
+});
+
+describe("two tabs of one user", () => {
+	const tab1 = { ...ada, sessionId: "t1" };
+	const tab2 = { ...ada, sessionId: "t2" };
+
+	test("the second tab is refused with 'editing in another tab' and cannot save", async () => {
+		await sessions.open("w1", "npcs/aldric.md", tab1);
+		const err = await sessions
+			.open("w1", "npcs/aldric.md", tab2)
+			.catch((e) => e);
+		expect(err).toBeInstanceOf(LoreLockedError);
+		expect(err.message).toBe("Ada (another tab) is editing");
+		await expect(
+			sessions.save("w1", "npcs/aldric.md", tab2, source("X", "clobber")),
+		).rejects.toBeInstanceOf(LoreLockedError);
+		await expect(
+			sessions.writeEntry(
+				"w1",
+				"npcs/aldric.md",
+				{ frontmatter: { title: "X", summary: "" }, body: "" },
+				tab2,
+			),
+		).rejects.toBeInstanceOf(LoreLockedError);
+		// the owning tab can keep going, and Bob still sees plain "Ada"
+		await sessions.save("w1", "npcs/aldric.md", tab1, source("Aldric", "ok"));
+		const bobErr = await sessions
+			.open("w1", "npcs/aldric.md", bob)
+			.catch((e) => e);
+		expect(bobErr.message).toBe("Ada is editing");
+	});
+});
+
+describe("rename vs locks on inbound Entries", () => {
+	beforeEach(async () => {
+		await store.writeEntry(
+			"w1",
+			"places/forge.md",
+			{
+				frontmatter: { title: "Forge", summary: "" },
+				body: "[Aldric](/npcs/aldric.md)",
+			},
+			ada,
+		);
+	});
+
+	test("refused while another Author edits an Entry that links to it, draft untouched", async () => {
+		const draft = source("Forge", "[Aldric](/npcs/aldric.md) bob's draft");
+		await sessions.open("w1", "places/forge.md", bob);
+		await sessions.save("w1", "places/forge.md", bob, draft);
+		const before = await commitCount();
+		const err = await sessions
+			.renameEntry("w1", "npcs/aldric.md", "npcs/a.md", ada)
+			.catch((e) => e);
+		expect(err).toBeInstanceOf(LoreLockedError);
+		expect(err.message).toBe("Bob is editing");
+		expect(await commitCount()).toBe(before);
+		expect((await store.readEntry("w1", "places/forge.md")).body).toContain(
+			"bob's draft",
+		);
+		await sessions.close("w1", "places/forge.md", bob);
+		const res = await sessions.renameEntry(
+			"w1",
+			"npcs/aldric.md",
+			"npcs/a.md",
+			ada,
+		);
+		expect(res.rewritten).toEqual(["places/forge.md"]);
+	});
+});
+
+describe("boot recovery", () => {
+	test("commits autosaved work left by a stopped server", async () => {
+		await sessions.open("w1", "npcs/aldric.md", ada);
+		await sessions.save("w1", "npcs/aldric.md", ada, source("Aldric", "lost?"));
+		const before = await commitCount();
+		// the server stops here: no lease survives, the working file stays dirty
+		const restarted = new LoreStore(root);
+		const recovered = await restarted.recoverDirty({
+			name: "Gardiens",
+			email: "recovery@gardiens.local",
+		});
+		expect(recovered).toEqual([{ worldId: "w1", path: "npcs/aldric.md" }]);
+		expect(await commitCount()).toBe(before + 1);
+		expect((await restarted.readEntry("w1", "npcs/aldric.md")).body).toBe(
+			"lost?",
+		);
+		expect(
+			await restarted.recoverDirty({ name: "G", email: "g@x.io" }),
+		).toEqual([]);
+	});
+});
