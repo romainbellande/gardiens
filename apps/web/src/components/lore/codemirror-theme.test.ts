@@ -33,6 +33,9 @@ for (const name of textOnBackground) {
 	test(`editor ${name} on background >= 4.5:1`, () => {
 		expect(ratio(c[name], c.background)).toBeGreaterThanOrEqual(4.5);
 	});
+	test(`editor ${name} on active line >= 4.5:1`, () => {
+		expect(ratio(c[name], c.activeLine)).toBeGreaterThanOrEqual(4.5);
+	});
 	test(`editor ${name} on selection >= 4.5:1`, () => {
 		expect(ratio(c[name], c.selection)).toBeGreaterThanOrEqual(4.5);
 	});
