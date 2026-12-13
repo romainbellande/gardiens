@@ -1,0 +1,780 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Not production code.
+  Ticket: "Author Lore workspace layout" (romainbellande/gardiens#23), map #3.
+  Question: what should the whole Author screen look like — file tree (fixed French-labelled
+  kind folders, World/Campaign switching), CodeMirror editor with frontmatter editing and
+  validation, rename/move/delete, broken-link warnings, Journal link refusal, folder
+  protection, per-kind templates, the >2,000-word soft warning, where Promotion review
+  lives, the "Waiting for an Author" list + inline badges, and the Scribe panel?
+  Three structurally different variants (A/B/C), switchable via ?variant= and the bottom bar.
+  Open by double-click. Everything lives in memory; buttons are stubs that show their effect
+  on the in-memory state.
+
+  Assumptions:
+  - Inputs #11 (Lore Entry conventions), #12 (Author editor and Promotion review),
+    #13 (Scribe authoring flow), #15 (characters/ folder), #21 (edit lock), #22 (Round
+    history/retry) are decided; this prototype only asks where they sit on screen.
+  - Promotion chunk/conflict behaviour itself was prototyped in #12; here chunks are
+    summarised, not re-modelled.
+  - The Lore text is French, as in the game. Editor is a styled textarea standing in
+    for CodeMirror.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Author workspace prototype (#23)</title>
+<style>
+  :root { color-scheme: light; --ink:#1d1f23; --muted:#6b7079; --line:#e3e5e8; --bg:#eceef0; --card:#fff;
+    --accent:#2f5fd0; --accent-soft:#e8eefc; --add:#e7f5ea; --del:#fbeaea; --warn:#fff4dc; --warn-ink:#8a5a00;
+    --err:#fbeaea; --err-ink:#9c2b2b; --radius:8px; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
+  button { font:inherit; font-size:13px; color:var(--ink); border:1px solid var(--line); background:#fff; border-radius:7px; padding:5px 10px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { background:#b3261e; color:#fff; border-color:#b3261e; }
+  button.ghost { border-color:transparent; background:none; }
+  button.on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); font-weight:600; }
+  input, select, textarea { font:inherit; font-size:13px; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:5px 8px; background:#fff; }
+  input.invalid, select.invalid { border-color:#b3261e; background:#fff7f7; }
+  .muted { color:var(--muted); } .small { font-size:12px; } .path { font-family:ui-monospace,monospace; font-size:12px; }
+  h3 { font-size:11px; margin:0 0 6px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:600; }
+  .badge { display:inline-block; font-size:11px; padding:0 7px; border-radius:99px; background:#eef0f2; color:var(--muted); white-space:nowrap; line-height:18px; }
+  .badge.warn { background:var(--warn); color:var(--warn-ink); }
+  .badge.err { background:var(--err); color:var(--err-ink); }
+  .badge.ok { background:var(--add); color:#1d6b33; }
+  .badge.info { background:var(--accent-soft); color:var(--accent); }
+  .badge.lock { background:#efe7fb; color:#5b21b6; }
+  .banner { background:var(--warn); color:var(--warn-ink); padding:6px 12px; font-size:13px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .banner.err { background:var(--err); color:var(--err-ink); }
+  .banner.info { background:var(--accent-soft); color:var(--ink); }
+  /* ---- prototype chrome ---- */
+  #proto-bar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:8px 16px; background:#15181d; color:#e8eaed; font-size:12px; position:sticky; top:0; z-index:60; }
+  #proto-bar .tag { background:#f0c040; color:#15181d; font-weight:700; padding:1px 8px; border-radius:4px; }
+  #proto-bar button { background:#262b33; color:#e8eaed; border-color:#3a414c; }
+  #proto-switch { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:80; display:flex; align-items:center; gap:4px;
+    background:#15181d; color:#fff; border-radius:99px; padding:6px 10px; box-shadow:0 6px 24px rgba(0,0,0,.35); font-size:13px; }
+  #proto-switch button { background:none; border:none; color:#fff; font-size:16px; padding:2px 10px; border-radius:99px; }
+  #proto-switch button:hover { background:#2c323c; }
+  /* ---- app frame shared by variants ---- */
+  .app { display:flex; flex-direction:column; height:calc(100vh - 37px); }
+  .topbar { display:flex; align-items:center; gap:10px; padding:8px 14px; background:#fff; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .topbar .brand { font-weight:700; }
+  .scopeswitch { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .scopeswitch button { border:none; border-radius:0; padding:6px 12px; background:#fff; }
+  .scopeswitch button.on { background:var(--accent); color:#fff; }
+  .tabs { display:flex; gap:2px; }
+  .tabs button { border:none; background:none; border-radius:7px 7px 0 0; padding:7px 12px; }
+  .tabs button.on { background:var(--bg); box-shadow:inset 0 -2px 0 var(--accent); color:var(--accent); font-weight:600; }
+  .count { background:var(--warn); color:var(--warn-ink); border-radius:99px; padding:0 7px; font-size:11px; font-weight:700; }
+  /* ---- file tree ---- */
+  .tree { overflow-y:auto; padding:10px 8px; font-size:13px; }
+  .tree .kind { margin-bottom:2px; }
+  .tree .krow, .tree .erow { display:flex; align-items:center; gap:6px; width:100%; text-align:left; border:none; background:none; padding:4px 8px; border-radius:6px; }
+  .tree .krow { font-weight:600; }
+  .tree .erow { padding-left:26px; color:#33373d; }
+  .tree .erow.sub { padding-left:42px; font-size:12.5px; }
+  .tree button:hover { background:#f2f4f7; }
+  .tree button.sel { background:var(--accent-soft); }
+  .tree .sp { flex:1; }
+  .tree .newkind { opacity:0; } .tree .krow:hover .newkind { opacity:1; }
+  /* ---- editor ---- */
+  .editorwrap { display:flex; flex-direction:column; min-width:0; background:#fff; }
+  .edhead { display:flex; align-items:center; gap:8px; padding:8px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .edhead .title { font-size:16px; font-weight:650; }
+  .codebox { display:flex; flex:1; min-height:0; }
+  .gutter { background:#f7f8fa; color:#a7adb6; font:12px/1.55 ui-monospace,monospace; text-align:right; padding:10px 8px 10px 14px; border-right:1px solid var(--line); white-space:pre; overflow:hidden; user-select:none; }
+  textarea.code { flex:1; border:none; border-radius:0; resize:none; font:13px/1.55 ui-monospace,monospace; padding:10px 14px; outline:none; }
+  textarea.code:focus { box-shadow:none; }
+  .edfoot { display:flex; gap:14px; align-items:center; padding:6px 14px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); flex-wrap:wrap; }
+  /* ---- inspector / panels ---- */
+  .panel { background:#fff; overflow-y:auto; padding:12px; }
+  .panel > section { border:1px solid var(--line); border-radius:var(--radius); padding:10px 12px; margin-bottom:12px; }
+  .field { margin-bottom:9px; } .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:2px; }
+  .field input, .field select { width:100%; }
+  .hint { font-size:11.5px; color:var(--muted); margin-top:2px; }
+  .hint.err { color:var(--err-ink); } .hint.ok { color:#1d6b33; }
+  .linkrow { display:flex; gap:8px; align-items:center; padding:4px 0; border-bottom:1px dashed var(--line); font-size:12.5px; }
+  .linkrow:last-child { border-bottom:none; }
+  .checkrow { display:flex; gap:8px; align-items:center; font-size:13px; }
+  /* ---- queue / tasks ---- */
+  .task { border:1px solid var(--line); border-radius:var(--radius); padding:10px 12px; margin-bottom:10px; background:#fff; }
+  .task.conflict { border-color:#f0d49a; background:#fffdf6; }
+  .task h4 { margin:0 0 4px; font-size:13.5px; }
+  .task .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .chunk { border:1px solid var(--line); border-radius:var(--radius); padding:10px 12px; margin-bottom:10px; }
+  .chunk.conflict { border-color:#f0d49a; }
+  .lines { font:12px/1.5 ui-monospace,monospace; white-space:pre-wrap; margin:8px 0; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .lines div { padding:1px 8px; } .lines .add { background:var(--add); } .lines .del { background:var(--del); text-decoration:line-through; color:#8a3a3a; } .lines .ctx { color:var(--muted); }
+  /* ---- scribe ---- */
+  .msg { margin-bottom:10px; max-width:92%; }
+  .msg .who { font-size:11px; color:var(--muted); margin-bottom:2px; }
+  .msg .bubble { border:1px solid var(--line); border-radius:10px; padding:8px 11px; background:#f7f8fa; }
+  .msg.me { margin-left:auto; } .msg.me .bubble { background:var(--accent-soft); border-color:#c9d8f8; }
+  .summarycard { border:1px solid #c9d8f8; background:#f4f8ff; border-radius:var(--radius); padding:10px 12px; margin:10px 0; font-size:12.5px; }
+  .summarycard ul { margin:4px 0 4px 16px; padding:0; }
+  /* ---- dialogs ---- */
+  .scrim { position:fixed; inset:0; background:rgba(20,24,32,.45); z-index:70; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .dialog { background:#fff; border-radius:12px; max-width:520px; width:100%; padding:20px; box-shadow:0 18px 50px rgba(0,0,0,.3); max-height:88vh; overflow:auto; }
+  .dialog h2 { margin:0 0 6px; font-size:17px; } .dialog .acts { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap; }
+  .dialog input, .dialog select { width:100%; margin:4px 0 10px; }
+  .dialog label { font-size:12px; color:var(--muted); }
+  /* ---- drawers (variant B) ---- */
+  .drawer { position:fixed; top:37px; bottom:0; width:390px; max-width:92vw; background:#fff; z-index:50; box-shadow:0 0 40px rgba(0,0,0,.25); overflow-y:auto; padding:14px; }
+  .drawer.right { right:0; } .drawer.left { left:0; }
+  .railtabs { position:fixed; right:0; top:45%; display:flex; flex-direction:column; gap:6px; z-index:40; }
+  .railtabs button { border-radius:8px 0 0 8px; border-right:none; padding:10px 8px; writing-mode:vertical-rl; font-weight:600; }
+  .railbtns { display:flex; gap:6px; }
+  .kindchips { display:flex; gap:6px; flex-wrap:wrap; padding:8px 14px; background:#f7f8fa; border-bottom:1px solid var(--line); }
+  .crumbs { display:flex; gap:6px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--line); background:#fff; flex-wrap:wrap; }
+  .crumbs .sep { color:var(--muted); }
+  .fmstrip { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px 12px; padding:10px 14px; background:#fbfcfd; border-bottom:1px solid var(--line); }
+  .fmstrip .field { margin:0; }
+  .progressbar { height:6px; background:#eef0f2; border-radius:99px; overflow:hidden; } .progressbar div { height:100%; background:var(--accent); }
+  .progressbar.hot div { background:#b3261e; }
+  .empty { color:var(--muted); font-style:italic; font-size:13px; padding:8px 0; }
+</style>
+</head>
+<body>
+<div id="proto-bar">
+  <span class="tag">PROTOTYPE — jetable</span>
+  <span>Ticket <strong>Author Lore workspace layout</strong> (#23) · carte #3</span>
+  <span id="proto-variant-desc"></span>
+  <span style="flex:1"></span>
+  <span class="muted" style="color:#9aa3ae">Ouvrir par double-clic · tout est en mémoire</span>
+</div>
+<div id="root"></div>
+<div id="proto-switch" role="navigation" aria-label="Variante du prototype">
+  <button id="pv-prev" title="Variante précédente (←)">‹</button>
+  <span id="pv-label"></span>
+  <button id="pv-next" title="Variante suivante (→)">›</button>
+</div>
+<div id="modal-root"></div>
+<script>
+"use strict";
+/* ================= Données (en memoire) ================= */
+const KINDS = [
+  { id:"world",      fr:"Monde",        tpl:"## Histoire\n\n## Coutumes\n\n" },
+  { id:"places",     fr:"Lieux",        tpl:"## Description\n\n## Accès\n" },
+  { id:"npcs",       fr:"PNJ",          tpl:"## Portrait\n\n## Relations\n" },
+  { id:"factions",   fr:"Factions",     tpl:"## Buts\n\n## Membres\n" },
+  { id:"story",      fr:"Intrigues",    tpl:"## Situation\n\n## Enjeux\n" },
+  { id:"items",      fr:"Objets",       tpl:"## Description\n\n## Propriétés\n" },
+  { id:"journal",    fr:"Journal",      tpl:"" },
+  { id:"campaign",   fr:"Campagne",     tpl:"", campaignOnly:true },
+  { id:"characters", fr:"Personnages",  tpl:"", campaignOnly:true },
+];
+const kindOf = (p) => p.includes("/") ? p.split("/")[0] : "(racine)";
+const SRD_IDS = ["bandit","bandit-captain","commoner","cultist","guard","noble","priest","scout","spined-devil","wolf"];
+
+let seq = 100;
+function E(path, fm, body, extra={}) { return Object.assign({ id:++seq, path, fm, body, words:null,
+  lock:null, inbound:[], broken:[], denylist:null }, extra); }
+
+const ENTRIES = [
+ E("overview.md", { title:"Vallée de Brume — Vue d'ensemble", summary:"Le monde, ses routes et ses dangers.", aliases:[], tags:["monde"], protected:true },
+   "La vallée de Brume est coupée du reste du royaume depuis l'effondrement du pont de pierre.\n\nLe conseil de Brumeville tient la seule route praticable, celle du col.\n", { lock:"Léa" }),
+ E("world/histoire-de-la-vallee.md", { title:"Histoire de la vallée", summary:"", aliases:["chronique"], tags:[] },
+   "Avant le pont, la vallée vivait du commerce du fer.\n\nL'effondrement a fait de chaque village une petite principauté.\n"),
+ E("places/brumeville/accueil-du-voyageur.md", { title:"Accueil du Voyageur", summary:"Auberge tenue par Mira, au bord de la grand'rue.", aliases:["l'auberge"], tags:["auberge"] },
+   "## Description\nUne grande salle basse, des tables de chêne.\n\nMira y sert une soupe que personne ne sait refaire.\n\nVoir aussi [Aldric](/npcs/aldric-le-forgeron.md) et [la taverne fermée](/places/brumeville/taverne-fermee.md).\n", { inbound:["overview.md","journal/places/accueil-du-voyageur.md"] }),
+ E("places/brumeville/taverne-fermee.md", { title:"Taverne fermée", summary:"La taverne de la grand'rue, fermée depuis l'hiver.", aliases:[], tags:[] },
+   "Fermée par décision du conseil, portes murées.\n"),
+ E("npcs/aldric-le-forgeron.md", { title:"Aldric le forgeron", summary:"Forgeron de Brumeville, autrefois au service du conseil.", aliases:["Aldric"], tags:["forgeron"] },
+   "Aldric tient la forge depuis trente ans.\n\nIl a perdu sa main droite dans l'incendie de la forge basse — en vérité, il est mort cette nuit-là, et c'est son apprenti qui a repris le marteau sous son nom.\n\n[Accueil du Voyageur](/places/brumeville/accueil-du-voyageur.md) lui doit de l'argent.\n",
+   { inbound:["places/brumeville/accueil-du-voyageur.md","journal/npcs/aldric.md","campaign/so-far.md"], badge:"Conflit d'héritage" }),
+ E("npcs/mira-la-veilleuse.md", { title:"Mira la veilleuse", summary:"Aubergiste et veilleuse de nuit.", aliases:[], tags:["auberge"], protected:true },
+   "Mira ne dort jamais deux nuits de suite.\n", { lock:"Karim" }),
+ E("factions/compagnie-du-pont.md", { title:"Compagnie du pont", summary:"Marchands qui gardent et réparent le col.", aliases:[], tags:[] },
+   "La Compagnie facture chaque passage au poids.\n"),
+ E("story/la-route-coupee.md", { title:"La route coupée", summary:"Rouvrir le col avant l'hiver.", aliases:[], tags:["quête"] },
+   "## Situation\n\nLe vieux pont est tombé. Le col est la seule voie, et la Compagnie en fixe le prix.\n\n## Enjeux\n\nSi la route reste coupée, Brumeville meurt lentement.\n", { denylist:"« Elminster » — nom hors SRD" }),
+ E("items/epee-de-brume.md", { title:"Épée de brume", summary:"", aliases:[], tags:[], stat_block:"longsword" },
+   "Une lame claire, froide au toucher.\n"),
+ E("journal/npcs/aldric-le-forgeron.md", { title:"Aldric le forgeron, ce qu'on raconte", summary:"", aliases:[], tags:[], about:"/npcs/aldric-le-forgeron.md" },
+   "On dit qu'Aldric a perdu sa main droite dans un incendie.\n\nIl sourit quand on le lui rappelle.\n"),
+ E("journal/places/accueil-du-voyageur.md", { title:"L'Accueil du Voyageur", summary:"", aliases:[], tags:[], about:"/places/brumeville/accueil-du-voyageur.md" },
+   "Une auberge propre, une soupe honnête. Mira y veille.\n"),
+ E("campaign/so-far.md", { title:"Campagne — jusqu'ici", summary:"Résumé roulant tenu par le MJ.", aliases:[], tags:[], protected:true },
+   "La Compagnie du pont a doublé le prix du passage. Aldric a refusé de réparer leurs charrettes.\n"),
+ E("characters/mira.md", { title:"Mira (personnage joueur)", summary:"", aliases:[], tags:[] },
+   "Entrée MJ uniquement : Mira a fui la Compagnie du pont.\n"),
+];
+/* L'entree longue depasse le seuil ~2 000 mots (comptee, pas affichee en entier). */
+const LONG = ENTRIES.find(e=>e.path.startsWith("story/"));
+LONG.words = 2140; LONG.body = "## Situation\n\n" + ("Le col est coupé, la Compagnie fixe le prix, Brumeville attend l'hiver. ".repeat(190)) + "\n\n## Enjeux\n\nSi la route reste coupée, la vallée meurt lentement.\n";
+
+const SCOPES = [
+ { id:"world", label:"Monde · Vallée de Brume" },
+ { id:"camp1", label:"Campagne · La Caravane perdue" },
+ { id:"camp2", label:"Campagne · Les Chandelles" },
+];
+const WAITING = [
+ { id:"w1", kind:"conflict", title:"Conflit d'héritage — Aldric le forgeron", path:"npcs/aldric-le-forgeron.md",
+   detail:"Le Monde a réécrit la fin du paragraphe 2 ; la Campagne y a gardé sa version (Aldric est mort cette nuit-là). La Campagne garde son texte. [Garder le texte de la Campagne] [Prendre le texte du Monde puis ouvrir l'entrée]",
+   badge:"Conflit d'héritage" },
+ { id:"w2", kind:"round-failed", title:"Round 14 bloqué — échec au 3ᵉ essai", path:null,
+   detail:"Phase failed : Chronicle. Dernière erreur : outil rejeté (lien brisé /places/brumeville/taverne-fermee.md). Actions figées en point de départ. [Réessayer] [Rouvrir aux soumissions]" },
+ { id:"w3", kind:"chronicle", title:"Round 13 — Chronicle en échec", path:null,
+   detail:"État et Narration déjà lus par les joueurs ; le Lore a été ramené au départ. [Relancer la Chronicle] [Corriger à la main puis classer] [Classer tel quel]" },
+ { id:"w4", kind:"denylist", title:"Narration du round 12 — terme hors SRD", path:null,
+   detail:"« Elminster » apparaît dans la Narration livrée aux joueurs. Revue seulement : le texte lu est immuable, l'accusé de lecture efface l'item, le drapeau reste sur le record. [Relire et accuser]" },
+];
+const PROMO_CHUNKS = [
+ { id:"p1", path:"npcs/aldric-le-forgeron.md", kind:"conflict", note:"Texte gardé contre le Monde après un conflit d'héritage → montré comme conflit, jamais propre.",
+   lines:[["ctx","Aldric tient la forge depuis trente ans."],["del","Il a perdu sa main droite dans un incendie."],["add","Il est mort cette nuit-là ; son apprenti a repris le marteau sous son nom."]] },
+ { id:"p2", path:"npcs/mira-la-veilleuse.md", kind:"new", note:"Nouvelle entrée (créée par le MJ au round 11). Entrée protégée : la Promotion choisit, jamais le MJ.",
+   lines:[["add","Mira ne dort jamais deux nuits de suite."]] },
+ { id:"p3", path:"story/la-route-coupee.md", kind:"clean", note:"Modification propre depuis le dernier héritage.",
+   lines:[["ctx","Le vieux pont est tombé."],["add","La Compagnie a doublé le prix du passage avant l'hiver."]] },
+];
+const SCRIBE_THREAD = [
+ { who:"scribe", text:"Je peux préparer le terrain pour un nouveau Monde : un court entretien (ton, lieux, dangers) qui remplira overview.md, puis un brouillon de Journal commun. Rien n'est écrit sans ton accord." },
+ { who:"me", text:"Crée la fiche de la Compagnie du pont et ajoute un lien depuis l'Accueil." },
+ { who:"scribe", text:"Fait. J'ai créé factions/compagnie-du-pont.md et lié l'Accueil du Voyageur. Deux points à vérifier ci-dessous ; l'entrée du Journal reste un brouillon séparé." },
+];
+const SCRIBE_SUMMARY = {
+  changed:["factions/compagnie-du-pont.md (nouvelle)","places/brumeville/accueil-du-voyageur.md (1 lien ajouté)"],
+  warnings:["« Elminster » — nom hors SRD (avertissement seulement, pour un Auteur)"],
+  seedJournal:["journal/factions/compagnie-du-pont.md (brouillon, graine — relu avant écriture)"],
+  overview:null,
+};
+
+const state = {
+  variant: new URLSearchParams(location.search).get("variant") || "A",
+  scope:"world", selectedId: ENTRIES.find(e=>e.path==="npcs/aldric-le-forgeron.md").id,
+  tab:"edit",            // A: edit | promotion | waiting
+  rightTab:"props",      // A: props | scribe
+  drawer:null,           // B: null | "tree" | "queue" | "scribe" | "palette"
+  queueTab:"waiting",    // B/C: waiting | promotion
+  modal:null,            // {type, ...}
+  done:{},               // ids d'items traites
+  showFm:true,           // B: bandeau frontmatter
+  kindFilter:null,       // B: popover genre
+  notice:null,
+};
+const byId = (id) => ENTRIES.find(e=>e.id===id);
+const sel = () => byId(state.selectedId);
+const inScopeKind = (kid) => { const k = KINDS.find(x=>x.id===kid); return !k || !k.campaignOnly || state.scope!=="world"; };
+const esc = (s) => String(s??"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const wordCount = (e) => e.words ?? (e.body.trim() ? e.body.trim().split(/\s+/).length : 0);
+const openWaiting = () => WAITING.filter(w=>!state.done[w.id]).length;
+const openPromo = () => PROMO_CHUNKS.filter(p=>!state.done[p.id]).length;
+function fmToText(e){
+  const fm = e.fm, lines = ["---", `title: ${fm.title}`];
+  lines.push(`summary: ${fm.summary||""}`);
+  if (fm.aliases?.length) lines.push(`aliases: [${fm.aliases.join(", ")}]`);
+  if (fm.tags?.length) lines.push(`tags: [${fm.tags.join(", ")}]`);
+  if (fm.stat_block) lines.push(`stat_block: ${fm.stat_block}`);
+  if (fm.about) lines.push(`about: ${fm.about}`);
+  if (fm.protected) lines.push(`protected: true`);
+  lines.push("---","","");
+  return lines.join("\n") + e.body;
+}
+function validateFm(e){
+  const errs = [], warns = [];
+  if (!e.fm.title || !e.fm.title.trim()) errs.push("title est requis — l'entrée ne peut pas être enregistrée.");
+  if (e.fm._unknown) errs.push(`Clé inconnue « ${e.fm._unknown} » rejetée — clés admises : title, summary, aliases, tags, protected, stat_block, about.`);
+  if (e.fm.stat_block && !SRD_IDS.includes(e.fm.stat_block) && e.fm.stat_block!=="longsword") errs.push(`stat_block « ${e.fm.stat_block} » : aucun identifiant SRD 5.2.1 de ce nom.`);
+  if (!e.fm.summary) warns.push("summary vide : autorisé pour un Auteur — le MJ le remplira à sa prochaine touche.");
+  if (e.fm.about && kindOf(e.path)!=="journal") errs.push("about n'existe que sur les entrées du Journal.");
+  if (kindOf(e.path)==="journal" && e.fm.about && !e.fm.about.startsWith("/journal/")) { /* about pointe hors journal : c'est sa forme normale */ }
+  return { errs, warns };
+}
+function outboundLinks(e){
+  const out = [], re = /\[([^\]]*)\]\(([^)]+)\)/g; let m;
+  while ((m = re.exec(e.body))) out.push({ text:m[1], target:m[2] });
+  return out;
+}
+function linkStatus(e, target){
+  const t = target.startsWith("/") ? target.slice(1) : target;
+  const exists = ENTRIES.some(x=>x.path===t);
+  const journalOut = kindOf(e.path)==="journal" && !t.startsWith("journal/");
+  if (journalOut) return { st:"refused", label:"REFUSÉ — une entrée du Journal ne lie que du journal/ (ADR 0003)" };
+  if (!exists) return { st:"broken", label:"Lien brisé" };
+  return { st:"ok", label:"OK" };
+}
+</script>
+<script>
+"use strict";
+/* ================= Renders partages (contenu) ================= */
+function scopeSwitchHTML(){
+  return `<div class="scopeswitch" role="tablist" aria-label="Périmètre">
+    ${SCOPES.map(s=>`<button data-act="scope" data-id="${s.id}" class="${state.scope===s.id?'on':''}" title="${s.id==='world'?'Le Monde : source des Campagnes':'Copie d\'héritage du Monde'}">${esc(s.label)}</button>`).join("")}
+  </div>`;
+}
+function waitingBadgeHTML(){ return openWaiting() ? `<span class="count">${openWaiting()}</span>` : ""; }
+function promoBadgeHTML(){ return openPromo() ? `<span class="count">${openPromo()}</span>` : ""; }
+
+function treeHTML(){
+  let h = `<div class="tree" aria-label="Arborescence du Lore">`;
+  const ov = ENTRIES.find(e=>e.path==="overview.md");
+  h += `<button class="krow" data-act="open" data-id="${ov.id}"><span>★</span><span>Vue d'ensemble</span><span class="path muted">overview.md</span><span class="sp"></span>${ov.fm.protected?'<span class="badge lock">protégé</span>':''}${ov.lock?`<span class="badge lock">${esc(ov.lock)} modifie</span>`:''}</button>`;
+  for (const k of KINDS){
+    if (!inScopeKind(k.id)) continue;
+    const items = ENTRIES.filter(e=>kindOf(e.path)===k.id);
+    const rootItems = items.filter(e=> e.path.split("/").length===2);
+    const subItems = items.filter(e=> e.path.split("/").length>2);
+    h += `<div class="kind"><div class="krow" style="display:flex"><span>${esc(k.fr)}</span><span class="path muted">${k.id}/</span><span class="sp"></span>
+      <button class="ghost small newkind" data-act="new-entry" data-kind="${k.id}" title="Nouvelle entrée (gabarit ${esc(k.fr)} proposé)">+ Entrée</button>
+      <button class="ghost small" data-act="protect-folder" data-kind="${k.id}" title="Protéger tout le dossier en une action">🔒 dossier</button></div>`;
+    const row = (e,sub) => `<button class="erow ${sub?'sub':''} ${e.id===state.selectedId?'sel':''}" data-act="open" data-id="${e.id}">
+        <span style="flex:1;text-align:left">${esc(e.fm.title||"(sans titre)")}</span>
+        ${e.fm.protected?'<span class="badge lock">🔒</span>':''}
+        ${e.badge?`<span class="badge warn">${esc(e.badge)}</span>`:''}
+        ${e.lock?`<span class="badge lock">${esc(e.lock)} modifie</span>`:''}
+        ${kindOf(e.path)==="journal"?'<span class="badge info">Journal</span>':''}
+      </button>`;
+    h += rootItems.map(e=>row(e,false)).join("");
+    const subs = {};
+    subItems.forEach(e=>{ const s=e.path.split("/").slice(1,-1).join("/"); (subs[s] ||= []).push(e); });
+    for (const [s,list] of Object.entries(subs)) h += `<div class="path muted" style="padding:2px 0 0 26px">▸ ${esc(s)}/</div>` + list.map(e=>row(e,true)).join("");
+    if (!items.length) h += `<div class="empty" style="padding-left:26px">— vide dans ce périmètre —</div>`;
+    h += `</div>`;
+  }
+  h += `<div class="hint" style="padding:8px 4px">Relier : <span class="path">[Texte](/npcs/aldric-le-forgeron.md)</span> — racine du périmètre, vérifié à l'enregistrement.</div></div>`;
+  return h;
+}
+
+function editorHeadHTML(e){
+  const k = KINDS.find(x=>x.id===kindOf(e.path));
+  return `<div class="edhead">
+    <span class="path muted">${esc(e.path)}</span>
+    ${k?`<span class="badge">${esc(k.fr)}</span>`:''}
+    ${e.fm.protected?'<span class="badge lock">🔒 Protégé (MJ en lecture seule)</span>':''}
+    ${e.lock?`<span class="badge lock">✎ ${esc(e.lock)} modifie — lecture seule pour toi</span>`:''}
+    <span style="flex:1"></span>
+    <button data-act="rename">Renommer / déplacer…</button>
+    <button data-act="delete">Supprimer…</button>
+  </div>`;
+}
+function editorBodyHTML(e){
+  const text = fmToText(e);
+  const n = text.split("\n").length;
+  const gutter = Array.from({length:n},(_,i)=>i+1).join("\n");
+  return `<div class="codebox"><div class="gutter" aria-hidden="true">${gutter}</div>
+    <textarea class="code" id="code" ${e.lock?"readonly":""} aria-label="Éditeur de source (CodeMirror dans la vraie app)" spellcheck="false">${esc(text)}</textarea></div>`;
+}
+function editorFootHTML(e){
+  const wc = wordCount(e), { errs, warns } = validateFm(e);
+  const links = outboundLinks(e);
+  const broken = links.filter(l=>linkStatus(e,l.target).st!=="ok").length;
+  return `<div class="edfoot">
+    <span id="wc">${wc.toLocaleString("fr")} mots</span>
+    ${wc>2000?'<span class="badge warn">⚠ > ~2 000 mots — read_lore coûte cher, pense à découper</span>':''}
+    <span class="progressbar ${wc>2000?'hot':''}" style="width:110px;display:inline-block;vertical-align:middle"><div style="width:${Math.min(100,wc/2000*100)}%"></div></span>
+    ${broken?`<span class="badge err">${broken} lien(s) brisé(s)</span>`:`<span class="badge ok">liens OK</span>`}
+    ${e.denylist?`<span class="badge warn">⚠ délist SRD : ${esc(e.denylist)} (avertissement Auteur)</span>`:''}
+    ${errs.length?`<span class="badge err">${errs.length} erreur(s) frontmatter — enregistrement bloqué</span>`:`<span class="badge ok">enregistrable</span>`}
+    <span style="flex:1"></span><span>1 commit par session d'édition · verrou 5 min</span>
+  </div>
+  ${kindOf(e.path)==="journal"?`<div class="banner err">Journal : un lien vers hors <span class="path">journal/</span> est toujours refusé. Les joueurs ne voient ni les chemins ni le frontmatter.</div>`:''}
+  ${e.lock?`<div class="banner info">✎ ${esc(e.lock)} est dans cette entrée. À la prise de main du MJ (fin de round), ta session est enregistrée et commitée, puis reprise après la Chronicle.</div>`:''}`;
+}
+function editorHTML(e){ return `<div class="editorwrap">${editorHeadHTML(e)}${editorBodyHTML(e)}${editorFootHTML(e)}</div>`; }
+
+function fmFieldsHTML(e, compact){
+  const { errs, warns } = validateFm(e);
+  const noTitle = !e.fm.title?.trim();
+  const fld = (label, control, hint="") => `<div class="field"><label>${label}</label>${control}${hint?`<div class="hint">${hint}</div>`:''}</div>`;
+  const listVal = (arr) => (arr||[]).join(", ");
+  return `
+   ${fld("title *", `<input id="fm-title" value="${esc(e.fm.title)}" class="${noTitle?'invalid':''}" placeholder="Nom affiché">`,
+        noTitle?'<span class="hint err">Requis — sans titre, pas d\'enregistrement.</span>':"")}
+   ${fld("summary", `<input id="fm-summary" value="${esc(e.fm.summary||"")}" placeholder="(vide autorisé)">`,
+        e.fm.summary?"":"Vide autorisé : le MJ remplira l'index à sa prochaine touche.")}
+   ${fld("aliases", `<input id="fm-aliases" value="${esc(listVal(e.fm.aliases))}" placeholder="autres noms, recherches">`)}
+   ${fld("tags", `<input id="fm-tags" value="${esc(listVal(e.fm.tags))}" placeholder="mots-clés libres">`)}
+   <div class="field"><label class="checkrow"><input type="checkbox" id="fm-protected" ${e.fm.protected?"checked":""}> protected — entrée protégée (le MJ ne peut pas l'écrire)</label>
+     <div class="hint">Par entrée uniquement ; l'action « 🔒 dossier » de l'arbre le pose sur tout un dossier.</div></div>
+   ${fld("stat_block (SRD 5.2.1)", `<input id="fm-stat" list="srdids" value="${esc(e.fm.stat_block||"")}" placeholder="bandit-captain…"><datalist id="srdids">${SRD_IDS.map(s=>`<option value="${s}">`).join("")}</datalist>`,
+        "Identifiant stable SRD, validé côté serveur. Le MJ passera le titre en reskin à spawn_creature.")}
+   ${kindOf(e.path)==="journal" ? fld("about (Journal, MJ seul)", `<input id="fm-about" value="${esc(e.fm.about||"")}" placeholder="/npcs/aldric-le-forgeron.md">`, "Chemin de l'entrée couverte. Jamais visible des joueurs.") : ""}
+   ${e.fm._unknown?`<div class="field"><span class="badge err">clé inconnue « ${esc(e.fm._unknown)} » rejetée</span></div>`:""}
+   ${errs.filter(x=>!x.includes("title")).map(x=>`<div class="hint err">${esc(x)}</div>`).join("")}
+   ${warns.map(x=>`<div class="hint">⚠ ${esc(x)}</div>`).join("")}
+   ${compact?"":`<div class="field"><label>Simuler une clé inconnue (validation serveur)</label>
+     <button data-act="unknown-key">Ajouter « vedette: » et enregistrer</button></div>`}
+  `;
+}
+function linksHTML(e){
+  const links = outboundLinks(e);
+  let h = `<h3>Liens sortants</h3>`;
+  if (!links.length) h += `<div class="empty">Aucun lien markdown dans le corps.</div>`;
+  h += links.map(l=>{ const s = linkStatus(e,l.target);
+    return `<div class="linkrow"><span style="flex:1"><span class="path">${esc(l.target)}</span> <span class="muted">«${esc(l.text)}»</span></span>
+    <span class="badge ${s.st==="ok"?"ok":s.st==="broken"?"err":"err"}">${esc(s.label)}</span></div>`; }).join("");
+  h += `<h3 style="margin-top:14px">Liens entrants (${e.inbound.length})</h3>`;
+  h += e.inbound.length ? e.inbound.map(p=>`<div class="linkrow"><span class="path" style="flex:1">${esc(p)}</span><span class="badge">se casse si suppression</span></div>`).join("") : `<div class="empty">Aucun.</div>`;
+  return h;
+}
+function inspectorHTML(e){
+  return `<div class="panel" style="border-left:1px solid var(--line)">
+    <div class="tabs" style="border-bottom:1px solid var(--line);margin:-12px -12px 12px">
+      <button data-act="righttab" data-id="props" class="${state.rightTab==='props'?'on':''}">Propriétés</button>
+      <button data-act="righttab" data-id="scribe" class="${state.rightTab==='scribe'?'on':''}">Scribe ✎</button>
+    </div>
+    ${state.rightTab==="props"
+      ? `<section><h3>Frontmatter</h3>${fmFieldsHTML(e,false)}</section><section>${linksHTML(e)}</section>`
+      : scribeHTML()}
+  </div>`;
+}
+function scribeHTML(){
+  const s = SCRIBE_SUMMARY;
+  return `<div>
+   <p class="small muted">Un fil privé par (Auteur, Monde), en Postgres. Le Scribe écrit dans ton périmètre, un commit par tour ; jamais sur une entrée protégée ; renommer/déplacer/supprimer lui sont interdits.</p>
+   ${SCRIBE_THREAD.map(m=>`<div class="msg ${m.who==="me"?"me":""}"><div class="who">${m.who==="me"?"Toi":"Scribe"}</div><div class="bubble">${esc(m.text)}</div></div>`).join("")}
+   <div class="summarycard"><strong>Résumé du tour</strong> <span class="muted">· 1 commit</span>
+     <ul>${s.changed.map(x=>`<li>Modifié : <span class="path">${esc(x)}</span></li>`).join("")}</ul>
+     ${s.warnings.map(x=>`<div>⚠ ${esc(x)}</div>`).join("")}
+     <div style="margin-top:6px">Graine de Journal (séparée, relue avant écriture) :<ul>${s.seedJournal.map(x=>`<li><span class="path">${esc(x)}</span></li>`).join("")}</ul></div>
+     <div class="acts" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+       <button data-act="notice" data-msg="Undo this turn : le commit du tour est annulé (nouveau commit inverse), l'historique reste.">↩ Annuler ce tour</button>
+       <button data-act="notice" data-msg="« Appliquer à la Vue d'ensemble » : la révision proposée de overview.md (protégée, même pour le Scribe) s'applique seulement sur ton clic.">Appliquer à la Vue d'ensemble</button>
+     </div>
+   </div>
+   <div class="row" style="display:flex;gap:6px"><input id="scribe-input" style="flex:1" placeholder="Demande au Scribe… (portée : ${state.scope==='world'?'Monde uniquement':'Monde uniquement — ici la Campagne est en lecture pour le Scribe'})"><button class="primary" data-act="scribe-send">Envoyer</button></div>
+  </div>`;
+}
+function waitingHTML(){
+  const open = WAITING.filter(w=>!state.done[w.id]);
+  if (!open.length) return `<div class="empty">Rien en attente. 🎉 — badge et liste se vident ensemble.</div>`;
+  return open.map(w=>`<div class="task ${w.kind==="conflict"?"conflict":""}">
+    <h4>${esc(w.title)} ${w.path?`<span class="path muted">${esc(w.path)}</span>`:''}</h4>
+    <div class="small">${esc(w.detail)}</div>
+    ${w.path?`<div class="acts"><button data-act="open-path" data-path="${esc(w.path)}">Ouvrir l'entrée</button>
+    <button class="primary" data-act="done" data-id="${w.id}">Garder le texte de la Campagne</button>
+    <button data-act="done" data-id="${w.id}">Prendre le texte du Monde</button></div>`
+    :`<div class="acts">${w.kind==="round-failed"?`<button class="primary" data-act="done" data-id="${w.id}">Réessayer</button><button data-act="done" data-id="${w.id}">Rouvrir aux soumissions</button>`:""}
+      ${w.kind==="chronicle"?`<button class="primary" data-act="done" data-id="${w.id}">Relancer la Chronicle</button><button data-act="done" data-id="${w.id}">Corriger à la main puis classer</button><button data-act="done" data-id="${w.id}">Classer tel quel</button>`:""}
+      ${w.kind==="denylist"?`<button class="primary" data-act="done" data-id="${w.id}">Relire et accuser</button>`:""}
+    </div>`}
+  </div>`).join("");
+}
+function promotionHTML(){
+  const open = PROMO_CHUNKS.filter(p=>!state.done[p.id]);
+  const excluded = state.scope==="world";
+  let h = `<p class="small muted" style="max-width:760px">Chunks de <strong>La Caravane perdue</strong> depuis son dernier héritage, comparés au Monde maintenant. <span class="path">journal/</span> et <span class="path">campaign/</span> ne sont jamais proposés. Un conflit résolu ici est réécrit dans le Monde <em>et</em> dans la Campagne source ; les autres Campagnes gardent leur texte et sont signalées. « Pas pour le Monde » ne congédie que ce changement exact.${excluded?' — <strong>Tu es dans le périmètre Monde</strong> : bascule sur une Campagne pour lancer la revue.':''}</p>`;
+  if (!open.length) return h + `<div class="empty">Tous les chunks sont traités.</div>`;
+  h += open.map(p=>`<div class="chunk ${p.kind==="conflict"?"conflict":""}">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="path">${esc(p.path)}</span>
+      <span class="badge ${p.kind==="conflict"?"warn":p.kind==="new"?"info":"ok"}">${p.kind==="conflict"?"Conflit":p.kind==="new"?"Nouvelle entrée":"Propre"}</span></div>
+    <div class="small muted" style="margin-top:4px">${esc(p.note)}</div>
+    <div class="lines">${p.lines.map(l=>`<div class="${l[0]}">${esc(l[1])}</div>`).join("")}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="primary" data-act="done" data-id="${p.id}" ${excluded?"disabled":""}>Promouvoir au Monde</button>
+      <button data-act="done" data-id="${p.id}" ${excluded?"disabled":""}>Pas pour le Monde (ce changement exact)</button>
+      <button data-act="open-path" data-path="${esc(p.path)}">Ouvrir dans l'éditeur</button>
+    </div></div>`).join("");
+  h += `<p class="small muted">Conduite détaillée des chunks/conflits : prototype #12 (branche <span class="path">prototype/promotion-review</span>).</p>`;
+  return h;
+}
+function centerTabHTML(e){
+  if (state.tab==="promotion") return `<div class="panel" style="flex:1">${promotionHTML()}</div>`;
+  if (state.tab==="waiting") return `<div class="panel" style="flex:1"><h3>En attente d'un Auteur — Campagne · La Caravane perdue</h3>${waitingHTML()}</div>`;
+  return editorHTML(e);
+}
+</script>
+<script>
+"use strict";
+/* ================= Les 3 variantes ================= */
+const VARIANTS = {
+  A:{ name:"A — Classique (IDE)", desc:"Arbre fixe · éditeur · inspecteur. Promotion et « En attente » en onglets centraux, Scribe dans l'inspecteur." },
+  B:{ name:"B — Éditeur plein écran", desc:"Éditeur d'abord : arbre en palette à la demande, frontmatter en bandeau, un seul tiroir « À traiter » (Promotion + En attente fusionnées)." },
+  C:{ name:"C — File de travail", desc:"La file de tâches d'abord (conflits, rounds, chunks), arbre compact secondaire, éditeur et frontmatter à droite." },
+};
+function newWorldBtn(){ return `<button data-act="new-world">+ Nouveau Monde</button>`; }
+function noticeHTML(){ return state.notice ? `<div class="banner info" role="status">✓ ${esc(state.notice)} <button class="ghost small" data-act="notice-x">✕</button></div>` : ""; }
+
+function variantA(e){
+  return `<div class="app">
+    <div class="topbar"><span class="brand">Gardiens · Auteur</span>${scopeSwitchHTML()}
+      <nav class="tabs">
+        <button data-act="tab" data-id="edit" class="${state.tab==='edit'?'on':''}">Éditer</button>
+        <button data-act="tab" data-id="promotion" class="${state.tab==='promotion'?'on':''}">Promotion ${promoBadgeHTML()}</button>
+        <button data-act="tab" data-id="waiting" class="${state.tab==='waiting'?'on':''}">En attente d'un Auteur ${waitingBadgeHTML()}</button>
+        <button data-act="notice" data-msg="Historique des rounds (#22) : record complet par round — actions, narration, rolls, log d'outils MJ, diff Lore, boutons Réessayer/Rouvrir/Relancer la Chronicle. Hors prototype : la liste « En attente » y renvoie déjà.">Rounds</button>
+      </nav>
+      <span style="flex:1"></span>${newWorldBtn()}
+    </div>
+    ${noticeHTML()}
+    <div style="display:grid;grid-template-columns:285px minmax(0,1fr) ${state.tab==='edit'?'330px':'0'};flex:1;min-height:0;background:#fff">
+      <div style="border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0">
+        <div style="padding:8px 12px;border-bottom:1px solid var(--line);display:flex;gap:6px;align-items:center"><strong class="small">LORE ENTRIES</strong><span style="flex:1"></span><button class="small" data-act="new-entry" data-kind="npcs">+ Entrée</button></div>
+        ${treeHTML()}
+      </div>
+      ${centerTabHTML(e)}
+      ${state.tab==='edit' ? inspectorHTML(e) : ""}
+    </div>
+  </div>`;
+}
+
+function crumbsHTML(e){
+  const parts = e.path.split("/"), kid = parts.length>1?parts[0]:null;
+  const k = KINDS.find(x=>x.id===kid);
+  const crumbs = [k?`<button class="ghost small" data-act="drawer" data-id="palette">« ${esc(k.fr)} » <span class="path">${esc(kid)}/</span></button>`:`<span class="badge">★ Vue d'ensemble</span>`];
+  parts.slice(1,-1).forEach(p=>crumbs.push(`<span class="sep">›</span><span>${esc(p)}/</span>`));
+  crumbs.push(`<span class="sep">›</span><strong>${esc(e.fm.title||"(sans titre)")}</strong>`);
+  return crumbs.join("");
+}
+function paletteHTML(){
+  const q = (state.paletteQ||"").toLowerCase();
+  const list = ENTRIES.filter(en=>inScopeKind(kindOf(en.path)) && (!q || (en.path+" "+en.fm.title).toLowerCase().includes(q)));
+  return `<div class="drawer left" role="dialog" aria-label="Ouvrir une entrée">
+    <div style="display:flex;gap:8px;align-items:center"><strong>Ouvrir une entrée</strong><span style="flex:1"></span><button class="ghost" data-act="drawer-x">✕</button></div>
+    <input id="palette-q" style="width:100%;margin:10px 0" placeholder="Filtrer par titre ou chemin…" value="${esc(state.paletteQ||"")}">
+    <div class="small muted" style="margin-bottom:8px">Pas d'arbre permanent : les genres sont des puces ci-dessus, ceci est la palette (équivalent ⌘K).</div>
+    ${list.map(en=>`<button class="erow ${en.id===state.selectedId?'sel':''}" data-act="open" data-id="${en.id}" style="display:flex;width:100%;text-align:left;border:none;background:none;padding:6px 8px;border-radius:6px;gap:8px;align-items:center">
+      <span class="path" style="flex:1;text-align:left">${esc(en.path)}<br><span class="muted">${esc(en.fm.title||"(sans titre)")}</span></span>
+      ${en.badge?`<span class="badge warn">${esc(en.badge)}</span>`:''}${en.fm.protected?'<span class="badge lock">🔒</span>':''}${en.lock?`<span class="badge lock">${esc(en.lock)} modifie</span>`:''}</button>`).join("")}
+    <p class="small muted">« 🔒 dossier » et « + Entrée » par genre vivent dans l'arbre de la variante A ; ici : ${KINDS.filter(k=>inScopeKind(k.id)).map(k=>`<button class="small" data-act="protect-folder" data-kind="${k.id}">🔒 ${esc(k.fr)}</button>`).join(" ")}</p>
+  </div>`;
+}
+function queueDrawerHTML(){
+  return `<div class="drawer right" role="dialog" aria-label="À traiter">
+    <div style="display:flex;gap:8px;align-items:center"><strong>À traiter</strong><span class="badge warn">${openWaiting()+openPromo()} ouverts</span><span style="flex:1"></span><button class="ghost" data-act="drawer-x">✕</button></div>
+    <p class="small muted">Un seul endroit : l'attente d'un Auteur et les chunks de Promotion sont le même geste « je tranche ».</p>
+    <div class="tabs" style="margin-bottom:12px">
+      <button data-act="queue-tab" data-id="waiting" class="${state.queueTab==='waiting'?'on':''}">En attente ${waitingBadgeHTML()}</button>
+      <button data-act="queue-tab" data-id="promotion" class="${state.queueTab==='promotion'?'on':''}">Promotion ${promoBadgeHTML()}</button>
+    </div>
+    ${state.queueTab==="waiting" ? waitingHTML() : promotionHTML()}
+  </div>`;
+}
+function scribeDrawerHTML(){
+  return `<div class="drawer right" role="dialog" aria-label="Scribe"><div style="display:flex;gap:8px;align-items:center"><strong>Scribe</strong><span style="flex:1"></span><button class="ghost" data-act="drawer-x">✕</button></div>${scribeHTML()}</div>`;
+}
+function variantB(e){
+  const kid = kindOf(e.path);
+  return `<div class="app">
+    <div class="topbar"><span class="brand">Gardiens · Auteur</span>
+      <select data-act-change="scope" aria-label="Périmètre">${SCOPES.map(s=>`<option value="${s.id}" ${state.scope===s.id?"selected":""}>${esc(s.label)}</option>`).join("")}</select>
+      <button data-act="drawer" data-id="palette">⌕ Ouvrir une entrée…</button>
+      <button data-act="new-entry" data-kind="${kid!=="(racine)"?kid:"npcs"}">+ Entrée</button>
+      <span style="flex:1"></span>${newWorldBtn()}
+    </div>
+    ${noticeHTML()}
+    <div class="kindchips" aria-label="Genres">${KINDS.filter(k=>inScopeKind(k.id)).map(k=>{
+      const n = ENTRIES.filter(en=>kindOf(en.path)===k.id && en.badge).length;
+      return `<button data-act="drawer" data-id="palette" class="${kid===k.id?'on':''}">${esc(k.fr)} <span class="path muted">${k.id}/</span>${n?` <span class="count">${n}</span>`:""}</button>`;}).join("")}
+      <span style="flex:1"></span><span class="small muted">campagne/ et characters/ n'existent qu'en Campagne</span></div>
+    <div class="crumbs">${crumbsHTML(e)}
+      <span style="flex:1"></span>
+      <button data-act="toggle-fm" aria-expanded="${state.showFm}">frontmatter ${state.showFm?"▾":"▸"}</button>
+      <button data-act="rename">Renommer…</button><button data-act="delete">Supprimer…</button>
+    </div>
+    ${state.showFm?`<div class="fmstrip">${fmFieldsHTML(e,true)}</div>`:""}
+    <div style="flex:1;display:flex;min-height:0"><div style="flex:1;display:flex;flex-direction:column;min-width:0">
+      ${editorBodyHTML(e)}${editorFootHTML(e)}
+    </div></div>
+    <div class="railtabs">
+      <button data-act="drawer" data-id="queue">À traiter (${openWaiting()+openPromo()})</button>
+      <button data-act="drawer" data-id="scribe">Scribe ✎</button>
+    </div>
+    ${state.drawer==="palette"?paletteHTML():""}${state.drawer==="queue"?queueDrawerHTML():""}${state.drawer==="scribe"?scribeDrawerHTML():""}
+  </div>`;
+}
+
+function variantC(e){
+  return `<div class="app">
+    <div class="topbar"><span class="brand">Gardiens · Auteur</span>${scopeSwitchHTML()}
+      <span class="badge warn">En attente ${waitingBadgeHTML()}</span><span class="badge info">Promotion ${promoBadgeHTML()}</span>
+      <span style="flex:1"></span><button data-act="righttab" data-id="scribe">Scribe ✎</button>${newWorldBtn()}
+    </div>
+    ${noticeHTML()}
+    <div style="display:grid;grid-template-columns:350px 235px minmax(0,1fr);flex:1;min-height:0">
+      <div class="panel" style="border-right:1px solid var(--line)">
+        <h3>File de travail de l'Auteur</h3>
+        <div class="tabs" style="margin-bottom:10px">
+          <button data-act="queue-tab" data-id="waiting" class="${state.queueTab==='waiting'?'on':''}">En attente ${waitingBadgeHTML()}</button>
+          <button data-act="queue-tab" data-id="promotion" class="${state.queueTab==='promotion'?'on':''}">Promotion ${promoBadgeHTML()}</button>
+        </div>
+        ${state.queueTab==="waiting" ? waitingHTML() : promotionHTML()}
+        <p class="small muted">Cliquer un item l'ouvre à droite ; les badges restent aussi sur l'entrée dans l'arbre (milieu). Les rounds en échec vivent ici avec leur diagnostic (#22).</p>
+      </div>
+      <div style="border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:#fff">
+        <div style="padding:8px 12px;border-bottom:1px solid var(--line)"><strong class="small">ARBRE (secondaire)</strong></div>
+        ${treeHTML()}
+      </div>
+      <div style="display:flex;flex-direction:column;min-width:0;min-height:0">
+        ${editorHeadHTML(e)}
+        <div class="panel" style="border-bottom:1px solid var(--line);padding:10px 14px">
+          <h3>Frontmatter</h3><div class="fmstrip" style="border:none;padding:0;background:none">${fmFieldsHTML(e,true)}</div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;min-height:0">${editorBodyHTML(e)}${editorFootHTML(e)}</div>
+        <div class="panel" style="border-top:1px solid var(--line);max-height:190px">${linksHTML(e)}</div>
+      </div>
+    </div>
+    ${state.rightTab==="scribe" && state._scribeC ? scribeDrawerHTML() : ""}
+  </div>`;
+}
+
+/* ================= Dialogues ================= */
+function openModal(html){ document.getElementById("modal-root").innerHTML = `<div class="scrim" data-act="scrim"><div class="dialog" role="dialog" aria-modal="true">${html}</div></div>`; }
+function closeModal(){ document.getElementById("modal-root").innerHTML=""; state.modal=null; }
+function slugify(s){ return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""); }
+function showRename(e){
+  const parts = e.path.split("/"), isRoot = parts.length===1;
+  const curKind = isRoot?null:parts[0], curName = parts[parts.length-1].replace(/\.md$/,"");
+  const kindOpts = KINDS.filter(k=>inScopeKind(k.id) && k.id!=="journal" || k.id===curKind).map(k=>`<option value="${k.id}" ${k.id===curKind?"selected":""}>${esc(k.fr)} (${k.id}/)</option>`).join("");
+  openModal(`<h2>Renommer / déplacer</h2>
+    <p class="small muted">Le chemin est l'identité. Renommer réécrit les <strong>${e.inbound.length} lien(s) entrant(s)</strong> dans le même commit — git suit le renommage pour l'héritage et la Promotion. Le MJ ne renomme jamais.</p>
+    <label>Genre (dossier fixe)</label><select id="rn-kind" ${isRoot?"disabled":""}>${kindOpts}</select>
+    <label>Sous-dossiers libres</label><input id="rn-sub" value="${esc(parts.length>2?parts.slice(1,-1).join("/"):"")}" placeholder="brumeville">
+    <label>Nom de fichier (slug)</label><input id="rn-name" value="${esc(curName)}">
+    <div class="small">Nouveau chemin : <span class="path" id="rn-preview"></span></div>
+    <div class="acts"><button data-act="modal-x">Annuler</button><button class="primary" data-act="rename-ok">Renommer et réécrire ${e.inbound.length} lien(s)</button></div>`);
+  const upd = () => { const k=document.getElementById("rn-kind")?.value, sub=document.getElementById("rn-sub").value.trim(), nm=slugify(document.getElementById("rn-name").value||curName);
+    document.getElementById("rn-preview").textContent = isRoot ? nm+".md" : [k, sub||null, nm+".md"].filter(Boolean).join("/"); };
+  ["rn-kind","rn-sub","rn-name"].forEach(id=>document.getElementById(id).addEventListener("input",upd)); upd();
+}
+function showDelete(e){
+  openModal(`<h2>Supprimer l'entrée ?</h2>
+    <p class="small">« ${esc(e.fm.title)} » <span class="path">${esc(e.path)}</span></p>
+    ${e.inbound.length?`<p>Ces <strong>${e.inbound.length} lien(s) entrant(s)</strong> deviendront des liens brisés (avertissements pour les Auteurs, erreurs pour le MJ à la Chronicle) :</p>
+      <ul>${e.inbound.map(p=>`<li class="path">${esc(p)}</li>`).join("")}</ul>`
+    :`<p class="muted">Aucun lien entrant : suppression sans casse.</p>`}
+    <div class="acts"><button data-act="modal-x">Annuler</button><button class="danger" data-act="delete-ok">Supprimer l'entrée</button></div>`);
+}
+function showNewEntry(kind){
+  const k = KINDS.find(x=>x.id===kind) || KINDS[2];
+  openModal(`<h2>Nouvelle entrée — ${esc(k.fr)} <span class="path muted">${k.id}/</span></h2>
+    <label>Titre (le slug du fichier en découle)</label><input id="ne-title" placeholder="Aldric le forgeron">
+    <label>Gabarit suggéré ${esc(k.fr)} — inséré à la création, jamais validé</label>
+    <div class="lines"><div class="ctx">${esc(k.tpl||"(Journal : titre + corps libres ; about pointe l'entrée couverte)")}</div></div>
+    <div class="acts"><button data-act="modal-x">Annuler</button><button class="primary" data-act="new-entry-ok" data-kind="${k.id}">Créer avec ce gabarit</button></div>`);
+  document.getElementById("ne-title").focus();
+}
+function showProtectFolder(kind){
+  const k = KINDS.find(x=>x.id===kind);
+  const list = ENTRIES.filter(e=>kindOf(e.path)===kind);
+  openModal(`<h2>Protéger tout « ${esc(k.fr)} » ?</h2>
+    <p class="small muted">Le <span class="path">protected</span> reste par entrée côté données ; ceci le pose sur chaque entrée du dossier (sous-dossiers inclus) en une action. Une entrée protégée est en lecture seule pour le MJ et le Scribe. ${kind==="journal"?"Attention : le Journal est écrit par le MJ — protéger un dossier du Journal le lui interdit aussi.":""}</p>
+    <ul>${list.map(e=>`<li class="path">${esc(e.path)} ${e.fm.protected?'<span class="badge lock">déjà protégé</span>':""}</li>`).join("") || '<li class="muted">Dossier vide dans ce périmètre.</li>'}</ul>
+    <div class="acts"><button data-act="modal-x">Annuler</button><button class="primary" data-act="protect-ok" data-kind="${kind}">Protéger ${list.length} entrée(s)</button></div>`);
+}
+function showNewWorld(){
+  openModal(`<h2>Démarrer un nouveau Monde</h2>
+    <div class="task"><h4>✎ Démarrer avec le Scribe</h4><p class="small">Un court entretien (ton, lieux, dangers) qui crée <span class="path">overview.md</span> — protégé par conception — puis propose des graines de Journal commun, relues avant écriture.</p>
+    <button class="primary" data-act="newworld-ok" data-how="scribe">Commencer l'entretien</button></div>
+    <div class="task"><h4>Vue d'ensemble vierge</h4><p class="small">Un <span class="path">overview.md</span> vide à remplir dans l'éditeur, frontmatter réduit à <span class="path">title</span>.</p>
+    <button data-act="newworld-ok" data-how="blank">Partir d'une page blanche</button></div>
+    <div class="acts"><button data-act="modal-x">Fermer</button></div>`);
+}
+
+/* ================= Actions ================= */
+function selectEntry(id){ state.selectedId=id; state.tab="edit"; state.drawer=null; render(); }
+function firstInScope(){ const c = ENTRIES.find(e=>e.path==="overview.md" && inScopeKind("world")) || ENTRIES.find(e=>inScopeKind(kindOf(e.path))); state.selectedId=c.id; }
+function refreshFoot(e){
+  const f = document.querySelector(".edfoot"); if(!f) return;
+  const tmp = document.createElement("div"); tmp.innerHTML = editorFootHTML(e); f.replaceWith(tmp.firstElementChild);
+}
+function actDone(id){
+  state.done[id]=true; state.notice="Item traité — badge et liste mis à jour ensemble.";
+  if (state.tab==="promotion" && PROMO_CHUNKS.find(p=>p.id===id)) state.notice="Chunk promu au Monde dans le même commit (et réécrit dans la Campagne source si conflit résolu).";
+  render();
+}
+document.addEventListener("click", (ev)=>{
+  const bg = ev.target.closest("[data-act='scrim']");
+  if (bg && ev.target===bg) { closeModal(); return; }
+  const t = ev.target.closest("[data-act]"); if(!t) return;
+  const a = t.dataset.act, id = t.dataset.id, e = sel();
+  switch(a){
+    case "scope": state.scope=id; if(!inScopeKind(kindOf(e.path)) && e.path!=="overview.md") firstInScope();
+      state.notice = id==="world" ? "Périmètre Monde : campaign/ et characters/ n'existent pas ici. Le Scribe y travaille." : "Périmètre Campagne « "+SCOPES.find(s=>s.id===id).label.split("· ")[1]+" » : copie héritée du Monde, conflits signalés, jamais écrasée en silence.";
+      render(); break;
+    case "tab": state.tab=id; render(); break;
+    case "righttab": if (state.variant==="C") { state._scribeC=!state._scribeC; state.rightTab="scribe"; } else { state.rightTab=id; } render(); break;
+    case "queue-tab": state.queueTab=id; render(); break;
+    case "drawer": state.drawer = state.drawer===id?null:id; render(); break;
+    case "drawer-x": state.drawer=null; render(); break;
+    case "toggle-fm": state.showFm=!state.showFm; render(); break;
+    case "open": selectEntry(+id); break;
+    case "open-path": { const en=ENTRIES.find(x=>x.path===t.dataset.path); if(en) selectEntry(en.id); else state.notice="Entrée absente de ce périmètre."; render(); break; }
+    case "done": actDone(id); { const en = ENTRIES.find(x=>x.badge && WAITING.some(w=>w.id===id && w.path===x.path)); if(en && id==="w1") { en.badge=null; } } break;
+    case "notice": state.notice=t.dataset.msg; render(); break;
+    case "notice-x": state.notice=null; render(); break;
+    case "rename": showRename(e); break;
+    case "rename-ok": {
+      const k=document.getElementById("rn-kind")?.value, sub=document.getElementById("rn-sub").value.trim(), nm=slugify(document.getElementById("rn-name").value);
+      const old=e.path, parts=old.split("/"), isRoot=parts.length===1;
+      e.path = isRoot ? nm+".md" : [k, sub||null, nm+".md"].filter(Boolean).join("/");
+      e.inbound.forEach(p=>{ const src=ENTRIES.find(x=>x.path===p); if(src) src.body=src.body; });
+      closeModal(); state.notice=`« ${old} » → « ${e.path} » : liens entrants réécrits dans le même commit.`;
+      if(e.path==="overview.md"){} render(); break; }
+    case "delete": showDelete(e); break;
+    case "delete-ok": { const old=e.path, n=e.inbound.length; ENTRIES.splice(ENTRIES.indexOf(e),1); closeModal(); firstInScope();
+      state.notice=`Supprimée : ${old}. ${n} lien(s) entrant(s) sont maintenant brisés (avertissements éditeur).`; render(); break; }
+    case "new-entry": showNewEntry(t.dataset.kind); break;
+    case "new-entry-ok": {
+      const title=document.getElementById("ne-title").value.trim()||"Sans titre", k=t.dataset.kind, kind=KINDS.find(x=>x.id===k);
+      const en=E(`${k}/${slugify(title)}.md`, {title, summary:"", aliases:[], tags:[], ...(k==="journal"?{about:"/"+slugify(title)+".md"}:{})}, kind.tpl||"");
+      ENTRIES.push(en); closeModal(); state.notice=`Créée avec le gabarit ${kind.fr} suggéré (jamais validé) : ${en.path}`; selectEntry(en.id); break; }
+    case "protect-folder": showProtectFolder(t.dataset.kind); break;
+    case "protect-ok": { const list=ENTRIES.filter(x=>kindOf(x.path)===t.dataset.kind); list.forEach(x=>x.fm.protected=true);
+      closeModal(); state.notice=`Dossier : ${list.length} entrée(s) protégée(s) — le MJ devient lecture seule dessus.`; render(); break; }
+    case "new-world": showNewWorld(); break;
+    case "newworld-ok": closeModal(); state.notice = t.dataset.how==="scribe"
+      ? "Scribe : entretien lancé — il remplira overview.md (protégé), puis reliras chaque graine de Journal avant écriture."
+      : "overview.md vierge créé dans le nouveau Monde : title à compléter, summary vide triviale."; render(); break;
+    case "unknown-key": e.fm._unknown="vedette"; state.notice=""; render(); break;
+    case "scribe-send": { const inp=document.getElementById("scribe-input"); const v=inp?.value.trim(); if(!v) break;
+      SCRIBE_THREAD.push({who:"me",text:v},{who:"scribe",text:"Noté — dans un vrai tour, le Scribe répondrait avec un résumé et un commit unique. Ici le prototype s'arrête : la place du panneau est la question."});
+      render(); break; }
+    case "modal-x": closeModal(); break;
+  }
+});
+document.addEventListener("change", (ev)=>{
+  const t = ev.target.closest("[data-act-change]"); if(!t) return;
+  if (t.dataset.actChange==="scope"){ const e=sel(); state.scope=t.value; if(!inScopeKind(kindOf(e.path)) && e.path!=="overview.md") firstInScope(); render(); }
+});
+document.addEventListener("input", (ev)=>{
+  const el = ev.target, e = sel();
+  if (el.id==="code"){
+    const txt = el.value, a = txt.indexOf("\n---"), bodyStart = a>=0 ? txt.indexOf("\n", a+1)+1 : 0;
+    e.body = bodyStart>=0 ? txt.slice(bodyStart).replace(/^\n/,"") : txt;
+    if (e.words && e.words>2000) e.words = Math.max(e.words, e.body.trim().split(/\s+/).length);
+    const wc = document.getElementById("wc"); if(wc) wc.textContent = wordCount(e).toLocaleString("fr")+" mots";
+    refreshFoot(e); return;
+  }
+  if (el.id==="palette-q"){ state.paletteQ=el.value; const pos=el.selectionStart; render(); const q=document.getElementById("palette-q"); if(q){q.focus(); q.setSelectionRange(pos,pos);} return; }
+  const map = { "fm-title":"title", "fm-summary":"summary", "fm-stat":"stat_block", "fm-about":"about" };
+  if (map[el.id]){ e.fm[map[el.id]]=el.value; if(el.id==="fm-title") el.classList.toggle("invalid", !el.value.trim()); refreshFoot(e); return; }
+  if (el.id==="fm-aliases"){ e.fm.aliases=el.value.split(",").map(s=>s.trim()).filter(Boolean); return; }
+  if (el.id==="fm-tags"){ e.fm.tags=el.value.split(",").map(s=>s.trim()).filter(Boolean); return; }
+});
+document.addEventListener("change", (ev)=>{
+  if (ev.target.id==="fm-protected"){ sel().fm.protected=ev.target.checked; render(); }
+});
+
+/* ================= Variantes : switcher + rendu ================= */
+const VKEYS = ["A","B","C"];
+function setVariant(v, rerender=true){
+  state.variant=v;
+  const url=new URL(location); url.searchParams.set("variant",v); history.replaceState(null,"",url);
+  document.getElementById("pv-label").textContent = VARIANTS[v].name;
+  document.getElementById("proto-variant-desc").textContent = "— "+VARIANTS[v].desc;
+  if (rerender) render();
+}
+function cycle(d){ const i=(VKEYS.indexOf(state.variant)+d+VKEYS.length)%VKEYS.length; setVariant(VKEYS[i]); }
+document.getElementById("pv-prev").onclick=()=>cycle(-1);
+document.getElementById("pv-next").onclick=()=>cycle(1);
+document.addEventListener("keydown",(ev)=>{
+  if (ev.key!=="ArrowLeft" && ev.key!=="ArrowRight") return;
+  const t=ev.target;
+  if (t.closest && t.closest("input,textarea,select,[contenteditable]")) return;
+  cycle(ev.key==="ArrowRight"?1:-1);
+});
+function render(){
+  const e = sel();
+  document.getElementById("root").innerHTML =
+    state.variant==="A" ? variantA(e) : state.variant==="B" ? variantB(e) : variantC(e);
+  const ta=document.querySelector("textarea.code"); if(ta){ ta.addEventListener("scroll",()=>{ const g=document.querySelector(".gutter"); if(g) g.scrollTop=ta.scrollTop; }); }
+}
+setVariant(VKEYS.includes(state.variant)?state.variant:"A");
+</script>
+</body>
+</html>
