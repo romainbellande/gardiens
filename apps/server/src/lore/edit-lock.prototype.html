@@ -1,0 +1,390 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Not production code.
+  Ticket: "Lore edit lock and live refresh" (romainbellande/gardiens#21), map #3.
+  Question: how should the per-Lore-Entry edit lock feel to Authors, the Scribe and
+  the Game Master, and how does a viewer see changes live?
+  Builds on #8 (lock, GM takeover, commit per Author session), #9 (Resolve/Narrate/
+  Chronicle phases, GM holds locks in Chronicle), #12 ("Take the World's text" opens
+  the editor), #13 (Scribe takes over the Author's lock for its turn).
+  Open by double-click. Everything lives in memory. The LoreLock module below is
+  pure (no DOM); the page is a thin shell over it.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lore edit lock prototype</title>
+<style>
+  :root { color-scheme: light; --ink:#1d1f23; --muted:#6b7079; --line:#e3e5e8; --bg:#fafafa; --card:#fff; --accent:#2f5fd0; --accent-soft:#e8eefc; --add:#e7f5ea; --warn:#fff4dc; --warn-ink:#8a5a00; --bad:#8a1f1f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
+  header{padding:24px 32px 8px} h1{font-size:20px;margin:0 0 6px} h2{font-size:15px;margin:0 0 10px}
+  h3{font-size:13px;margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  p{margin:0 0 8px} .muted{color:var(--muted)} .small{font-size:12px}
+  main{padding:12px 32px 40px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  button{font:inherit;font-size:13px;color:var(--ink);border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 10px;cursor:pointer}
+  button:hover:not(:disabled){border-color:var(--accent)} button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:default}
+  .tabs{display:flex;gap:4px;flex-wrap:wrap;padding:0 32px;border-bottom:1px solid var(--line)}
+  .tab{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 10px}
+  .tab.on{border-bottom-color:var(--accent);color:var(--accent);font-weight:600}
+  .panel{padding:16px 32px 0} .steps{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-width:860px}
+  .steps button{text-align:left} .steps button.done{background:var(--accent-soft);border-color:var(--accent-soft);color:var(--muted)}
+  .steps button.next{border-color:var(--accent);font-weight:600}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  @media (max-width:1100px){.grid{grid-template-columns:1fr}}
+  .badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:#eef0f2;color:var(--muted);white-space:nowrap}
+  .badge.free{background:var(--add);color:#1d6b33} .badge.held{background:var(--accent-soft);color:var(--accent)}
+  .badge.gm{background:var(--warn);color:var(--warn-ink)} .badge.wait{background:#fbeaea;color:var(--bad)}
+  .doc{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;border:1px solid var(--line);border-radius:7px;padding:10px;min-height:110px;background:#fff}
+  .doc .hl{background:var(--warn)}
+  .banner{border-radius:7px;padding:8px 10px;font-size:12px;margin:8px 0}
+  .banner.info{background:var(--accent-soft)} .banner.warn{background:var(--warn);color:var(--warn-ink)} .banner.bad{background:#fbeaea;color:var(--bad)}
+  table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+  .path{font-family:ui-monospace,monospace;font-size:12px}
+  ul.log,ul.commits{list-style:none;padding:0;margin:8px 0 0;font-size:12px}
+  ul.log li,ul.commits li{padding:3px 0;border-top:1px dashed var(--line)}
+  .q{background:var(--warn);border-radius:7px;padding:10px 12px;margin-top:10px;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Lore edit lock and live refresh — logic prototype</h1>
+  <p class="muted" style="max-width:900px">Does this state model feel right? One <b>Lore Entry</b>, one lock at a time.
+  You are an <b>Author</b>; Mina is another Author, the Game Master writes during Chronicle, the Scribe helps on request,
+  and a Player reads a Journal Entry. Push the buttons — free-play or follow a walkthrough — and watch the lock,
+  the three views and the commit list. Clock advances only when you press <i>Wait 1 minute</i>.</p>
+  <p class="small muted">Throwaway prototype for <span class="path">#21</span>. Nothing is saved.</p>
+</header>
+
+<div class="tabs" id="tabs"></div>
+<div class="panel" id="scenarioPanel"></div>
+
+<main>
+  <div class="grid" id="views"></div>
+
+  <div class="card">
+    <h2>State, in the open</h2>
+    <div id="statePanel"></div>
+    <div class="q" id="openQuestions"></div>
+  </div>
+
+  <div class="card">
+    <h3>Free play — every action, any order</h3>
+    <div class="row" id="freePlay"></div>
+    <p class="small muted" style="margin-top:8px">Illegal moves are refused with a reason in the log — watch for any that <i>should</i> have been refused and were not.</p>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px" id="bottomGrid">
+    <div class="card"><h3>Commits (git, on disk)</h3><ul class="commits" id="commitList"></ul></div>
+    <div class="card"><h3>Event log</h3><ul class="log" id="logList"></ul></div>
+  </div>
+</main>
+
+<script>
+"use strict";
+/* ================= Pure module: LoreLock (no DOM — liftable as-is) =================
+   Invariants being probed:
+   - at most one lock holder per Entry; GM/Scribe take the same lock as Authors
+   - a lock is a LEASE: typing renews it; idle > LEASE_MIN minutes releases it
+   - autosave writes the working file continuously; a COMMIT ends one session
+   - GM takeover at Round close commits the Author's session mid-flight, freezes
+     their editor for Resolve, then hands the Entry back in Chronicle afterwards
+   - "entry changed" is pushed on every commit; viewers decide how to take it     */
+const LEASE_MIN = 5;               // idle minutes before an Author lock lapses  ← DECISION?
+const AUTOSAVE_EVERY_KEYS = 1;     // prototype: every typed phrase autosaves
+
+function freshText(who){ return "# Aldric\n\nAldric has run the forge for thirty years.\n"; }
+
+function makeLockSim(){
+  const S = {
+    now: 0,                                   // minutes since scenario start
+    phase: "between-rounds",                  // between-rounds | resolving | chronicle
+    round: 7,
+    entries: {
+      aldric: { path:"npcs/aldric.md", saved: freshText(), lock:null, queue:[], worldChunk:"Aldric died defending the ford.", version:1 },
+      journal:{ path:"journal/npcs/aldric.md", saved:"# Aldric (Journal)\n\nThe smith at the ford. Friendly.\n", lock:null, queue:[], version:1 },
+    },
+    // the signed-in Author's editor session on aldric (the pane you drive)
+    you: { entry:"aldric", open:true, buffer:null, sessionOpen:false, dirty:false, suspended:false, waitingFor:null },
+    // what Mina (other Author, viewing aldric) and the Player (viewing journal) currently see
+    mina: { seenVersion:1, stale:false },     // stale = a push arrived, not yet taken
+    player:{ seenVersion:1, stale:false, scrolledToLine:2 },
+    commits: [], log: [],
+  };
+  const say = m => S.log.push("t+"+S.now+"m  "+m);
+  const commit = (by, entryKey, gist) => {
+    const e = S.entries[entryKey];
+    S.commits.push({ by, entry:e.path, gist, at:S.now });
+    e.version++;
+    say("Commit ("+by+"): "+e.path+" — "+gist);
+    pushChanged(entryKey, by);
+  };
+  function pushChanged(entryKey, byWho){
+    if (entryKey==="aldric" && S.mina.seenVersion < S.entries.aldric.version) S.mina.stale = true;
+    if (entryKey==="journal" && S.player.seenVersion < S.entries.journal.version) S.player.stale = true;
+    say('  → pushed "entry changed" to viewers of '+S.entries[entryKey].path);
+  }
+  const free = e => !e.lock;
+  const mine = e => e.lock && e.lock.holder==="You";
+
+  const api = {
+    state: S,
+    reset(){ return makeLockSim(); },
+
+    /* --- taking / releasing the lock --- */
+    startEditing(entryKey, who){
+      const e = S.entries[entryKey];
+      if (e.lock && e.lock.holder!==who){
+        if (!e.queue.includes(who)) e.queue.push(who);
+        if (who==="You") S.you.waitingFor = entryKey;
+        say(who+" cannot edit "+e.path+": "+e.lock.holder+" is editing (queued #"+e.queue.length+"). Read-only fallback shown.");
+        return;
+      }
+      if (S.phase!=="between-rounds" && (who==="You" || who.startsWith("Mina"))){
+        say("Refused: no Author lock while the GM is "+(S.phase==="resolving"?"resolving the Round":"in Chronicle")+".");
+        return;
+      }
+      e.lock = { holder:who, since:S.now, heartbeat:S.now };
+      if (who==="You" && entryKey==="aldric"){
+        S.you.sessionOpen = true; S.you.suspended = false; S.you.waitingFor = null;
+        S.you.buffer = e.saved; S.you.dirty = false;
+        say("You took the lock on "+e.path+". Editing session started; idle lease "+LEASE_MIN+" min.");
+      } else say(who+" took the lock on "+e.path+".");
+    },
+    type(entryKey, text){
+      if (!mine(S.entries[entryKey]) || !S.you.sessionOpen || S.you.suspended){
+        say("Refused: you hold no editable lock on "+S.entries[entryKey].path+"."); return;
+      }
+      S.you.buffer = (S.you.buffer||"").replace(/\s*$/,"\n"+text+"\n");
+      S.you.dirty = true;
+      S.entries[entryKey].lock.heartbeat = S.now;      // typing renews the lease
+      S.entries[entryKey].saved = S.you.buffer;        // autosave to the working file (no commit yet)
+      say("You typed; autosaved to disk (lease renewed). No commit yet.");
+    },
+    closeEditor(){
+      const e = S.entries[S.you.entry];
+      if (!S.you.sessionOpen){ say("Nothing to close: no editing session open."); return; }
+      if (S.you.dirty) commit("You (Author session)", S.you.entry, "session edits");
+      const wasSuspended = S.you.suspended;
+      e.lock = null; S.you.sessionOpen=false; S.you.buffer=null; S.you.dirty=false; S.you.suspended=false;
+      say(wasSuspended ? "You closed during GM takeover; session already committed at Round close."
+                       : "You closed the editor: session committed, lock released.");
+      handToQueue(S.you.entry);
+    },
+    wait(mins){
+      S.now += mins;
+      for (const k of Object.keys(S.entries)){
+        const e=S.entries[k], l=e.lock;
+        if (l && l.holder==="You" && !S.you.suspended && S.now - l.heartbeat > LEASE_MIN){
+          if (S.you.dirty) commit("You (Author session, idle-expired)", k, "autosaved edits");
+          e.lock=null; S.you.sessionOpen=false; S.you.buffer=null; S.you.dirty=false;
+          say("Idle "+(S.now-l.heartbeat)+" min > lease "+LEASE_MIN+": your lock lapsed and the session was committed. Editor is read-only now.");
+          handToQueue(k);
+        } else if (l && S.now - l.heartbeat > LEASE_MIN && l.holder!=="You"){
+          say(l.holder+"'s lock on "+e.path+" looks idle-expired (their client would be told).");
+        }
+      }
+      say("Clock: t+"+S.now+"m.");
+    },
+
+    /* --- GM / Scribe --- */
+    roundCloses(){
+      if (S.phase!=="between-rounds"){ say("Round already in play — cannot close again."); return; }
+      const e=S.entries.aldric;
+      if (mine(e) && S.you.sessionOpen){           // GM takeover: save + commit mid-session
+        if (S.you.dirty) commit("You (Author session, at Round close)", "aldric", "saved at takeover");
+        S.entries.aldric.saved = S.you.buffer;
+        S.you.suspended = true; S.you.dirty = false;
+        say("Round "+S.round+" closes: GM takes over. Your open edit is saved & committed; your editor freezes read-only for Resolve. Your session is suspended, not closed.");
+      } else say("Round "+S.round+" closes. Nobody was editing aldric.md; nothing to take over.");
+      S.phase="resolving";
+      say("Phase: Resolve — Lore read-only to the GM; your editor stays frozen.");
+    },
+    chronicle(){
+      S.phase="chronicle";
+      for (const k of ["aldric","journal"]){
+        const e=S.entries[k];
+        e.lock = { holder:"Game Master", since:S.now, heartbeat:S.now };
+        say("Chronicle: GM takes the lock on "+e.path+" (Players already reading the Narration).");
+      }
+    },
+    gmWritesJournal(){
+      const e=S.entries.journal;
+      if (!e.lock || e.lock.holder!=="Game Master"){ say("GM cannot write the Journal: it holds no lock."); return; }
+      e.saved = e.saved.replace("Friendly.", "Friendly. Knows the old ford road — after a fashion.");
+      e.lock.heartbeat = S.now;
+      say("GM edits the Journal Entry during Chronicle (autosaved to disk, uncommitted).");
+    },
+    chronicleDone(){
+      const touched=[];
+      for (const k of ["aldric","journal"]){
+        if (S.entries[k].lock && S.entries[k].lock.holder==="Game Master"){ touched.push(k); S.entries[k].lock=null; }
+      }
+      if (touched.length) commit("Game Master (Round "+S.round+")", touched[0], touched.join(", ")+" — one commit per Round");
+      /* journal got its commit separately in reality; prototype folds GM writes into the Round commit above */
+      S.phase="between-rounds"; S.round++;
+      say("Chronicle done: GM commits once for Round "+(S.round-1)+", releases all locks. Next Round can open.");
+      if (S.you.suspended){ S.you.suspended=false; S.entries.aldric.lock={holder:"You",since:S.now,heartbeat:S.now};
+        say("Your suspended session resumes: lock back to you, same session, caret where you left it.  ← DECISION?"); }
+      else handToQueue("aldric", true);
+      handToQueue("journal", true);
+    },
+    scribeTurn(){
+      const e=S.entries.aldric;
+      if (mine(e) && S.you.sessionOpen && S.you.dirty){ commit("You (before Scribe took over)", "aldric", "saved before Scribe turn"); S.you.dirty=false; }
+      e.lock={holder:"Scribe",since:S.now,heartbeat:S.now};
+      say("Scribe takes your lock for its turn (#13). Your editor goes read-only: \"The Scribe is writing…\"");
+      e.saved = e.saved.replace(/\s*$/,"\nThe Scribe adds: Aldric keeps a locked strongbox under the counter.\n");
+      e.lock=null; commit("Scribe (one turn)", "aldric", "strongbox line");
+      if (S.you.sessionOpen){ e.lock={holder:"You",since:S.now,heartbeat:S.now}; say("Scribe turn committed and lock returned to you. ← DECISION?"); }
+    },
+    minaEdits(){                                   // another Author commits while you watch / edit elsewhere
+      const e=S.entries.aldric;
+      if (e.lock && e.lock.holder==="You"){ say("Mina cannot edit aldric.md: you hold the lock. She sees \"You are editing\"."); return; }
+      e.saved = e.saved.replace(/\s*$/,"\nMina adds: Aldric's left hand trembles in winter.\n");
+      commit("Mina (Author session)", "aldric", "trembling-hand line");
+      S.mina.seenVersion = e.version;
+    },
+
+    /* --- viewers taking the push --- */
+    minaRefresh(){ S.mina.seenVersion=S.entries.aldric.version; S.mina.stale=false; say("Mina refreshes: her view jumps to the latest saved text."); },
+    playerRefresh(){
+      const e=S.entries.journal; S.player.seenVersion=e.version; S.player.stale=false;
+      say("Player's Journal swaps in the new text in place, keeping their place (line "+S.player.scrolledToLine+").  ← DECISION? (vs a banner they must tap)");
+    },
+
+    /* --- Inheritance conflict resolution (#12) --- */
+    takeWorldsText(){
+      const e=S.entries.aldric;
+      if (e.lock && e.lock.holder!=="You"){
+        say('"Take the World\'s text" refused right now: '+e.lock.holder+" holds the lock. You are queued; the editor opens when it frees.  ← DECISION?");
+        if(!e.queue.includes("You")){ e.queue.push("You"); S.you.waitingFor="aldric"; }
+        return;
+      }
+      e.saved = e.saved.replace("Aldric has run the forge for thirty years.", e.worldChunk);
+      commit("Inheritance (Take the World's text)", "aldric", "World chunk replaces conflicting lines");
+      e.lock={holder:"You",since:S.now,heartbeat:S.now};
+      S.you.sessionOpen=true; S.you.buffer=e.saved; S.you.dirty=false; S.you.suspended=false;
+      say("World's text applied, then the editor opens straight away with the lock in your hand, caret on the changed chunk (#12).");
+    },
+  };
+  function handToQueue(entryKey, notifyOnly){
+    const e=S.entries[entryKey];
+    if (!e.queue.length) return;
+    const next=e.queue.shift();
+    say("Lock on "+e.path+" free → offered to "+next+" (first in queue)."+(notifyOnly?" Waiting Author notified.":""));
+    if (next==="You"){ S.you.waitingFor=null; api.startEditing(entryKey,"You"); }
+  }
+  api.handToQueue = handToQueue;
+  return api;
+}
+
+/* ================= Page shell (throwaway) ================= */
+let sim = makeLockSim();
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+
+const ACTIONS = [
+  ["Start editing aldric.md (You)",       ()=>sim.startEditing("aldric","You")],
+  ["Mina starts editing aldric.md",       ()=>sim.startEditing("aldric","Mina (Author)")],
+  ["You type a line (autosave+renew)",    ()=>sim.type("aldric","You add: Aldric owes Bren a debt.")],
+  ["Close editor (commit+release)",       ()=>sim.closeEditor()],
+  ["Wait 1 minute",                       ()=>sim.wait(1)],
+  ["Wait 6 minutes (idle lease lapses)",  ()=>sim.wait(6)],
+  ["Round closes → GM takeover",          ()=>sim.roundCloses()],
+  ["GM: Resolve done → Chronicle",        ()=>sim.chronicle()],
+  ["GM writes the Journal Entry",         ()=>sim.gmWritesJournal()],
+  ["Chronicle done (GM commit+release)",  ()=>sim.chronicleDone()],
+  ["Scribe turn on aldric.md",            ()=>sim.scribeTurn()],
+  ["Mina edits & commits (if free)",      ()=>sim.minaEdits()],
+  ["Mina refreshes her view",             ()=>sim.minaRefresh()],
+  ["Player takes the Journal update",     ()=>sim.playerRefresh()],
+  ["Take the World's text (conflict)",    ()=>sim.takeWorldsText()],
+  ["Reset everything",                    ()=>{ sim = makeLockSim(); }],
+];
+
+const SCENARIOS = [
+  { name:"1 · Take the lock", q:"First writer edits; everyone else read-only with \u201CX is editing\u201D. Watch Mina's pane when you take it.",
+    steps:[ "Mina starts editing aldric.md", "Start editing aldric.md (You)", "Close editor (commit+release)", "Mina refreshes her view" ] },
+  { name:"2 · Idle release", q:"Lease is "+LEASE_MIN+" idle minutes, renewed by typing. What happens to unsaved-looking work when it lapses?",
+    steps:[ "Start editing aldric.md (You)", "You type a line (autosave+renew)", "Wait 1 minute", "Wait 6 minutes (idle lease lapses)" ] },
+  { name:"3 · GM takeover at Round close", q:"You are mid-sentence when the Round closes. Your work is saved & committed, you freeze, then carry on. Same session or a new one?",
+    steps:[ "Start editing aldric.md (You)", "You type a line (autosave+renew)", "Round closes → GM takeover", "GM: Resolve done → Chronicle" ] },
+  { name:"4 · Chronicle locks & waiting", q:"GM holds locks while Players read. You want in: queued, notified, or able to peek-edit a draft?",
+    steps:[ "GM: Resolve done → Chronicle", "Start editing aldric.md (You)", "Chronicle done (GM commit+release)" ] },
+  { name:"5 · Session & autosave", q:"Session = lock taken → released; one commit per session. Autosave is only the working file until then.",
+    steps:[ "Start editing aldric.md (You)", "You type a line (autosave+renew)", "Wait 1 minute", "Close editor (commit+release)" ] },
+  { name:"6 · \u201CEntry changed\u201D push", q:"A commit lands under a viewer. Author gets a banner; the Player reading the Journal — silent swap or tap-to-update?",
+    steps:[ "Mina edits & commits (if free)", "GM: Resolve done → Chronicle", "GM writes the Journal Entry", "Chronicle done (GM commit+release)", "Player takes the Journal update" ] },
+  { name:"7 · Take the World's text", q:"From an Inheritance conflict (#12): chunk replaced, editor opens at once. What if Mina already holds the lock?",
+    steps:[ "Mina starts editing aldric.md", "Take the World's text (conflict)", "Close editor (commit+release)", "Take the World's text (conflict)" ] },
+];
+let scenarioIdx = 0, stepIdx = -1;
+
+function lockBadge(e){
+  if (!e.lock) return '<span class="badge free">no lock — free to edit</span>';
+  const who=e.lock.holder, idle=e.lock.holder==="You" ? sim.state.now-e.lock.heartbeat : null;
+  const cls = who==="Game Master" ? "gm" : "held";
+  const idleTxt = idle===null ? "" : " · idle "+idle+"m / "+LEASE_MIN+"m";
+  return '<span class="badge '+cls+'">'+esc(who)+" is editing · since t+"+e.lock.since+"m"+idleTxt+" · lease "+LEASE_MIN+"m idle</span>";
+}
+function render(){
+  const S=sim.state, A=S.entries.aldric, J=S.entries.journal, you=S.you;
+  const phaseBadge = S.phase==="between-rounds" ? '<span class="badge free">between Rounds</span>'
+    : S.phase==="resolving" ? '<span class="badge gm">GM resolving Round '+S.round+'</span>'
+    : '<span class="badge gm">GM in Chronicle, Round '+S.round+'</span>';
+
+  let yourBanner="";
+  if (you.suspended) yourBanner='<div class="banner warn">The Game Master took over at Round close. Your work is saved and committed. Read-only during resolution — you carry on after Chronicle.</div>';
+  else if (you.sessionOpen) yourBanner='<div class="banner info">You hold the lock'+(you.dirty?" · autosaved, uncommitted":" · no unsaved changes")+'. Closing commits one session.</div>';
+  else if (you.waitingFor) yourBanner='<div class="banner warn">Waiting for the lock on '+esc(S.entries[you.waitingFor].path)+' — you are first in queue and will be notified.</div>';
+  else if (A.lock && A.lock.holder!=="You") yourBanner='<div class="banner info">'+esc(A.lock.holder)+' is editing — you are read-only. “Start editing” joins the queue.</div>';
+  else yourBanner='<div class="banner info">Nobody holds the lock. “Start editing” takes it and starts your session.</div>';
+
+  $("views").innerHTML =
+    '<div class="card"><h3>Your editor — <span class="path">'+esc(A.path)+'</span></h3>'+lockBadge(A)+yourBanner+
+      '<div class="doc">'+esc(you.sessionOpen && you.buffer!==null ? you.buffer : A.saved)+'</div>'+
+      (you.suspended?'<p class="small muted">Frozen — typing is refused.</p>':'')+'</div>'+
+    '<div class="card"><h3>Mina (Author, viewing) '+(S.mina.stale?'<span class="badge wait">entry changed — not yet taken</span>':'<span class="badge free">up to date</span>')+'</h3>'+lockBadge(A)+
+      (S.mina.stale?'<div class="banner warn">“This entry changed” — Mina is reading an older version. Refresh jumps her to the latest saved text.</div>':'')+
+      '<div class="doc">'+esc(A.saved)+'</div><p class="small muted">Mina sees v'+S.mina.seenVersion+' · latest v'+A.version+'</p></div>'+
+    '<div class="card"><h3>Player — Journal <span class="path">'+esc(J.path)+'</h3>'+lockBadge(J)+
+      (S.player.stale?'<div class="banner warn">Entry updated by the GM. Prototype: text swaps in place, place kept (now line '+S.player.scrolledToLine+').</div>':'<div class="banner info">Reading the latest version.</div>')+
+      '<div class="doc">'+esc(J.saved)+'</div><p class="small muted">Player sees v'+S.player.seenVersion+' · latest v'+J.version+'</p></div>';
+
+  $("statePanel").innerHTML =
+    '<div class="row" style="margin-bottom:8px">'+phaseBadge+'<span class="badge">clock t+'+S.now+'m</span><span class="badge">Round '+S.round+'</span><span class="badge">idle lease '+LEASE_MIN+' min</span></div>'+
+    '<table><tr><th>Entry</th><th>Lock holder</th><th>Queue</th><th>Latest version</th></tr>'+
+    Object.values(S.entries).map(e=>'<tr><td class="path">'+esc(e.path)+'</td><td>'+(e.lock?esc(e.lock.holder)+" (since t+"+e.lock.since+"m)":"— free —")+'</td><td>'+(e.queue.join(", ")||"—")+'</td><td>v'+e.version+'</td></tr>').join("")+
+    '</table>'+
+    '<p class="small muted" style="margin-top:8px">Your session: '+(you.sessionOpen?("open"+(you.suspended?", suspended by GM":you.dirty?", dirty (autosaved, uncommitted)":", clean")):"closed")+'</p>';
+
+  $("openQuestions").innerHTML = "<b>Decisions this prototype puts in front of you</b> (marked ← DECISION? in the log): "+
+    "idle lease length · takeover splits your session into two commits or resumes the same one · waiting Authors are queued+notified or just read-only · "+
+    "Player Journal updates swap silently in place or wait for a tap · “Take the World’s text” when someone else holds the lock.";
+
+  $("commitList").innerHTML = S.commits.length ? S.commits.map(c=>'<li><b>'+esc(c.by)+'</b> → <span class="path">'+esc(c.entry)+'</span> · '+esc(c.gist)+' <span class="muted">(t+'+c.at+'m)</span></li>').join("") : '<li class="muted">No commits yet — autosave alone commits nothing.</li>';
+  $("logList").innerHTML = S.log.slice(-14).map(m=>'<li>'+esc(m)+'</li>').join("") || '<li class="muted">Press a button.</li>';
+  renderScenario();
+}
+function renderScenario(){
+  const sc=SCENARIOS[scenarioIdx];
+  $("tabs").innerHTML = SCENARIOS.map((s,i)=>'<button class="tab'+(i===scenarioIdx?" on":"")+'" data-i="'+i+'">'+esc(s.name)+'</button>').join("");
+  document.querySelectorAll("#tabs .tab").forEach(b=>b.onclick=()=>{ scenarioIdx=+b.dataset.i; stepIdx=-1; sim=makeLockSim(); render(); });
+  $("scenarioPanel").innerHTML = '<div class="card"><h3>Guided walkthrough</h3><p>'+esc(sc.q)+'</p><div class="steps">'+
+    sc.steps.map((label,i)=>'<button class="'+(i<stepIdx||(stepIdx===sc.steps.length?"done":""))+(i===stepIdx+1?" next":"")+'" data-step="'+i+'" '+(i<stepIdx?"disabled":"")+'>'+(i+1)+'. '+esc(label)+'</button>').join("")+'</div></div>';
+  document.querySelectorAll("#scenarioPanel .steps button").forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.step; const act=ACTIONS.find(a=>a[0]===sc.steps[i]); if(act) act[1]();
+    stepIdx=i; render();
+  });
+}
+$("freePlay").innerHTML = ACTIONS.map((a,i)=>'<button data-a="'+i+'">'+esc(a[0])+'</button>').join("");
+document.querySelectorAll("#freePlay button").forEach(b=>b.onclick=()=>{ stepIdx=-1; ACTIONS[+b.dataset.a][1](); render(); });
+render();
+</script>
+</body>
+</html>
