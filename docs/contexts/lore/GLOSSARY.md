@@ -28,6 +28,10 @@ _Avoid_: editor, admin, world-builder
 The AI agent that helps an Author write a World's Lore. It has no part in play.
 _Avoid_: assistant, copilot, Game Master
 
+**Scribe turn**:
+One Author message and the Scribe's reply. Everything the Scribe writes in a turn is one commit that the Author can undo as a whole; a turn stops at 30 tool calls or 3 minutes.
+_Avoid_: session, run, request
+
 **Promotion**:
 An Author bringing Campaign Lore changes back into its World.
 _Avoid_: merge, publish, sync
