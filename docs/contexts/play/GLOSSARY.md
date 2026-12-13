@@ -24,6 +24,10 @@ _Avoid_: hero, avatar, PC
 All the Characters of one Campaign.
 _Avoid_: group, team
 
+**Host**:
+The person who owns a Campaign and changes its settings.
+_Avoid_: admin, owner, DM
+
 **Round**:
 One cycle in which every Player submits an Action and the Game Master resolves them all in a single Narration.
 _Avoid_: turn (reserved for one creature's slot in initiative order)
@@ -42,6 +46,14 @@ _Avoid_: option
 **Written Action**:
 An Action the Player describes in their own words instead of picking a Choice.
 _Avoid_: free action (a rules term), custom action
+
+**Default Action**:
+The Action given to a Player who has not submitted one when the Round closes: follow the Party, or Dodge in combat.
+_Avoid_: idle action, auto action
+
+**Round Timer**:
+The time limit for submitting Actions in a Round. A Campaign setting the Host can turn off.
+_Avoid_: countdown, turn timer
 
 **Range Band**:
 How far one creature is from another in combat: engaged, near or far. Stands in for a grid.
