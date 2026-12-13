@@ -4,6 +4,8 @@ import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "react";
 
+import { gardiensTheme } from "./codemirror-theme";
+
 type Props = {
 	value: string;
 	readOnly: boolean;
@@ -29,6 +31,7 @@ export function CodeEditor({ value, readOnly, onChange }: Props) {
 					history(),
 					keymap.of([...defaultKeymap, ...historyKeymap]),
 					markdown(),
+					gardiensTheme,
 					EditorView.lineWrapping,
 					EditorState.readOnly.of(readOnly),
 					EditorView.editable.of(!readOnly),
@@ -62,7 +65,7 @@ export function CodeEditor({ value, readOnly, onChange }: Props) {
 		<div
 			ref={host}
 			data-testid="source-editor"
-			className="h-full overflow-auto font-mono text-sm [&_.cm-editor]:h-full [&_.cm-editor]:outline-none"
+			className="h-full overflow-auto font-mono text-sm [&_.cm-editor]:h-full"
 		/>
 	);
 }

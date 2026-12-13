@@ -128,7 +128,7 @@ function LinksPanel({
 				)}
 				<ul>
 					{outbound.map((p) => (
-						<li key={p} className={existing.has(p) ? "" : "text-amber-600"}>
+						<li key={p} className={existing.has(p) ? "" : "text-gold-hi"}>
 							/{p} {existing.has(p) ? "· OK" : "· brisé"}
 						</li>
 					))}
@@ -249,7 +249,7 @@ function FileActions({
 							? "Ces entrées contiennent un lien vers celle-ci et seront brisées :"
 							: "Aucune entrée ne pointe vers celle-ci."}
 					</p>
-					<ul className="text-amber-600">
+					<ul className="text-gold-hi">
 						{inbound.data?.map((p) => (
 							<li key={p}>/{p}</li>
 						))}
