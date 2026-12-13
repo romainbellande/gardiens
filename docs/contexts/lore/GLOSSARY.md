@@ -37,7 +37,7 @@ World changes flowing automatically into the Campaigns started from that World.
 _Avoid_: sync, propagation, pull
 
 **Protected Lore Entry**:
-A Lore Entry that an Author has made read-only to the Game Master.
+A Lore Entry that an Author has made read-only to the Game Master and the Scribe.
 _Avoid_: canon, locked entry (the edit lock is something else)
 
 **Journal**:
