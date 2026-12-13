@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import {
 	createMemoryHistory,
 	createRootRoute,
@@ -7,7 +7,11 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
 
-import { Route } from "./index";
+mock.module("@/lib/auth-client", () => ({
+	authClient: { getSession: async () => ({ data: null }) },
+}));
+
+const { Route } = await import("./index");
 
 afterEach(cleanup);
 
