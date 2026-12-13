@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { Gamebook } from "@/components/character/gamebook";
+import { Gamebook, NoCampaign } from "@/components/character/gamebook";
 
 export const Route = createFileRoute("/_auth/characters/new")({
 	validateSearch: (search: Record<string, unknown>) => ({
@@ -11,6 +11,6 @@ export const Route = createFileRoute("/_auth/characters/new")({
 
 function NewCharacter() {
 	const { campaignId } = Route.useSearch();
-	if (!campaignId) return <p className="p-6">Aucune Campagne indiquée.</p>;
+	if (!campaignId) return <NoCampaign />;
 	return <Gamebook campaignId={campaignId} />;
 }
