@@ -24,6 +24,9 @@ export interface DiceRoll {
 }
 
 export function rollDice(expr: DiceExpr, rng: Rng = secureRng): DiceRoll {
+	if (!Number.isInteger(expr.count) || expr.count < 0) {
+		throw new Error("Bad dice count");
+	}
 	const rolls = Array.from({ length: expr.count }, () =>
 		rollDie(expr.sides, rng),
 	);

@@ -1,5 +1,5 @@
 import { type Ability, type AbilityScores, abilityModifier } from "./abilities";
-import type { Damage, SkillId, Spell } from "./data";
+import type { Damage, Monster, MonsterAttack, SkillId, Spell } from "./data";
 import { SKILLS } from "./data";
 import {
 	type D20Roll,
@@ -230,4 +230,53 @@ export function armorClass(
 					: Math.min(dex, armor.dexCap))
 		: 10 + dex;
 	return base + (shield ? 2 : 0);
+}
+
+/**
+ * Monsters roll server-side too. The attack bonus comes from the stat block,
+ * so callers never hand-feed `toHit`.
+ */
+export interface MonsterAttackResult {
+	attack: AttackResult;
+	/** Present on a hit only; crits double the dice. */
+	damage?: DamageResult;
+}
+
+export function monsterAttack(
+	monster: Monster,
+	attackId: string,
+	targetAc: number,
+	o: RollOptions = {},
+): MonsterAttackResult {
+	const atk: MonsterAttack | undefined = monster.attacks.find(
+		(a) => a.id === attackId,
+	);
+	if (!atk) throw new Error(`Unknown attack: ${attackId}`);
+	const attack = attackRoll(atk.toHit, targetAc, o);
+	return {
+		attack,
+		...(attack.hit
+			? { damage: rollDamage(atk.damage, attack.crit, o.rng) }
+			: {}),
+	};
+}
+
+/** Rolled hit points (HP dice), as opposed to the fixed average `hp`. */
+export function monsterHp(monster: Monster, rng: Rng = secureRng): number {
+	const { count, sides, bonus } = monster.hpDice;
+	return Math.max(1, rollDice({ count, sides, bonus }, rng).total);
+}
+
+/** Monster saving throw: stat-block save bonus, else the ability modifier. */
+export function monsterSave(
+	monster: Monster,
+	ability: Ability,
+	dc?: number,
+	o: RollOptions = {},
+): CheckResult {
+	return finishCheck(
+		rollD20(o.mode, o.rng),
+		monster.saves?.[ability] ?? abilityModifier(monster.abilities[ability]),
+		dc,
+	);
 }
