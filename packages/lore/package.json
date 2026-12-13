@@ -1,0 +1,20 @@
+{
+	"name": "@gardiens/lore",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"check-types": "tsc --noEmit"
+	},
+	"dependencies": {
+		"yaml": "^2.8.0",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@gardiens/config": "workspace:*",
+		"@types/bun": "catalog:",
+		"typescript": "catalog:"
+	}
+}
