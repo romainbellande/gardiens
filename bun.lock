@@ -91,6 +91,7 @@
       "dependencies": {
         "@gardiens/auth": "workspace:*",
         "@gardiens/db": "workspace:*",
+        "@gardiens/gm": "workspace:*",
         "@gardiens/lore": "workspace:*",
         "@gardiens/rules": "workspace:*",
         "@trpc/client": "catalog:",
@@ -136,6 +137,19 @@
         "drizzle-kit": "1.0.0-rc.6",
         "typescript": "catalog:",
         "varlock": "catalog:",
+      },
+    },
+    "packages/gm": {
+      "name": "@gardiens/gm",
+      "dependencies": {
+        "@gardiens/lore": "workspace:*",
+        "@gardiens/rules": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@gardiens/config": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
       },
     },
     "packages/lore": {
@@ -359,6 +373,8 @@
     "@gardiens/config": ["@gardiens/config@workspace:packages/config"],
 
     "@gardiens/db": ["@gardiens/db@workspace:packages/db"],
+
+    "@gardiens/gm": ["@gardiens/gm@workspace:packages/gm"],
 
     "@gardiens/lore": ["@gardiens/lore@workspace:packages/lore"],
 
