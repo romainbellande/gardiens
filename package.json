@@ -39,6 +39,7 @@
 		"db:watch": "turbo run db:watch -F @gardiens/db --",
 		"db:stop": "turbo run db:stop -F @gardiens/db --",
 		"db:down": "turbo run db:down -F @gardiens/db --",
+		"dev:seed": "bun scripts/seed-dev.ts",
 		"env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/server/ && varlock codegen --path ./packages/db/",
 		"postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/server/ && varlock codegen --path ./packages/db/",
 		"auth:generate": "cd apps/server && bun run auth:generate",
