@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import {
 	LoreNotFoundError,
@@ -215,8 +215,8 @@ export class LoreStore {
 	 * The clone keeps the World's history; from then on the two evolve independently.
 	 */
 	async cloneWorld(worldId: string, campaignId: string): Promise<string> {
-		const source = this.repoDir(worldId);
-		const dir = this.repoDir(campaignId);
+		const source = resolve(this.repoDir(worldId));
+		const dir = resolve(this.repoDir(campaignId));
 		if (!(await exists(source))) throw new LoreNotFoundError("World");
 		return this.locked(campaignId, async () => {
 			if (await exists(dir)) {
