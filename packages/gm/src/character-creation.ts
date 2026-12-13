@@ -6,7 +6,7 @@ import { type DenylistHit, fold, scanDenylist } from "./denylist";
 import { runToolLoop, UsageMeter } from "./loop";
 import type { CampaignLore } from "./lore-access";
 import { entryExists } from "./lore-access";
-import { assertSrd, writeEntry } from "./lore-tools";
+import { writeEntry } from "./lore-tools";
 import {
 	addUsage,
 	type GmModel,
@@ -172,7 +172,6 @@ export async function createCharacterLore(
 			phases: ["chronicle"],
 			schema: z.object(shape),
 			async run(ctx, a) {
-				assertSrd(ctx, `${a.title}\n${a.summary}\n${a.body}`);
 				assertTies(a, []);
 				if (c.secret) {
 					for (const [label, text] of [
