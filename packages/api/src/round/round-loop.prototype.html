@@ -90,7 +90,7 @@
   <h1>Round loop feel <span class="tag">PROTOTYPE, throwaway</span></h1>
   <p class="intro">
     <b>The question:</b> does the Gardiens Round loop feel right at the table? 2–5 Players submit Actions at the same time against a timer. The Round closes when everyone is ready or the timer runs out; idle Players get a default Action. The Game Master then <b>Resolves</b> (server rolls, hidden), <b>Narrates</b> (streamed), and <b>Chronicles</b> (Lore writes), and the next Round opens as soon as the Narration ends.
-    The GM is a stub with adjustable latency. Use it to judge timer defaults, the wait between your Action and the first word, what Players should see during that wait, and how rolls are shown.
+    The GM is a stub; its latency defaults are <b>measured</b> on <code>deepseek-v4.1-flash</code> (≈2 s from close to first word, ≈250 tokens/s streaming) by <code>measure-gm-latency.prototype.ts</code> next to this file. Use it to judge timer defaults, the wait between your Action and the first word, what Players should see during that wait, and how rolls are shown.
     You play <b>Aelis</b>. The other Players act on their own in free play, or you can act for them.
   </p>
 
@@ -211,7 +211,8 @@ const RoundLoop = (() => {
     allowChange: true,
     othersSee: 'status',        // 'status' | 'actions'
     waitCue: 'staged',          // 'plain' | 'staged' | 'dice'
-    ttftBase: 4, ttftPerAction: 1.5, tokensPerSec: 60, narrationWords: 160,
+    ttftBase: 1.5, ttftPerAction: 0.15, tokensPerSec: 250, narrationWords: 300, // measured on deepseek-v4.1-flash, 2026-12-13
+    readWpm: 230, timerAfterReading: false,
     chronicleSec: 20,
     failNext: 0, maxRetries: 2,
   };
@@ -261,8 +262,11 @@ const RoundLoop = (() => {
     s.gm = null;
     const choices = {};
     for (const p of s.players) choices[p.id] = choicesFor(s, p);
-    s.round = { no: s.roundNo, mode: s.mode, openedAt: s.now, deadline: s.now + timerFor(s), actions: {}, choices, closedAt: null, closeReason: null, hurried: false };
-    log(s, `Round ${s.roundNo} opens (${s.mode}), timer ${fmt(timerFor(s))}`);
+    const words = s.narration ? s.narration.text.split(/\s+/).length : 0;
+    const readSec = words / s.config.readWpm * 60;
+    const allowance = s.config.timerAfterReading ? readSec : 0;
+    s.round = { no: s.roundNo, mode: s.mode, openedAt: s.now, deadline: s.now + allowance + timerFor(s), readSec, allowance, actions: {}, choices, closedAt: null, closeReason: null, hurried: false };
+    log(s, `Round ${s.roundNo} opens (${s.mode}), timer ${fmt(timerFor(s))}${allowance ? ` + ${fmt(allowance)} to read the Narration` : ''}. Reading the last Narration takes ~${fmt(readSec)}`);
   }
 
   function readyCount(s) { return Object.keys(s.round.actions).length; }
@@ -630,14 +634,14 @@ const WALKS = [
     steps: [
       ['Aelis writes « J’escalade la façade pour atteindre la lucarne »', written('aelis', 'J’escalade la façade pour atteindre la lucarne')],
       ['Wait 12 s', wait(12)], ['Brannoc writes « Je fouille les tombes à la recherche d’un levier »', written('brannoc', 'Je fouille les tombes à la recherche d’un levier')],
-      ['Wait 3 s', wait(3)], ['Wait 3 s more', wait(3)], ['Wait for the first word', until(firstWord)], ['Let the Narration finish', until(narrationEnded)],
+      ['Wait for the first word', until(firstWord)], ['Let the Narration finish', until(narrationEnded)],
     ] },
   { id: 'fail', name: '4. GM fails, retries, gets stuck',
     desc: 'The next three Resolve attempts fail. Two retries happen invisibly, then Players see « the Game Master is stuck ». <b>Watch:</b> Players only notice a longer wait. Set "While waiting" to <i>dice as they are rolled</i> and watch the dice change between attempts: that is why rolls wait for the finished Narration.',
     setup: { playerCount: 3, config: { failNext: 3 } },
     steps: [
       ['Aelis picks a Choice', choice('aelis', 0)], ['Brannoc picks a Choice', choice('brannoc', 0)], ['Ilse picks a Choice (Round closes)', choice('ilse', 0)],
-      ['Wait 8 s (attempt 1 fails, retry starts invisibly)', wait(8)], ['Wait 8 s (attempt 2 fails)', wait(8)], ['Run until stuck', until((s) => s.phase === 'stuck')],
+      ['Run until attempt 1 fails (retry starts invisibly)', until((s) => s.gm && s.gm.total >= 2)], ['Run until attempt 2 fails', until((s) => s.gm && s.gm.total >= 3)], ['Run until stuck', until((s) => s.phase === 'stuck')],
       ['A Player clicks « Try again »', (s) => R.reduce(s, { type: 'retry' })], ['Let the Narration finish', until(narrationEnded)],
     ] },
   { id: 'chronicle', name: '5. Table outruns Chronicle',
@@ -724,7 +728,7 @@ function renderStatus() {
   if (s.phase === 'open') {
     const left = s.round.deadline - s.now;
     const ready = Object.keys(s.round.actions).length;
-    el.innerHTML = `<div class="statusbar"><span>Round ${s.roundNo} · ${s.mode === 'combat' ? 'Combat' : 'Exploration'} · À vous de jouer (${ready}/${s.players.length} prêts)${s.round.hurried ? ' · <span style="color:var(--warn)">dernier joueur attendu</span>' : ''}</span><span class="timer ${left <= 15 ? 'low' : ''}">${fmt(left)}</span></div>`;
+    el.innerHTML = `<div class="statusbar"><span>Round ${s.roundNo} · ${s.mode === 'combat' ? 'Combat' : 'Exploration'} · À vous de jouer (${ready}/${s.players.length} prêts)${s.round.hurried ? ' · <span style="color:var(--warn)">dernier joueur attendu</span>' : ''}</span><span class="timer ${left <= 15 ? 'low' : ''}">${fmt(left)}</span></div>${s.round.readSec ? `<div class="note" style="margin:-6px 0 10px">Lire la Narration précédente prend ~${fmt(s.round.readSec)} à ${s.config.readWpm} mots/min${s.round.allowance ? ' (ajouté au minuteur)' : ', pris sur le minuteur'}.</div>` : ''}`;
   } else if (s.phase === 'resolving') {
     el.innerHTML = `<div class="statusbar wait"><span>Round ${s.roundNo} · Le Maître du jeu réfléchit…</span><span class="timer">${fmt(s.now - s.round.closedAt)}</span></div>`;
   } else if (s.phase === 'narrating') {
@@ -862,6 +866,8 @@ const KNOBS = [
   ['ttftPerAction', 'GM: extra wait per Player (s)', 'number'],
   ['tokensPerSec', 'GM: streaming speed (tokens/s)', 'number'],
   ['narrationWords', 'GM: Narration length (words)', 'number'],
+  ['readWpm', 'Players read at (words/min)', 'number'],
+  ['timerAfterReading', 'Add reading time to the timer', 'bool'],
   ['chronicleSec', 'Chronicle duration (s)', 'number'],
   ['maxRetries', 'Invisible retries before “stuck”', 'number'],
   ['failNext', 'Make the next N Resolves fail', 'number'],
