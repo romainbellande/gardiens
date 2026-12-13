@@ -35,7 +35,7 @@ function Badges({
 		<span className="ml-auto flex shrink-0 items-center gap-1">
 			{lock && (
 				<span
-					className="flex items-center gap-0.5 text-xs text-amber-600"
+					className="text-gold-hi flex items-center gap-0.5 text-xs"
 					title={`${lock.holder} modifie`}
 				>
 					<Lock className="size-3" aria-hidden />
@@ -44,7 +44,7 @@ function Badges({
 			)}
 			{entry.protected && (
 				<ShieldCheck
-					className="size-3 text-sky-600"
+					className="text-chart-5 size-3"
 					aria-label="Protégé"
 					role="img"
 				/>

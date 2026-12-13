@@ -62,12 +62,12 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 
 	const rows = entries.data ?? [];
 	return (
-		<div className="grid h-[calc(100svh-3rem)] grid-rows-[auto_1fr]">
+		<div className="frame-restrained grid h-[calc(100svh-3rem)] grid-rows-[auto_1fr] overflow-hidden">
 			<div className="flex items-center gap-4 border-b px-3 py-1.5 text-sm">
 				<label className="flex items-center gap-2">
 					Portée
 					<select
-						className="bg-background border px-1 py-0.5"
+						className="bg-background border-input rounded-sm border px-1 py-0.5"
 						aria-label="Portée"
 					>
 						<option>Monde : {worldName}</option>
@@ -82,7 +82,7 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 							aria-selected={i === 0}
 							disabled={i !== 0}
 							title={i === 0 ? undefined : "Bientôt disponible"}
-							className={i === 0 ? "font-medium" : "text-muted-foreground"}
+							className={`font-display tracking-wide ${i === 0 ? "text-gold-hi border-gold border-b-2 font-semibold" : "text-muted-foreground"}`}
 						>
 							{tab}
 						</button>

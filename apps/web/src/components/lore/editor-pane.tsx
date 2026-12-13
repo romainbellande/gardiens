@@ -77,7 +77,7 @@ export function EditorPane({
 				{lockedBy && !s.editing && (
 					<p
 						role="status"
-						className="border-b bg-amber-50 px-3 py-1 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+						className="bg-muted text-gold-hi border-b px-3 py-1 text-sm"
 					>
 						{lockedBy} modifie cette entrée : lecture seule.
 					</p>
@@ -85,7 +85,7 @@ export function EditorPane({
 				{s.lost && (
 					<p
 						role="alert"
-						className="border-b bg-amber-50 px-3 py-1 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+						className="bg-muted text-gold-hi border-b px-3 py-1 text-sm"
 					>
 						Le verrou a expiré (5 minutes d'inactivité) : votre session
 						enregistrée a été validée.
@@ -94,7 +94,7 @@ export function EditorPane({
 				{s.stale && (
 					<p
 						role="alert"
-						className="flex items-center gap-2 border-b bg-sky-50 px-3 py-1 text-sm text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+						className="bg-muted text-chart-5 flex items-center gap-2 border-b px-3 py-1 text-sm"
 					>
 						Cette entrée a changé.
 						<Button
@@ -119,14 +119,14 @@ export function EditorPane({
 				</div>
 				<footer className="flex flex-wrap gap-x-4 border-t px-3 py-1 text-xs">
 					<span>{words} mots</span>
-					<span className={linkErrors.length ? "text-amber-600" : ""}>
+					<span className={linkErrors.length ? "text-gold-hi" : ""}>
 						{linkErrors.length} lien(s) brisé(s)
 					</span>
-					<span className={denylist.length ? "text-amber-600" : ""}>
+					<span className={denylist.length ? "text-gold-hi" : ""}>
 						{denylist.length} alerte(s) de liste interdite
 					</span>
 					{other.map((w) => (
-						<span key={`${w.field}-${w.message}`} className="text-amber-600">
+						<span key={`${w.field}-${w.message}`} className="text-gold-hi">
 							{w.field} : {w.message}
 						</span>
 					))}
