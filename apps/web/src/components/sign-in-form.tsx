@@ -135,11 +135,7 @@ export default function SignInForm({
 			</form>
 
 			<div className="mt-4 text-center">
-				<Button
-					variant="link"
-					onClick={onSwitchToSignUp}
-					className="text-gold-hi"
-				>
+				<Button variant="link" onClick={onSwitchToSignUp}>
 					Pas de compte ? S'inscrire
 				</Button>
 			</div>
