@@ -36,6 +36,13 @@ const Devtools = import.meta.env.DEV
 		})
 	: null;
 
+declare module "@tanstack/react-router" {
+	interface StaticDataRouteOption {
+		/** Render the compact-height top bar (Author workspace). */
+		compactShell?: boolean;
+	}
+}
+
 export interface RouterAppContext {
 	trpc: typeof trpc;
 	queryClient: QueryClient;
