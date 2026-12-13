@@ -9,9 +9,22 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 
 const created: unknown[] = [];
+const campaigns = [
+	{ id: "c1", name: "Campagne QA", status: "playing" },
+	{ id: "c2", name: "Brouillon", status: "lobby" },
+];
 
 mock.module("@/utils/trpc", () => ({
 	trpc: {
+		campaign: {
+			list: {
+				queryKey: () => ["campaign", "list"],
+				queryOptions: () => ({
+					queryKey: ["campaign", "list"],
+					queryFn: async () => campaigns,
+				}),
+			},
+		},
 		world: {
 			list: {
 				queryKey: () => ["world", "list"],
@@ -52,7 +65,7 @@ function renderHub() {
 	);
 }
 
-test("the menu marks Mondes current and Campagnes bientôt, not actionable", async () => {
+test("the menu marks Mondes current and Campagnes jumps to the list", async () => {
 	const q = renderHub();
 	await q.findByRole("heading", { name: "Mes Mondes" });
 	const nav = q.getByRole("navigation", { name: "Menu principal" });
@@ -62,11 +75,17 @@ test("the menu marks Mondes current and Campagnes bientôt, not actionable", asy
 	expect(
 		q.getByText("Mondes", { selector: "[aria-current=page]" }),
 	).toBeTruthy();
-	const campagnes = q.getByText("Campagnes", { exact: false });
-	expect(campagnes.getAttribute("aria-disabled")).toBe("true");
-	expect(campagnes.textContent).toContain("bientôt");
-	expect(nav.querySelector("a, button")).toBeNull();
+	const campagnes = q.getByRole("link", { name: "Campagnes" });
+	expect(campagnes.getAttribute("href")).toBe("#mes-campagnes");
 	expect(q.queryByText(/privateData/)).toBeNull();
+});
+
+test("a started Campaign links to its play screen, a lobby one does not", async () => {
+	const q = renderHub();
+	const play = await q.findByRole("link", { name: "Jouer Campagne QA" });
+	expect(play.getAttribute("href")).toBe("/campaigns/c1/play");
+	expect(q.queryByRole("link", { name: "Jouer Brouillon" })).toBeNull();
+	expect(q.getByText("pas encore commencée")).toBeTruthy();
 });
 
 test("a World row opens its workspace", async () => {
