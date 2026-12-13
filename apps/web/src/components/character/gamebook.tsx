@@ -19,7 +19,7 @@ import {
 import { Parchment } from "@gardiens/ui/components/frame";
 import { Input } from "@gardiens/ui/components/input";
 import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -94,6 +94,13 @@ export function NoCampaign() {
 	return (
 		<GamebookPage>
 			<PageTitle>Aucune Campagne indiquée</PageTitle>
+			<p className="reading mb-6">
+				Un personnage naît toujours dans une Campagne. Ouvrez la Campagne depuis
+				le tableau de bord pour créer le vôtre.
+			</p>
+			<Link to="/dashboard" className="underline">
+				Retour au tableau de bord
+			</Link>
 		</GamebookPage>
 	);
 }
