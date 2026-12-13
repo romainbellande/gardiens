@@ -18,7 +18,12 @@ export const CAMPAIGN_ONLY_FOLDERS = ["campaign", "characters"] as const;
 export type EntryLocation =
 	| { type: "overview" }
 	| { type: "kind"; kind: Kind }
-	| { type: "journal"; kind: Kind };
+	| { type: "journal"; kind: Kind }
+	| { type: "campaign" }
+	| { type: "characters" };
+
+/** A World's Lore, or a Campaign's: only Campaign Lore holds `campaign/` and `characters/`. */
+export type LoreScope = "world" | "campaign";
 
 const SEGMENT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const isSlug = (s: string) => SEGMENT.test(s);
@@ -27,7 +32,10 @@ export const isSlug = (s: string) => SEGMENT.test(s);
  * Path is identity: classify a World Entry path or explain why it is invalid.
  * Valid: overview.md, <kind>/**.md, journal/<kind>/**.md (slug segments, French ASCII kebab-case).
  */
-export function locateEntry(path: string): EntryLocation | string {
+export function locateEntry(
+	path: string,
+	scope: LoreScope = "world",
+): EntryLocation | string {
 	if (!path.endsWith(".md")) return "must end with .md";
 	const segments = path.slice(0, -3).split("/");
 	if (!segments.every(isSlug))
@@ -35,6 +43,8 @@ export function locateEntry(path: string): EntryLocation | string {
 	if (path === OVERVIEW_PATH) return { type: "overview" };
 	const [top, second] = segments as [string, string | undefined];
 	if ((CAMPAIGN_ONLY_FOLDERS as readonly string[]).includes(top)) {
+		if (scope === "campaign" && segments.length >= 2)
+			return { type: top as "campaign" | "characters" };
 		return `'${top}/' exists only in Campaign Lore, never in a World`;
 	}
 	if (top === JOURNAL_FOLDER) {

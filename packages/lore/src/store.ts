@@ -13,7 +13,13 @@ import {
 	serializeEntry,
 	validateEntry,
 } from "./frontmatter";
-import { JOURNAL_FOLDER, KINDS, locateEntry, OVERVIEW_PATH } from "./kinds";
+import {
+	JOURNAL_FOLDER,
+	KINDS,
+	type LoreScope,
+	locateEntry,
+	OVERVIEW_PATH,
+} from "./kinds";
 import { extractLinks, rewriteLinks } from "./links";
 
 export type Author = { name: string; email: string };
@@ -37,6 +43,8 @@ export type WriteResult = { commitId: string; warnings: LoreWarning[] };
 export type StoreOptions = {
 	/** Terms that raise a soft (never blocking) warning when found in an Entry. */
 	denylist?: string[];
+	/** "campaign" accepts the Campaign-only `campaign/` and `characters/` folders. Default "world". */
+	scope?: LoreScope;
 };
 
 /** Where a Campaign repository records the World commit it last inherited. */
@@ -67,6 +75,10 @@ export class LoreStore {
 		private readonly options: StoreOptions = {},
 	) {}
 
+	private get scope(): LoreScope {
+		return this.options.scope ?? "world";
+	}
+
 	/** Soft warnings that never block a save: links to missing Entries, denylisted terms. */
 	private async lint(dir: string, content: string): Promise<LoreWarning[]> {
 		const warnings: LoreWarning[] = [];
@@ -86,7 +98,7 @@ export class LoreStore {
 		const files = await this.git(dir, ["ls-files", "*.md"]);
 		return files
 			.split("\n")
-			.filter((f) => f && typeof locateEntry(f) !== "string");
+			.filter((f) => f && typeof locateEntry(f, this.scope) !== "string");
 	}
 
 	/** Parse a full Entry source (frontmatter block included) and validate it. @internal shared with LoreSync */
@@ -104,7 +116,7 @@ export class LoreStore {
 		}
 		return {
 			body: parsed.body,
-			...validateEntry(path, parsed.data, parsed.body),
+			...validateEntry(path, parsed.data, parsed.body, this.scope),
 		};
 	}
 
@@ -255,6 +267,38 @@ export class LoreStore {
 		});
 	}
 
+	/** The commit id a repository (World or Campaign) currently points at. */
+	async head(id: string): Promise<string> {
+		return this.git(this.repoDir(id), ["rev-parse", "HEAD"]);
+	}
+
+	/** Reset a repository to `commit`, dropping later commits and any uncommitted work. */
+	async resetTo(id: string, commit: string): Promise<void> {
+		const dir = this.repoDir(id);
+		await this.locked(id, async () => {
+			await this.git(dir, ["reset", "-q", "--hard", commit]);
+			await this.git(dir, ["clean", "-q", "-fd"]);
+		});
+	}
+
+	/**
+	 * Fold every commit after `from` into one commit (a Round's single GM commit).
+	 * Returns the new HEAD, or `from` when nothing changed since.
+	 */
+	async squashSince(
+		id: string,
+		from: string,
+		message: string,
+		author: Author,
+	): Promise<string> {
+		const dir = this.repoDir(id);
+		return this.locked(id, async () => {
+			if ((await this.git(dir, ["rev-parse", "HEAD"])) === from) return from;
+			await this.git(dir, ["reset", "-q", "--soft", from]);
+			return this.commit(dir, message, author);
+		});
+	}
+
 	async listEntries(worldId: string): Promise<EntrySummary[]> {
 		const dir = this.repoDir(worldId);
 		const files = await this.git(dir, ["ls-files", "*.md"]).catch(() => {
@@ -262,7 +306,7 @@ export class LoreStore {
 		});
 		const out: EntrySummary[] = [];
 		for (const path of files.split("\n").filter(Boolean).sort()) {
-			const loc = locateEntry(path);
+			const loc = locateEntry(path, this.scope);
 			if (typeof loc === "string") continue;
 			const { data } = parseEntry(await readFile(join(dir, path), "utf8"));
 			const fm = asFrontmatter(data);
@@ -280,7 +324,7 @@ export class LoreStore {
 
 	async readEntry(worldId: string, path: string): Promise<Entry> {
 		const dir = this.repoDir(worldId);
-		const loc = locateEntry(path);
+		const loc = locateEntry(path, this.scope);
 		if (typeof loc === "string")
 			throw new LoreValidationError([{ field: "path", message: loc }]);
 		const content = await readFile(join(dir, path), "utf8").catch(() => {
@@ -327,6 +371,7 @@ export class LoreStore {
 			path,
 			input.frontmatter,
 			input.body,
+			this.scope,
 		);
 		return this.locked(worldId, async () => {
 			if (!(await exists(dir))) throw new LoreNotFoundError("World");
@@ -424,7 +469,7 @@ export class LoreStore {
 				]);
 				for (const line of status.split("\n").filter(Boolean)) {
 					const path = line.replace(/^\s*\S+\s+/, ""); // `git()` trims the leading status blank
-					if (typeof locateEntry(path) === "string") continue;
+					if (typeof locateEntry(path, this.scope) === "string") continue;
 					await this.git(dir, ["add", "--", path]);
 					await this.commit(
 						dir,
@@ -453,7 +498,7 @@ export class LoreStore {
 	}
 
 	private assertMovable(field: string, path: string) {
-		const loc = locateEntry(path);
+		const loc = locateEntry(path, this.scope);
 		const errors = [];
 		if (typeof loc === "string") errors.push({ field, message: loc });
 		else if (path === OVERVIEW_PATH)
@@ -479,7 +524,7 @@ export class LoreStore {
 					{ field: "to", message: "Entry already exists" },
 				]);
 			const moved = parseEntry(await readFile(join(dir, from), "utf8"));
-			validateEntry(to, moved.data, moved.body); // e.g. a protected Entry cannot enter journal/
+			validateEntry(to, moved.data, moved.body, this.scope); // e.g. a protected Entry cannot enter journal/
 			await mkdir(dirname(join(dir, to)), { recursive: true });
 			await this.git(dir, ["mv", "--", from, to]);
 			const rewritten: string[] = [];
