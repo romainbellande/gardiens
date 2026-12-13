@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { recommendedBuild } from "@gardiens/rules";
 
 import type { Context } from "../context";
+import { partyView } from "./character";
 import { appRouter } from "./index";
 
 type Row = Record<string, unknown> & { id: string; playerId: string };
@@ -159,7 +160,7 @@ describe("character router", () => {
 		const out = await a.character.update({
 			id: c.id,
 			build,
-			profile: { ...c.profile, name: "Renamed" },
+			profile: c.profile,
 		});
 		expect(out.build.prepared).toEqual(["burning-hands"]);
 		expect(out.build.reactions).toEqual(["shield"]);
@@ -168,9 +169,29 @@ describe("character router", () => {
 		await expect(
 			a.character.update({
 				id: c.id,
+				build,
+				profile: { ...c.profile, name: "Renamed" },
+			}),
+		).rejects.toThrow(/profile cannot change/);
+		await expect(a.character.validate({ id: c.id })).rejects.toThrow(/locked/);
+		await expect(
+			a.character.update({
+				id: c.id,
 				build: { ...build, prepared: ["bless"] },
 				profile: c.profile,
 			}),
 		).rejects.toThrow(/not available/);
+	});
+
+	test("the Party view strips the secret", async () => {
+		const a = caller("u1");
+		await a.character.create({
+			campaignId: "c1",
+			profile,
+			build: recommendedBuild("rogue", "criminal", "halfling"),
+		});
+		const view = partyView(rows[0] as never);
+		expect(JSON.stringify(view)).not.toContain("trahi");
+		expect(view.profile).not.toHaveProperty("secret");
 	});
 });
