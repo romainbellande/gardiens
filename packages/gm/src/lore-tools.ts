@@ -18,6 +18,9 @@ import { defineTool, type Phase, type ToolContext } from "./tools";
 export const SUMMARY_PATH = CAMPAIGN_SUMMARY_PATH;
 export { indexLine };
 
+/** Most Entries list_lore returns in one call. */
+export const LIST_LORE_MAX_ENTRIES = 100;
+
 const READ: Phase[] = ["resolve", "chronicle"];
 const WRITE: Phase[] = ["chronicle"];
 const path = z.string().min(1).max(200);
@@ -86,12 +89,18 @@ export const loreTools = [
 		schema: z.object({ folder: path.optional() }),
 		async run(ctx, a) {
 			const prefix = a.folder?.replace(/\/+$/, "");
-			return (await ctx.lore.list())
+			const lines = (await ctx.lore.list())
 				.filter(
 					(e) =>
 						!prefix || e.path.startsWith(`${prefix}/`) || e.path === prefix,
 				)
 				.map(indexLine);
+			// Capped so a big folder cannot blow the Resolve budget the folder tier protects.
+			if (lines.length <= LIST_LORE_MAX_ENTRIES) return lines;
+			return [
+				...lines.slice(0, LIST_LORE_MAX_ENTRIES),
+				`(liste tronquée : ${LIST_LORE_MAX_ENTRIES} entrées sur ${lines.length}, précise un sous-dossier)`,
+			];
 		},
 	}),
 	defineTool({

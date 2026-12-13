@@ -143,8 +143,8 @@ const MAX_CHANGED_ENTRIES = 8;
 
 /**
  * The fresh per-Round context, stable parts first so prefix caching works: system prompt, World
- * Overview, Lore index (one line per Entry, or the folder tier past the token budget), Campaign Summary, vocabulary, recent
- * Rounds verbatim, Party snapshot, changed Entries. Round-specific text goes last, by the caller.
+ * Overview, Lore index (one line per Entry, or the folder tier past the token budget), Campaign
+ * Summary, vocabulary, recent Rounds verbatim, Party snapshot, changed Entries. Round-specific text goes last, by the caller.
  */
 export async function buildContext(input: ContextInput): Promise<string> {
 	const { lore, state } = input;

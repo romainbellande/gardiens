@@ -24,7 +24,9 @@ export type LoreIndex = {
 	unprotectedTokens: number;
 };
 
-const dirOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1) || "/";
+/** Folder name as list_lore(folder) takes it: no trailing slash; Entries at the root are "(racine)". */
+const dirOf = (path: string) =>
+	path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "(racine)";
 
 /**
  * The GM's Lore index. Below the budget: every Entry on one line. Above it: Protected Entries in

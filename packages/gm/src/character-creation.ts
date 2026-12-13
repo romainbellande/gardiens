@@ -288,7 +288,16 @@ export async function createCharacterLore(
 		}
 	}
 	// The tokens of the failed attempts still count against the daily budgets.
-	throw Object.assign(new Error(`Character creation failed: ${lastError}`), {
-		usage,
-	});
+	throw new CreationFailedError(lastError, usage);
+}
+
+/** Character creation gave up; `usage` is what its failed attempts spent. */
+export class CreationFailedError extends Error {
+	constructor(
+		reason: string,
+		readonly usage: Usage,
+	) {
+		super(`Character creation failed: ${reason}`);
+		this.name = "CreationFailedError";
+	}
 }
