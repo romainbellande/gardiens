@@ -1,23 +1,23 @@
 {
-  "name": "@gardiens/auth",
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts",
-    "./*": "./src/*.ts"
-  },
-  "scripts": {
-    "check-types": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@better-auth/core": "1.7.30",
-    "@better-auth/drizzle-adapter": "1.7.30",
-    "@gardiens/db": "workspace:*",
-    "better-auth": "catalog:",
-    "drizzle-orm": "catalog:",
-    "zod": "catalog:"
-  },
-  "devDependencies": {
-    "@gardiens/config": "workspace:*",
-    "typescript": "catalog:"
-  }
+	"name": "@gardiens/auth",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"check-types": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@better-auth/core": "1.7.30",
+		"@better-auth/drizzle-adapter": "1.7.30",
+		"@gardiens/db": "workspace:*",
+		"better-auth": "catalog:",
+		"drizzle-orm": "catalog:",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@gardiens/config": "workspace:*",
+		"typescript": "catalog:"
+	}
 }
