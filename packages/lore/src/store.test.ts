@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { LoreNotFoundError, LoreValidationError } from "./errors";
 import { KINDS } from "./kinds";
@@ -279,6 +279,19 @@ describe("cloneWorld", () => {
 		);
 		expect((await store.listEntries("c1")).length).toBe(2);
 		expect((await store.listEntries("w1")).length).toBe(1);
+	});
+
+	test("works with a relative LORE_ROOT", async () => {
+		// the root must sit under the cwd: a path that climbs to "/" resolves by luck
+		const inCwd = await mkdtemp(join(process.cwd(), ".lore-rel-"));
+		try {
+			const relStore = new LoreStore(relative(process.cwd(), inCwd));
+			await relStore.createWorld("w1", "Eldoria", author);
+			await relStore.cloneWorld("w1", "c1");
+			expect((await relStore.listEntries("c1")).length).toBe(1);
+		} finally {
+			await rm(inCwd, { recursive: true, force: true });
+		}
 	});
 
 	test("refuses a missing World or an existing Campaign repository", async () => {
