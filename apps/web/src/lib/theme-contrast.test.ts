@@ -51,9 +51,8 @@ function ratio(a: string, b: string): number {
 	return ((hi as number) + 0.05) / ((lo as number) + 0.05);
 }
 
-// Darkest point of the parchment gradient/shadow.
-const PARCH_DARKEST = "#c8b080";
-const PARCH_FLAT = "#ece1c6";
+const PARCH_DARKEST = root["parch-edge"] as string;
+const PARCH_FLAT = root["parch-flat"] as string;
 
 const pairs: [string, string, string, number][] = [
 	["text on leather", root.foreground as string, root.leather as string, 4.5],
@@ -96,6 +95,36 @@ const pairs: [string, string, string, number][] = [
 	],
 	["parchment error", parchment.destructive as string, PARCH_DARKEST, 4.5],
 	["parchment input border", parchment.input as string, PARCH_DARKEST, 3],
+	[
+		"ink on parchment quote",
+		parchment.ink as string,
+		root["parch-quote"] as string,
+		4.5,
+	],
+	[
+		"ink on parchment hover bg",
+		parchment.ink as string,
+		parchment.secondary as string,
+		4.5,
+	],
+	[
+		"oxblood on parchment hover bg",
+		parchment.oxblood as string,
+		parchment.accent as string,
+		4.5,
+	],
+	[
+		"success on popover",
+		root.success as string,
+		root["leather-2"] as string,
+		4.5,
+	],
+	[
+		"gold-deep border on gold",
+		root["gold-deep"] as string,
+		root.gold as string,
+		1.5,
+	],
 	["parchment focus ring", parchment.ring as string, PARCH_DARKEST, 3],
 ];
 

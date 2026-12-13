@@ -39,6 +39,11 @@
 	--ink: #2a1d12;
 	--ink-muted: #4c3a28;
 	--oxblood: #7c2416;
+	--parch-flat: #ece1c6;
+	--parch-edge: #c8b080;
+	--parch-quote: #f1e8d0;
+	--gold-deep: #4a3412;
+	--success: #9fc27a;
 
 	/* Semantic tokens (shadcn contract) */
 	--background: var(--night);
@@ -188,6 +193,8 @@
 	}
 	.parchment a {
 		color: var(--oxblood);
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 	code,
 	pre,
@@ -267,7 +274,7 @@
 	/* Parchment reading surface. */
 	.parchment {
 		--grain: 0.05;
-		background: #ece1c6;
+		background: var(--parch-flat);
 		border-radius: 2px;
 		box-shadow:
 			inset 0 0 50px rgb(110 70 20 / 0.3),
@@ -288,7 +295,7 @@
 		font-family: var(--font-serif);
 		font-style: italic;
 		line-height: 1.55;
-		background: rgb(255 250 235 / 0.35);
+		background: var(--parch-quote);
 	}
 
 	.divider {
