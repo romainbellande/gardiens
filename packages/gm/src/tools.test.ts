@@ -205,4 +205,100 @@ describe("game tools", () => {
 		await call("rest", { kind: "long" });
 		expect(s.characters[0]?.hp).toBe(s.characters[0]?.maxHp);
 	});
+
+	describe("combat turn cursor", () => {
+		const goblinFight = async () => {
+			const s = state();
+			const r = runner(s);
+			await r.call("spawn_creature", { statBlock: "goblin-warrior" });
+			return { s, ...r };
+		};
+
+		test("start_combat holds an initiative order and the cursor", async () => {
+			const { s, call } = await goblinFight();
+			const r = await call("start_combat", {});
+			expect(r.ok).toBe(true);
+			expect([...(s.combat.order ?? [])].sort()).toEqual([
+				"brann",
+				"goblin-warrior-1",
+				"lorien",
+			]);
+			expect(s.combat.turn).toBe(0);
+			expect(r.result?.current).toBe(s.combat.order?.[0]);
+		});
+
+		test("take_turn advances the cursor over several combat rounds", async () => {
+			const { s, call } = await goblinFight();
+			await call("start_combat", {});
+			const order = [...(s.combat.order ?? [])];
+			for (let round = 1; round <= 3; round++) {
+				expect(s.combat.round).toBe(round);
+				for (const who of order) {
+					const r = await call("take_turn", { creatureId: who });
+					expect(r.ok).toBe(true);
+					expect(r.result?.turn).toBe(who);
+				}
+			}
+			expect(s.combat.round).toBe(4);
+			expect(s.combat.turn).toBe(0);
+		});
+
+		test("take_turn attacks with the current creature", async () => {
+			const { s, call } = await goblinFight();
+			await call("start_combat", {});
+			const who = s.combat.order?.[0] as string;
+			const foe = who === "brann" ? "goblin-warrior-1" : "brann";
+			const r = await call("take_turn", { creatureId: who, targetId: foe });
+			expect(r.ok).toBe(true);
+			expect(r.result?.action).toBe("attack");
+			expect(s.combat.turn).toBe(1);
+		});
+
+		test("an out-of-order or invalid call is refused and not applied", async () => {
+			const { s, call } = await goblinFight();
+			expect((await call("take_turn", { creatureId: "brann" })).ok).toBe(false);
+			await call("start_combat", {});
+			const order = s.combat.order as string[];
+			const wrong = order[1] as string;
+			const before = structuredClone(s);
+			const r = await call("take_turn", { creatureId: wrong });
+			expect(r.ok).toBe(false);
+			expect(r.error).toContain(`It is ${order[0]}'s turn`);
+			const bad = await call("take_turn", {
+				creatureId: order[0],
+				targetId: "nobody",
+			});
+			expect(bad.ok).toBe(false);
+			expect(s).toEqual(before);
+		});
+
+		test("a downed creature loses its turn", async () => {
+			const { s, call } = await goblinFight();
+			await call("start_combat", {});
+			const order = s.combat.order as string[];
+			const down = order[1] as string;
+			await call("roll_effect", {
+				targetId: down,
+				effect: "damage",
+				count: 10,
+				sides: 12,
+				bonus: 20,
+			});
+			await call("take_turn", { creatureId: order[0] });
+			expect(s.combat.order?.[s.combat.turn ?? 0]).toBe(order[2]);
+		});
+
+		test("end_combat clears the cursor", async () => {
+			const { s, call } = await goblinFight();
+			await call("start_combat", {});
+			await call("end_combat", {});
+			expect(s.combat).toEqual({
+				active: false,
+				round: 0,
+				order: [],
+				turn: 0,
+			});
+			expect((await call("take_turn", { creatureId: "brann" })).ok).toBe(false);
+		});
+	});
 });
