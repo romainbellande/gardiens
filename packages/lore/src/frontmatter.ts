@@ -5,7 +5,14 @@ import {
 	LoreValidationError,
 	type LoreWarning,
 } from "./errors";
-import { type EntryLocation, isSlug, locateEntry } from "./kinds";
+import {
+	type EntryLocation,
+	isSlug,
+	JOURNAL_FOLDER,
+	type LoreScope,
+	locateEntry,
+} from "./kinds";
+import { extractLinks } from "./links";
 
 export type Frontmatter = {
 	title: string;
@@ -46,10 +53,11 @@ export function validateEntry(
 	path: string,
 	input: unknown,
 	body: string,
+	scope: LoreScope = "world",
 ): { frontmatter: Frontmatter; warnings: LoreWarning[] } {
 	const errors: FieldError[] = [];
 	const warnings: LoreWarning[] = [];
-	const loc = locateEntry(path);
+	const loc = locateEntry(path, scope);
 	if (typeof loc === "string") errors.push({ field: "path", message: loc });
 
 	if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -97,7 +105,9 @@ export function validateEntry(
 	}
 	if (fm.about !== undefined) {
 		const aboutLoc =
-			typeof fm.about === "string" ? locateEntry(fm.about) : "must be a string";
+			typeof fm.about === "string"
+				? locateEntry(fm.about, scope)
+				: "must be a string";
 		if (typeof loc !== "string" && loc.type !== "journal") {
 			errors.push({
 				field: "about",
@@ -124,6 +134,16 @@ export function validateEntry(
 				field: "protected",
 				message: "the World Overview is always protected",
 			});
+		}
+		if (loc.type === "journal") {
+			// ADR 0003: a Journal Entry links only to other Journal Entries, for everyone.
+			for (const link of extractLinks(body)) {
+				if (!link.startsWith(`${JOURNAL_FOLDER}/`))
+					errors.push({
+						field: "body",
+						message: `a Journal entry may only link to Journal entries, not /${link}`,
+					});
+			}
 		}
 		const words = body.trim() === "" ? 0 : body.trim().split(/\s+/).length;
 		const limit =

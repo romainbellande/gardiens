@@ -38,7 +38,14 @@ export type LoreEvent =
 			commitId: string;
 			by: string;
 	  }
-	| { type: "lock"; worldId: string; path: string; holder: string | null };
+	| { type: "lock"; worldId: string; path: string; holder: string | null }
+	/** The Game Master took over (`holder` set) or handed back (null): `sessions` are the frozen Author sessions. */
+	| {
+			type: "gm";
+			worldId: string;
+			holder: string | null;
+			sessions: { path: string; holderId: string }[];
+	  };
 
 export type LockInfo = {
 	path: string;
@@ -57,6 +64,11 @@ type Lease = { holder: Holder; expiresAt: number };
 export class LoreSessions {
 	private readonly leases = new Map<string, Lease>();
 	private readonly emitter = new EventEmitter();
+	/** Repositories the Game Master holds: who holds them, and the Author sessions it froze. */
+	private readonly takeovers = new Map<
+		string,
+		{ by: string; sessions: { path: string; holderId: string }[] }
+	>();
 
 	/** Inheritance and Promotion between a World and its Campaigns' repositories. */
 	readonly sync: LoreSync;
@@ -129,6 +141,44 @@ export class LoreSessions {
 		return () => clearInterval(timer);
 	}
 
+	private assertNotTaken(worldId: string) {
+		const taken = this.takeovers.get(worldId);
+		if (taken) throw new LoreLockedError(taken.by);
+	}
+
+	/**
+	 * Round close (#21): the Game Master takes every lock of `worldId`. Each open Author session
+	 * is saved and committed and its editor goes read-only ("`by` is editing") until `resume`.
+	 */
+	async takeOver(worldId: string, by: string): Promise<void> {
+		if (this.takeovers.has(worldId)) return;
+		const frozen: { path: string; holderId: string }[] = [];
+		const taken = { by, sessions: frozen };
+		// Refuse new sessions first so none opens while the open ones are being committed.
+		this.takeovers.set(worldId, taken);
+		for (const [key, lease] of [...this.leases]) {
+			const [w, path] = LoreSessions.split(key);
+			if (w !== worldId) continue;
+			await this.release(key, lease);
+			frozen.push({ path, holderId: lease.holder.id });
+		}
+		this.emit({ type: "gm", worldId, holder: by, sessions: [...frozen] });
+	}
+
+	/** Hand the repository back. Returns the Author sessions that were frozen so they can carry on. */
+	resume(worldId: string): { path: string; holderId: string }[] {
+		const taken = this.takeovers.get(worldId);
+		if (!taken) return [];
+		this.takeovers.delete(worldId);
+		this.emit({
+			type: "gm",
+			worldId,
+			holder: null,
+			sessions: [...taken.sessions],
+		});
+		return taken.sessions;
+	}
+
 	/** Active locks of a World (for the tree badges). */
 	locks(worldId: string): LockInfo[] {
 		const now = this.now();
@@ -152,6 +202,7 @@ export class LoreSessions {
 		path: string,
 		holder: Holder,
 	): Promise<{ entry: Entry; expiresAt: number }> {
+		this.assertNotTaken(worldId);
 		const key = LoreSessions.key(worldId, path);
 		await this.lapseIfExpired(key);
 		const existing = this.leases.get(key);
@@ -166,6 +217,7 @@ export class LoreSessions {
 	}
 
 	private async owned(worldId: string, path: string, holder: Holder) {
+		this.assertNotTaken(worldId);
 		const key = LoreSessions.key(worldId, path);
 		await this.lapseIfExpired(key);
 		const lease = this.leases.get(key);
@@ -249,6 +301,7 @@ export class LoreSessions {
 		input: { frontmatter: unknown; body: string },
 		holder: Holder,
 	): Promise<WriteResult> {
+		this.assertNotTaken(worldId);
 		const result = await this.store.createEntry(worldId, path, input, holder);
 		this.announce(worldId, [path], result.commitId, holder);
 		return result;
@@ -261,6 +314,7 @@ export class LoreSessions {
 		input: { frontmatter: unknown; body: string },
 		holder: Holder,
 	): Promise<WriteResult> {
+		this.assertNotTaken(worldId);
 		await this.guard(worldId, path, holder);
 		const result = await this.store.writeEntry(worldId, path, input, holder);
 		this.announce(worldId, [path], result.commitId, holder);
@@ -286,6 +340,7 @@ export class LoreSessions {
 	}
 
 	async renameEntry(worldId: string, from: string, to: string, holder: Holder) {
+		this.assertNotTaken(worldId);
 		await this.guard(worldId, from, holder);
 		await this.guardInbound(worldId, from, holder);
 		const result = await this.store.renameEntry(worldId, from, to, holder);
@@ -299,6 +354,7 @@ export class LoreSessions {
 	}
 
 	async deleteEntry(worldId: string, path: string, holder: Holder) {
+		this.assertNotTaken(worldId);
 		await this.guard(worldId, path, holder);
 		const result = await this.store.deleteEntry(worldId, path, holder);
 		this.announce(worldId, [path, ...result.broken], result.commitId, holder);
