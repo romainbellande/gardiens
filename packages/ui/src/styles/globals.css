@@ -205,12 +205,14 @@
 
 @layer components {
   /* Grain overlay shared by every textured surface. */
+  .leather,
   .frame-restrained,
   .frame-ornate,
   .parchment {
     position: relative;
     isolation: isolate;
   }
+  .leather::before,
   .frame-restrained::before,
   .frame-ornate::before,
   .parchment::before {
@@ -223,6 +225,13 @@
     opacity: var(--grain, 0.07);
     mix-blend-mode: overlay;
     border-radius: inherit;
+  }
+
+  /* Leather chrome without a frame (top bar): flat leather, faint grain. */
+  .leather {
+    --grain: 0.07;
+    background-color: var(--leather);
+    color: var(--foreground);
   }
 
   /* Restrained frame: one thin gold rule, faint grain. Default for everything. */
