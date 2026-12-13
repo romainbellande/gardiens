@@ -230,18 +230,22 @@ describe("a Round", () => {
 		expect(resolved.choices).toHaveLength(2);
 	});
 
-	test("a missing close_narration is nudged once, then the Round closes with no Choices", async () => {
+	test("a missing close_narration is nudged once, then the attempt fails and retries", async () => {
 		const { gm: master, model } = gm([
 			RESOLVED,
 			{ text: "Le silence tombe." },
 			{ text: "" },
+			// retry
+			RESOLVED,
+			{ text: "Le silence tombe.", calls: [CLOSE_CALL()] },
 			...CHRONICLE,
 		]);
 		const { resolved, chronicle } = await master.playRound(input());
 		await chronicle;
 		if (!resolved.ok) throw new Error(resolved.error);
-		expect(resolved.choices).toEqual([]);
-		expect(model.requests.length).toBe(3 + 2);
+		expect(resolved.attempts).toBe(2);
+		expect(resolved.choices).toHaveLength(2);
+		expect(model.requests.length).toBeGreaterThan(3);
 	});
 
 	test("a Narration naming non-SRD content is flagged and never blocks play", async () => {
