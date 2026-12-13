@@ -14,6 +14,7 @@ import {
 	validateEntry,
 } from "./frontmatter";
 import { JOURNAL_FOLDER, KINDS, locateEntry, OVERVIEW_PATH } from "./kinds";
+import { extractLinks, rewriteLinks } from "./links";
 
 export type Author = { name: string; email: string };
 
@@ -33,6 +34,10 @@ export type Entry = {
 	content: string;
 };
 export type WriteResult = { commitId: string; warnings: LoreWarning[] };
+export type StoreOptions = {
+	/** Terms that raise a soft (never blocking) warning when found in an Entry. */
+	denylist?: string[];
+};
 
 const WORLD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -54,7 +59,51 @@ function asFrontmatter(data: unknown): Frontmatter | undefined {
 export class LoreStore {
 	private readonly locks = new Map<string, Promise<unknown>>();
 
-	constructor(private readonly root: string) {}
+	constructor(
+		private readonly root: string,
+		private readonly options: StoreOptions = {},
+	) {}
+
+	/** Soft warnings that never block a save: links to missing Entries, denylisted terms. */
+	private async lint(dir: string, content: string): Promise<LoreWarning[]> {
+		const warnings: LoreWarning[] = [];
+		for (const link of extractLinks(content)) {
+			if (!(await exists(join(dir, link))))
+				warnings.push({ field: "links", message: `broken link: /${link}` });
+		}
+		const lower = content.toLowerCase();
+		for (const term of this.options.denylist ?? []) {
+			if (lower.includes(term.toLowerCase()))
+				warnings.push({ field: "denylist", message: `contains '${term}'` });
+		}
+		return warnings;
+	}
+
+	private async trackedEntries(dir: string): Promise<string[]> {
+		const files = await this.git(dir, ["ls-files", "*.md"]);
+		return files
+			.split("\n")
+			.filter((f) => f && typeof locateEntry(f) !== "string");
+	}
+
+	/** Parse a full Entry source (frontmatter block included) and validate it. */
+	private parseSource(path: string, content: string) {
+		let parsed: ReturnType<typeof parseEntry>;
+		try {
+			parsed = parseEntry(content);
+		} catch (error) {
+			throw new LoreValidationError([
+				{
+					field: "frontmatter",
+					message: error instanceof Error ? error.message : "invalid YAML",
+				},
+			]);
+		}
+		return {
+			body: parsed.body,
+			...validateEntry(path, parsed.data, parsed.body),
+		};
+	}
 
 	private repoDir(worldId: string): string {
 		if (!WORLD_ID.test(worldId))
@@ -208,6 +257,26 @@ export class LoreStore {
 		input: { frontmatter: unknown; body: string },
 		author: Author,
 	): Promise<WriteResult> {
+		return this.write(worldId, path, input, author, false);
+	}
+
+	/** Like writeEntry but refuses to overwrite an existing Entry. */
+	async createEntry(
+		worldId: string,
+		path: string,
+		input: { frontmatter: unknown; body: string },
+		author: Author,
+	): Promise<WriteResult> {
+		return this.write(worldId, path, input, author, true);
+	}
+
+	private async write(
+		worldId: string,
+		path: string,
+		input: { frontmatter: unknown; body: string },
+		author: Author,
+		mustBeNew: boolean,
+	): Promise<WriteResult> {
 		const dir = this.repoDir(worldId);
 		const { frontmatter, warnings } = validateEntry(
 			path,
@@ -217,8 +286,14 @@ export class LoreStore {
 		return this.locked(worldId, async () => {
 			if (!(await exists(dir))) throw new LoreNotFoundError("World");
 			const existed = await exists(join(dir, path));
+			if (existed && mustBeNew)
+				throw new LoreValidationError([
+					{ field: "path", message: "Entry already exists" },
+				]);
 			await mkdir(dirname(join(dir, path)), { recursive: true });
-			await Bun.write(join(dir, path), serializeEntry(frontmatter, input.body));
+			const content = serializeEntry(frontmatter, input.body);
+			await Bun.write(join(dir, path), content);
+			warnings.push(...(await this.lint(dir, content)));
 			await this.git(dir, ["add", "--", path]);
 			const dirty = await this.git(dir, ["status", "--porcelain", "--", path]);
 			if (!dirty)
@@ -233,6 +308,130 @@ export class LoreStore {
 				author,
 			);
 			return { commitId, warnings };
+		});
+	}
+
+	/**
+	 * Autosave of an editing session: validate the full source and write the working file.
+	 * Commits nothing; the session's one commit is made by `commitEntry`.
+	 */
+	async saveDraft(
+		worldId: string,
+		path: string,
+		content: string,
+	): Promise<{ warnings: LoreWarning[] }> {
+		const dir = this.repoDir(worldId);
+		const { frontmatter, body, warnings } = this.parseSource(path, content);
+		return this.locked(worldId, async () => {
+			if (!(await exists(join(dir, path))))
+				throw new LoreNotFoundError(`Entry ${path}`);
+			const saved = serializeEntry(frontmatter, body);
+			await Bun.write(join(dir, path), saved);
+			warnings.push(...(await this.lint(dir, saved)));
+			return { warnings };
+		});
+	}
+
+	/** Commit whatever the working file of `path` holds. Returns null when nothing changed. */
+	async commitEntry(
+		worldId: string,
+		path: string,
+		author: Author,
+	): Promise<string | null> {
+		const dir = this.repoDir(worldId);
+		return this.locked(worldId, async () => {
+			await this.git(dir, ["add", "--", path]);
+			if (!(await this.git(dir, ["status", "--porcelain", "--", path])))
+				return null;
+			return this.commit(
+				dir,
+				`lore: edit ${path}\n\nAuthored-by: ${author.name} <${author.email}>`,
+				author,
+			);
+		});
+	}
+
+	/** Entries whose content links to `path` (markdown links and `about`). */
+	async inboundLinks(worldId: string, path: string): Promise<string[]> {
+		const dir = this.repoDir(worldId);
+		const out: string[] = [];
+		for (const file of await this.trackedEntries(dir).catch(() => {
+			throw new LoreNotFoundError("World");
+		})) {
+			if (file === path) continue;
+			const text = await readFile(join(dir, file), "utf8");
+			if (extractLinks(text).includes(path)) out.push(file);
+		}
+		return out.sort();
+	}
+
+	private assertMovable(field: string, path: string) {
+		const loc = locateEntry(path);
+		const errors = [];
+		if (typeof loc === "string") errors.push({ field, message: loc });
+		else if (path === OVERVIEW_PATH)
+			errors.push({ field, message: "the World Overview cannot be moved" });
+		if (errors.length > 0) throw new LoreValidationError(errors);
+	}
+
+	/** Move/rename an Entry and rewrite every inbound link, all in one commit. */
+	async renameEntry(
+		worldId: string,
+		from: string,
+		to: string,
+		author: Author,
+	): Promise<{ commitId: string; rewritten: string[] }> {
+		const dir = this.repoDir(worldId);
+		this.assertMovable("from", from);
+		this.assertMovable("to", to);
+		return this.locked(worldId, async () => {
+			if (!(await exists(join(dir, from))))
+				throw new LoreNotFoundError(`Entry ${from}`);
+			if (await exists(join(dir, to)))
+				throw new LoreValidationError([
+					{ field: "to", message: "Entry already exists" },
+				]);
+			const moved = parseEntry(await readFile(join(dir, from), "utf8"));
+			validateEntry(to, moved.data, moved.body); // e.g. a protected Entry cannot enter journal/
+			await mkdir(dirname(join(dir, to)), { recursive: true });
+			await this.git(dir, ["mv", "--", from, to]);
+			const rewritten: string[] = [];
+			for (const file of await this.trackedEntries(dir)) {
+				const text = await readFile(join(dir, file), "utf8");
+				const result = rewriteLinks(text, from, to);
+				if (result.count === 0) continue;
+				await Bun.write(join(dir, file), result.content);
+				await this.git(dir, ["add", "--", file]);
+				if (file !== to) rewritten.push(file);
+			}
+			const commitId = await this.commit(
+				dir,
+				`lore: move ${from} to ${to}\n\nAuthored-by: ${author.name} <${author.email}>`,
+				author,
+			);
+			return { commitId, rewritten: rewritten.sort() };
+		});
+	}
+
+	/** Delete an Entry. `broken` lists the Entries that linked to it (their links now dangle). */
+	async deleteEntry(
+		worldId: string,
+		path: string,
+		author: Author,
+	): Promise<{ commitId: string; broken: string[] }> {
+		const dir = this.repoDir(worldId);
+		this.assertMovable("path", path);
+		const broken = await this.inboundLinks(worldId, path);
+		return this.locked(worldId, async () => {
+			if (!(await exists(join(dir, path))))
+				throw new LoreNotFoundError(`Entry ${path}`);
+			await this.git(dir, ["rm", "-q", "-f", "--", path]);
+			const commitId = await this.commit(
+				dir,
+				`lore: delete ${path}\n\nAuthored-by: ${author.name} <${author.email}>`,
+				author,
+			);
+			return { commitId, broken };
 		});
 	}
 }

@@ -1,5 +1,11 @@
 import { world } from "@gardiens/db/schema/world";
-import { LoreNotFoundError, LoreValidationError } from "@gardiens/lore";
+import {
+	type LoreEvent,
+	LoreLockedError,
+	LoreLockLostError,
+	LoreNotFoundError,
+	LoreValidationError,
+} from "@gardiens/lore";
 import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -10,6 +16,7 @@ import { protectedProcedure, router } from "../index";
 type Authed = Context & { session: NonNullable<Context["session"]> };
 
 const authorOf = (ctx: Authed) => ({
+	id: ctx.session.user.id,
 	name: ctx.session.user.name,
 	email: ctx.session.user.email,
 });
@@ -22,6 +29,16 @@ async function loreCall<T>(fn: () => Promise<T>): Promise<T> {
 		if (cause instanceof LoreValidationError) {
 			throw new TRPCError({
 				code: "BAD_REQUEST",
+				message: cause.message,
+				cause,
+			});
+		}
+		if (cause instanceof LoreLockedError) {
+			throw new TRPCError({ code: "CONFLICT", message: cause.message, cause });
+		}
+		if (cause instanceof LoreLockLostError) {
+			throw new TRPCError({
+				code: "PRECONDITION_FAILED",
 				message: cause.message,
 				cause,
 			});
@@ -88,7 +105,7 @@ export const worldRouter = router({
 		.mutation(async ({ ctx, input }) => {
 			await ownedWorld(ctx, input.worldId);
 			return loreCall(() =>
-				ctx.lore.writeEntry(
+				ctx.sessions.writeEntry(
 					input.worldId,
 					input.path,
 					{ frontmatter: input.frontmatter, body: input.body },
@@ -96,4 +113,128 @@ export const worldRouter = router({
 				),
 			);
 		}),
+
+	createEntry: protectedProcedure
+		.input(pathInput.extend({ frontmatter: z.unknown(), body: z.string() }))
+		.mutation(async ({ ctx, input }) => {
+			await ownedWorld(ctx, input.worldId);
+			return loreCall(() =>
+				ctx.sessions.createEntry(
+					input.worldId,
+					input.path,
+					{ frontmatter: input.frontmatter, body: input.body },
+					authorOf(ctx),
+				),
+			);
+		}),
+
+	/** Active edit locks, for the tree badges. */
+	locks: protectedProcedure.input(worldInput).query(async ({ ctx, input }) => {
+		await ownedWorld(ctx, input.worldId);
+		return ctx.sessions.locks(input.worldId);
+	}),
+
+	/** Enter edit mode: takes the lock (CONFLICT "X is editing" if held) and returns the Entry. */
+	openEdit: protectedProcedure
+		.input(pathInput)
+		.mutation(async ({ ctx, input }) => {
+			await ownedWorld(ctx, input.worldId);
+			return loreCall(() =>
+				ctx.sessions.open(input.worldId, input.path, authorOf(ctx)),
+			);
+		}),
+
+	/** Autosave of the full source (frontmatter included); renews the lease, commits nothing. */
+	saveDraft: protectedProcedure
+		.input(pathInput.extend({ content: z.string() }))
+		.mutation(async ({ ctx, input }) => {
+			await ownedWorld(ctx, input.worldId);
+			return loreCall(() =>
+				ctx.sessions.save(
+					input.worldId,
+					input.path,
+					authorOf(ctx),
+					input.content,
+				),
+			);
+		}),
+
+	heartbeat: protectedProcedure
+		.input(pathInput)
+		.mutation(async ({ ctx, input }) => {
+			await ownedWorld(ctx, input.worldId);
+			return loreCall(() =>
+				ctx.sessions.heartbeat(input.worldId, input.path, authorOf(ctx)),
+			);
+		}),
+
+	/** Leave edit mode: commits the session (one commit) and releases the lock. */
+	closeEdit: protectedProcedure
+		.input(pathInput)
+		.mutation(async ({ ctx, input }) => {
+			await ownedWorld(ctx, input.worldId);
+			await loreCall(() =>
+				ctx.sessions.close(input.worldId, input.path, authorOf(ctx)),
+			);
+		}),
+
+	/** Entries linking to `path`: shown in the links panel and before a delete. */
+	inbound: protectedProcedure.input(pathInput).query(async ({ ctx, input }) => {
+		await ownedWorld(ctx, input.worldId);
+		return loreCall(() => ctx.lore.inboundLinks(input.worldId, input.path));
+	}),
+
+	renameEntry: protectedProcedure
+		.input(
+			worldInput.extend({ from: z.string().min(1), to: z.string().min(1) }),
+		)
+		.mutation(async ({ ctx, input }) => {
+			await ownedWorld(ctx, input.worldId);
+			return loreCall(() =>
+				ctx.sessions.renameEntry(
+					input.worldId,
+					input.from,
+					input.to,
+					authorOf(ctx),
+				),
+			);
+		}),
+
+	deleteEntry: protectedProcedure
+		.input(pathInput)
+		.mutation(async ({ ctx, input }) => {
+			await ownedWorld(ctx, input.worldId);
+			return loreCall(() =>
+				ctx.sessions.deleteEntry(input.worldId, input.path, authorOf(ctx)),
+			);
+		}),
+
+	/** Live "entry changed" / lock events for a World. */
+	events: protectedProcedure.input(worldInput).subscription(async function* ({
+		ctx,
+		input,
+		signal,
+	}) {
+		await ownedWorld(ctx, input.worldId);
+		const queue: LoreEvent[] = [];
+		let wake: (() => void) | undefined;
+		const stop = ctx.sessions.subscribe((event) => {
+			if (event.worldId !== input.worldId) return;
+			queue.push(event);
+			wake?.();
+		});
+		try {
+			while (!signal?.aborted) {
+				const next = queue.shift();
+				if (next) yield next;
+				else
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+						signal?.addEventListener("abort", () => resolve(), { once: true });
+					});
+			}
+		} finally {
+			stop();
+		}
+	}),
 });
