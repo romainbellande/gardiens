@@ -8,54 +8,59 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@gardiens/ui/components/dropdown-menu";
-import { Skeleton } from "@gardiens/ui/components/skeleton";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
+import { ChevronDownIcon } from "lucide-react";
 
 import { authClient } from "@/lib/auth-client";
 
-export default function UserMenu() {
+type Props = { user: { name: string; email: string } };
+
+/** Framed user menu of the top bar: name ▾ → email, « Déconnexion ». */
+export default function UserMenu({ user }: Props) {
 	const navigate = useNavigate();
-	const { data: session, isPending } = authClient.useSession();
-
-	if (isPending) {
-		return <Skeleton className="h-9 w-24" />;
-	}
-
-	if (!session) {
-		return (
-			<Link to="/login">
-				<Button variant="outline">Connexion</Button>
-			</Link>
-		);
-	}
 
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger render={<Button variant="outline" />}>
-				{session.user.name}
+			<DropdownMenuTrigger
+				render={
+					<Button
+						variant="outline"
+						size="sm"
+						className="border-gold-dim text-gold-hi min-w-0 px-2 sm:px-2.5"
+					/>
+				}
+			>
+				<span className="max-w-[4rem] truncate sm:max-w-[12rem]">
+					{user.name}
+				</span>
+				<ChevronDownIcon aria-hidden="true" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent className="bg-card">
+			<DropdownMenuContent
+				align="end"
+				sideOffset={10}
+				className="w-auto max-w-[calc(100vw-1.5rem)] min-w-60 p-1.5"
+			>
 				<DropdownMenuGroup>
-					<DropdownMenuLabel>Mon compte</DropdownMenuLabel>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem>{session.user.email}</DropdownMenuItem>
-					<DropdownMenuItem
-						variant="destructive"
-						onClick={() => {
-							authClient.signOut({
-								fetchOptions: {
-									onSuccess: () => {
-										navigate({
-											to: "/",
-										});
-									},
-								},
-							});
-						}}
-					>
-						Déconnexion
-					</DropdownMenuItem>
+					<DropdownMenuLabel className="break-all">
+						{user.email}
+					</DropdownMenuLabel>
 				</DropdownMenuGroup>
+				<DropdownMenuSeparator className="mx-0 my-1" />
+				<DropdownMenuItem
+					variant="destructive"
+					className="text-base"
+					onClick={() => {
+						authClient.signOut({
+							fetchOptions: {
+								onSuccess: () => {
+									navigate({ to: "/" });
+								},
+							},
+						});
+					}}
+				>
+					Déconnexion
+				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

@@ -1,31 +1,64 @@
+import { Emblem } from "@gardiens/ui/components/emblem";
+import { Skeleton } from "@gardiens/ui/components/skeleton";
+import { cn } from "@gardiens/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
+
+import { authClient } from "@/lib/auth-client";
 
 import UserMenu from "./user-menu";
 
-export default function Header() {
-	const links = [
-		{ to: "/", label: "Accueil" },
-		{ to: "/dashboard", label: "Tableau de bord" },
-		{ to: "/legal", label: "À propos / Mentions légales" },
-	] as const;
+declare module "@tanstack/react-router" {
+	interface StaticDataRouteOption {
+		/** Render the compact-height top bar (Author workspace). */
+		compactShell?: boolean;
+	}
+}
+
+/**
+ * Persistent shell: emblem and wordmark (to the hub), the legal link (always
+ * visible, issue #32) and the user menu. Logged out, only the wordmark and the
+ * legal link remain.
+ */
+export default function Header({ compact = false }: { compact?: boolean }) {
+	const { data: session, isPending } = authClient.useSession();
 
 	return (
-		<div>
-			<div className="flex flex-row items-center justify-between px-2 py-1">
-				<nav className="flex gap-4 text-lg">
-					{links.map(({ to, label }) => {
-						return (
-							<Link key={to} to={to}>
-								{label}
-							</Link>
-						);
-					})}
-				</nav>
-				<div className="flex items-center gap-2">
-					<UserMenu />
-				</div>
+		<header
+			data-compact={compact}
+			className={cn(
+				"leather border-border flex items-center justify-between gap-2.5 border-b px-2.5 sm:gap-4 sm:px-5",
+				compact ? "h-[42px]" : "h-14",
+			)}
+		>
+			<Link
+				to={session ? "/dashboard" : "/"}
+				className="flex shrink-0 items-center gap-1.5 rounded-sm no-underline sm:gap-2.5"
+			>
+				<Emblem className={compact ? "h-[22px] w-[19px]" : undefined} />
+				<span
+					className={cn(
+						"font-display text-gold-hi leading-none font-bold tracking-[0.1em] sm:tracking-[0.28em]",
+						compact
+							? "text-[0.9rem] sm:text-[0.95rem]"
+							: "text-[0.9rem] sm:text-[1.15rem]",
+					)}
+				>
+					GARDIENS
+				</span>
+			</Link>
+			<div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
+				<Link
+					to="/legal"
+					className="text-muted-foreground hover:text-gold-hi max-w-[5.5rem] shrink-0 rounded-sm text-xs leading-tight no-underline hover:underline sm:max-w-none sm:text-sm"
+				>
+					À propos / Mentions légales
+				</Link>
+				{isPending ? (
+					<Skeleton className="h-7 w-20" />
+				) : (
+					session && <UserMenu user={session.user} />
+				)}
 			</div>
-			<hr />
-		</div>
+		</header>
 	);
 }

@@ -12,9 +12,14 @@ function HomeComponent() {
 			<p className="text-muted-foreground">
 				Un jeu de rôle textuel mené par un Maître du Jeu.
 			</p>
-			<Link to="/legal" className="underline">
-				À propos / Mentions légales
-			</Link>
+			<div className="flex flex-wrap gap-4">
+				<Link to="/login" className="underline">
+					Se connecter
+				</Link>
+				<Link to="/legal" className="underline">
+					À propos / Mentions légales
+				</Link>
+			</div>
 		</main>
 	);
 }

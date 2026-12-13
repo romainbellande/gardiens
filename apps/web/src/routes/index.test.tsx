@@ -11,7 +11,7 @@ import { Route } from "./index";
 
 afterEach(cleanup);
 
-test("home placeholder names the game and links to the legal page", async () => {
+test("home placeholder names the game and links to login and the legal page", async () => {
 	const Page = Route.options.component as () => React.JSX.Element;
 	const router = createRouter({
 		routeTree: createRootRoute({ component: Page }),
@@ -26,5 +26,7 @@ test("home placeholder names the game and links to the legal page", async () => 
 		name: "À propos / Mentions légales",
 	});
 	expect(link.getAttribute("href")).toBe("/legal");
+	const login = await findByRole("link", { name: "Se connecter" });
+	expect(login.getAttribute("href")).toBe("/login");
 	expect(container.querySelector("pre")).toBeNull();
 });

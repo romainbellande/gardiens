@@ -4,6 +4,7 @@ import {
 	createRootRouteWithContext,
 	HeadContent,
 	Outlet,
+	useMatches,
 } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 
@@ -63,11 +64,14 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 });
 
 function RootComponent() {
+	const compactShell = useMatches({
+		select: (matches) => matches.some((m) => m.staticData.compactShell),
+	});
 	return (
 		<>
 			<HeadContent />
 			<div className="grid h-svh grid-rows-[auto_1fr]">
-				<Header />
+				<Header compact={compactShell} />
 				<Outlet />
 			</div>
 			<Toaster richColors />
