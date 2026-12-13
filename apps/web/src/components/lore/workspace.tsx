@@ -8,6 +8,7 @@ import { trpc } from "@/utils/trpc";
 
 import { EditorPane } from "./editor-pane";
 import { EntryTree } from "./entry-tree";
+import { IndexTierWarning } from "./index-tier-warning";
 import { invalidateLore } from "./lore-queries";
 import { ScopeSelect } from "./scope-select";
 
@@ -18,10 +19,21 @@ const TABS = [
 	"Rounds",
 ] as const;
 
-type Props = { worldId: string; worldName: string; meId: string };
+type Props = {
+	worldId: string;
+	worldName: string;
+	meId: string;
+	/** Only World scope exists in the UI today; Campaign scope shows the folder-tier warning. */
+	scope?: "world" | "campaign";
+};
 
 /** Author workspace: tree left, CodeMirror centre, inspector right (layout A, issue #23). */
-export function Workspace({ worldId, worldName, meId }: Props) {
+export function Workspace({
+	worldId,
+	worldName,
+	meId,
+	scope = "world",
+}: Props) {
 	const queryClient = useQueryClient();
 	const [selected, setSelected] = useState<string>();
 	const [changeSignal, setChangeSignal] = useState(0);
@@ -66,7 +78,7 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 	const rows = entries.data ?? [];
 	return (
 		// Fills the root layout's content row, under the top bar.
-		<div className="frame-restrained grid h-full min-h-0 grid-rows-[auto_1fr] overflow-hidden">
+		<div className="frame-restrained grid h-full min-h-0 grid-rows-[auto_auto_1fr] overflow-hidden">
 			<div className="flex items-center gap-4 border-b px-3 py-1.5 text-sm">
 				<ScopeSelect
 					worldName={worldName}
@@ -92,6 +104,9 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 						</button>
 					))}
 				</div>
+			</div>
+			<div>
+				<IndexTierWarning scope={scope} entries={rows} />
 			</div>
 			<div className="grid min-h-0 grid-cols-[16rem_1fr]">
 				<div className="min-h-0 overflow-y-auto border-r">

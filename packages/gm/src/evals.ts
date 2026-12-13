@@ -286,6 +286,7 @@ export async function runEvalCase(
 		});
 		const { resolved, chronicle } = await gm.playRound({
 			campaignId: "c1",
+			worldId: "w1",
 			campaignName: "Eval",
 			party: fx.party,
 			actions: c.actions,

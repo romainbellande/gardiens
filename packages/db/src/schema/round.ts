@@ -66,3 +66,33 @@ export const round = pgTable(
 		index("round_campaign_idx").on(t.campaignId),
 	],
 );
+
+export const USAGE_KINDS = [
+	"resolve",
+	"chronicle",
+	"creation",
+	"scribe",
+] as const;
+export type UsageKind = (typeof USAGE_KINDS)[number];
+
+/**
+ * Every GM model call's tokens, per attempt (failed ones too): what the daily token budgets sum.
+ * No foreign keys: the global budget must survive a deleted Campaign. Timestamps are UTC.
+ */
+export const gmUsage = pgTable(
+	"gm_usage",
+	{
+		id: text("id").primaryKey(),
+		campaignId: text("campaign_id").notNull(),
+		worldId: text("world_id").notNull(),
+		kind: text("kind").$type<UsageKind>().notNull(),
+		inputTokens: integer("input_tokens").notNull(),
+		outputTokens: integer("output_tokens").notNull(),
+		createdAt: timestamp("created_at").notNull(),
+	},
+	(t) => [
+		index("gm_usage_created_idx").on(t.createdAt),
+		index("gm_usage_campaign_idx").on(t.campaignId, t.createdAt),
+		index("gm_usage_world_idx").on(t.worldId, t.createdAt),
+	],
+);

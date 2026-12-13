@@ -1,5 +1,11 @@
+import { LORE_INDEX_TOKEN_BUDGET } from "@gardiens/lore";
 import { type Rng, secureRng } from "@gardiens/rules";
 
+import {
+	BudgetExhaustedError,
+	type BudgetTarget,
+	type TokenBudget,
+} from "./budget";
 import { type CreationResult, createCharacterLore } from "./character-creation";
 import { type DenylistHit, scanDenylist } from "./denylist";
 import { gameTools } from "./game-tools";
@@ -55,6 +61,8 @@ export type RoundConfig = {
 	resolveRetries: number;
 	chronicleRetries: number;
 	recentRounds: number;
+	/** Tokens above which the unprotected Lore index drops to the folder tier. */
+	loreIndexTokenBudget: number;
 };
 
 export const DEFAULT_ROUND_CONFIG: RoundConfig = {
@@ -67,6 +75,7 @@ export const DEFAULT_ROUND_CONFIG: RoundConfig = {
 	resolveRetries: 2,
 	chronicleRetries: 1,
 	recentRounds: 3,
+	loreIndexTokenBudget: LORE_INDEX_TOKEN_BUDGET,
 };
 
 export type ResolvedRound = {
@@ -143,6 +152,7 @@ export type RoundEvents = {
 
 export type PlayRoundInput = {
 	campaignId: string;
+	worldId: string;
 	campaignName: string;
 	party: PartyCharacter[];
 	actions: RoundAction[];
@@ -159,6 +169,8 @@ export type GameMasterDeps = {
 	lore: (campaignId: string) => CampaignLore;
 	store: RoundStore;
 	handoff?: LoreHandoff;
+	/** Daily token budgets. Absent: no budget (tests, evals). */
+	budget?: TokenBudget;
 	rng?: Rng;
 	config?: Partial<RoundConfig>;
 	scan?: (text: string) => DenylistHit[];
@@ -176,6 +188,8 @@ export class GameMaster {
 	private readonly scan: (text: string) => DenylistHit[];
 	/** Per Campaign: settles when the previous Round's Chronicle has finished. */
 	private readonly tails = new Map<string, Promise<void>>();
+	/** Campaigns whose Round is between playRound() and the end of Resolve. */
+	private readonly admitting = new Set<string>();
 
 	constructor(private readonly deps: GameMasterDeps) {
 		this.config = { ...DEFAULT_ROUND_CONFIG, ...deps.config };
@@ -203,13 +217,15 @@ export class GameMaster {
 	 */
 	async createCharacter(
 		campaignId: string,
-		input: Parameters<typeof createCharacterLore>[1],
+		input: Parameters<typeof createCharacterLore>[1] & { worldId: string },
 	): Promise<CreationResult> {
 		const release = await this.acquire(campaignId);
 		try {
+			const target = { campaignId, worldId: input.worldId };
+			await this.deps.budget?.admit(target);
 			await this.deps.handoff?.takeOver(campaignId);
 			try {
-				return await createCharacterLore(
+				const result = await createCharacterLore(
 					{
 						model: this.deps.model,
 						lore: this.deps.lore(campaignId),
@@ -217,6 +233,12 @@ export class GameMaster {
 					},
 					input,
 				);
+				await this.deps.budget?.record(target, "creation", result.usage);
+				return result;
+			} catch (error) {
+				const spent = (error as { usage?: Usage }).usage;
+				if (spent) await this.deps.budget?.record(target, "creation", spent);
+				throw error;
 			} finally {
 				await this.deps.handoff?.resume(campaignId);
 			}
@@ -234,7 +256,13 @@ export class GameMaster {
 		chronicle?: Promise<ChronicleResult>;
 	}> {
 		const id = input.campaignId;
-		const release = await this.acquire(id);
+		// One attempt in flight per Round: « Réessayer » is refused, not queued, while one runs.
+		if (this.admitting.has(id)) throw new RoundInFlightError();
+		this.admitting.add(id);
+		const release = await this.acquire(id).catch((e) => {
+			this.admitting.delete(id);
+			throw e;
+		});
 
 		const finish = async () => {
 			try {
@@ -246,13 +274,17 @@ export class GameMaster {
 		let resolved: ResolveOutcome;
 		let round: RoundHead;
 		try {
+			// Refused before anything starts when a daily budget is used up.
+			await this.deps.budget?.admit({ campaignId: id, worldId: input.worldId });
 			await this.deps.handoff?.takeOver(id);
 			round = await this.deps.store.nextRound(id);
 			resolved = await this.resolve(input, round);
 		} catch (error) {
+			this.admitting.delete(id);
 			await finish();
 			throw error;
 		}
+		this.admitting.delete(id);
 		if (!resolved.ok) {
 			await finish();
 			return { resolved };
@@ -278,7 +310,19 @@ export class GameMaster {
 		let usage = NO_USAGE;
 		let lastError = "";
 		const attempts = 1 + this.config.resolveRetries;
+		const target: BudgetTarget = { campaignId, worldId: input.worldId };
+		let attemptsMade = 0;
 		for (let attempt = 1; attempt <= attempts; attempt++) {
+			// The first attempt was admitted by playRound; each retry is a new attempt to admit.
+			if (attempt > 1 && this.deps.budget)
+				try {
+					await this.deps.budget.admit(target);
+				} catch (error) {
+					if (!(error instanceof BudgetExhaustedError)) throw error;
+					lastError = error.message;
+					break;
+				}
+			attemptsMade = attempt;
 			try {
 				const result = await this.attemptResolve({
 					input,
@@ -301,12 +345,15 @@ export class GameMaster {
 					usage: result.usage,
 					attempts: attempt,
 				};
+				await this.deps.budget?.record(target, "resolve", result.usage);
 				await this.deps.store.saveResolved(resolved);
 				return { ok: true, ...resolved };
 			} catch (error) {
 				lastError = message(error);
-				if (error instanceof AttemptFailure)
+				if (error instanceof AttemptFailure) {
 					usage = addUsage(usage, error.usage);
+					await this.deps.budget?.record(target, "resolve", error.usage);
+				}
 				// Back to the Round-start commit: state was only ever a copy, Lore is reset here.
 				await lore.reset(startCommit);
 				input.events?.narrationReset?.();
@@ -318,7 +365,7 @@ export class GameMaster {
 			actions: input.actions,
 			startCommit,
 			error: lastError,
-			attempts,
+			attempts: Math.max(1, attemptsMade),
 			usage,
 		};
 		await this.deps.store.saveFailed(failed);
@@ -372,6 +419,7 @@ export class GameMaster {
 				recent: a.round.recent.slice(-this.config.recentRounds),
 				changedPaths: a.changedPaths,
 				roundNumber: a.round.number,
+				indexTokenBudget: this.config.loreIndexTokenBudget,
 			});
 			const messages: Message[] = [
 				{ role: "system", content: SYSTEM_PROMPT },
@@ -470,10 +518,16 @@ export class GameMaster {
 		let usage = NO_USAGE;
 		let lastError = "";
 		const attempts = 1 + this.config.chronicleRetries;
+		const target: BudgetTarget = {
+			campaignId: input.campaignId,
+			worldId: input.worldId,
+		};
 		for (let attempt = 1; attempt <= attempts; attempt++) {
 			try {
 				const out = await this.attemptChronicle(input, resolved, lore, round);
 				usage = addUsage(usage, out.usage);
+				// Admitted work finishes: Chronicle is never refused, only counted.
+				await this.deps.budget?.record(target, "chronicle", out.usage);
 				const loreCommit = await lore.squash(
 					resolved.startCommit,
 					`Round ${resolved.number} — ${input.campaignName}\n\nChronique du Maître du Jeu.`,
@@ -493,8 +547,10 @@ export class GameMaster {
 			} catch (error) {
 				if (error instanceof SaveFailure) throw error.cause;
 				lastError = message(error);
-				if (error instanceof AttemptFailure)
+				if (error instanceof AttemptFailure) {
 					usage = addUsage(usage, error.usage);
+					await this.deps.budget?.record(target, "chronicle", error.usage);
+				}
 				await lore.reset(resolved.startCommit);
 			}
 		}
@@ -545,6 +601,7 @@ export class GameMaster {
 				recent: round.recent.slice(-this.config.recentRounds),
 				changedPaths: [],
 				roundNumber: resolved.number,
+				indexTokenBudget: this.config.loreIndexTokenBudget,
 			});
 			const messages: Message[] = [
 				{ role: "system", content: SYSTEM_PROMPT },
@@ -605,6 +662,14 @@ export class GameMaster {
 		} catch (error) {
 			throw new AttemptFailure(error, usage);
 		}
+	}
+}
+
+/** A Round of this Campaign is already being admitted: « Réessayer » never runs two attempts at once. */
+export class RoundInFlightError extends Error {
+	constructor() {
+		super("A Round of this Campaign is already being resolved");
+		this.name = "RoundInFlightError";
 	}
 }
 

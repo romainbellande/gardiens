@@ -1,4 +1,8 @@
-import type { Entry, EntrySummary } from "@gardiens/lore";
+import {
+	buildLoreIndex,
+	type Entry,
+	LORE_INDEX_TOKEN_BUDGET,
+} from "@gardiens/lore";
 import {
 	ABILITIES,
 	DAMAGE_TYPES,
@@ -9,7 +13,7 @@ import {
 } from "@gardiens/rules";
 
 import type { CampaignLore } from "./lore-access";
-import { indexLine, SUMMARY_PATH } from "./lore-tools";
+import { SUMMARY_PATH } from "./lore-tools";
 import type { GameState } from "./state";
 import type { RollRecord } from "./tools";
 
@@ -43,7 +47,7 @@ export const SYSTEM_PROMPT = `You are the Game Master (GM) of a French-language 
 - Protected Lore Entries (marked PROTÉGÉ in the index) are read-only to you.
 
 # Lore
-- The Lore index lists every Entry: path | title | summary | PROTÉGÉ. The World Overview and the Campaign Summary are always given in full.
+- The Lore index lists every Entry: path | title | summary | PROTÉGÉ. In a big Campaign it only counts the Entries per folder (with a truncation notice): call list_lore(folder) to see a folder. Protected Entries are always listed in full. The World Overview and the Campaign Summary are always given in full.
 - GM-only Lore holds secrets. Players read ONLY the Journal (journal/<kind>/…): one Entry per subject the Party knows of (a person, a place, a quest, a rumour), written as the Party's own notebook, mistakes and misconceptions included. A Journal Entry links ONLY to other Journal Entries, never to GM-only Lore, never leaks a secret, and its file name comes from what the Party calls the subject, never from the real identity.
 - Links are root-relative markdown: [Aldric](/npcs/aldric-le-forgeron.md). File names are French ASCII kebab-case slugs. Put new Entries in the matching kind folder: world, places, npcs, factions, story, items.
 - When you touch an Entry, fill in its one-line summary if it is missing or stale.
@@ -124,6 +128,8 @@ export type ContextInput = {
 	/** Paths changed since the GM's last Round (Authors, Inheritance). */
 	changedPaths: string[];
 	roundNumber: number;
+	/** Server setting: above this many tokens the unprotected index drops to the folder tier. */
+	indexTokenBudget?: number;
 };
 
 async function tryRead(
@@ -137,15 +143,16 @@ const MAX_CHANGED_ENTRIES = 8;
 
 /**
  * The fresh per-Round context, stable parts first so prefix caching works: system prompt, World
- * Overview, Lore index (basic tier: one line per Entry), Campaign Summary, vocabulary, recent
+ * Overview, Lore index (one line per Entry, or the folder tier past the token budget), Campaign Summary, vocabulary, recent
  * Rounds verbatim, Party snapshot, changed Entries. Round-specific text goes last, by the caller.
  */
 export async function buildContext(input: ContextInput): Promise<string> {
 	const { lore, state } = input;
 	const overview = await tryRead(lore, "overview.md");
 	const summary = await tryRead(lore, SUMMARY_PATH);
-	const index: EntrySummary[] = (await lore.list()).filter(
-		(e) => e.path !== "overview.md" && e.path !== SUMMARY_PATH,
+	const index = buildLoreIndex(
+		await lore.list(),
+		input.indexTokenBudget ?? LORE_INDEX_TOKEN_BUDGET,
 	);
 	const changed: string[] = [];
 	for (const p of input.changedPaths.slice(0, MAX_CHANGED_ENTRIES)) {
@@ -155,10 +162,7 @@ export async function buildContext(input: ContextInput): Promise<string> {
 	}
 	return [
 		section("World Overview", overview?.body.trim() || "(vide)"),
-		section(
-			"Lore index",
-			index.length ? index.map(indexLine).join("\n") : "(aucune entrée)",
-		),
+		section("Lore index", index.text),
 		section(
 			"Campaign Summary",
 			summary?.body.trim() || "(la Campagne commence)",

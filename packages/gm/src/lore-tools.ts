@@ -1,8 +1,9 @@
 import {
+	CAMPAIGN_SUMMARY_PATH,
 	type Entry,
-	type EntrySummary,
 	extractLinks,
 	type Frontmatter,
+	indexLine,
 	isProtected,
 	locateEntry,
 	serializeEntry,
@@ -14,7 +15,8 @@ import { ToolError } from "./state";
 import { defineTool, type Phase, type ToolContext } from "./tools";
 
 /** Where the Campaign Summary lives (issue #11). Campaign Lore only. */
-export const SUMMARY_PATH = "campaign/so-far.md";
+export const SUMMARY_PATH = CAMPAIGN_SUMMARY_PATH;
+export { indexLine };
 
 const READ: Phase[] = ["resolve", "chronicle"];
 const WRITE: Phase[] = ["chronicle"];
@@ -24,11 +26,6 @@ const isEntryProtected = (e: Pick<Entry, "path" | "frontmatter">) => {
 	const loc = locateEntry(e.path, "campaign");
 	return typeof loc !== "string" && isProtected(e.frontmatter, loc);
 };
-
-/** One line of the Lore index: path, title, one-line summary, whether it is read-only to the GM. */
-export function indexLine(e: EntrySummary): string {
-	return `- ${e.path} | ${e.title} | ${e.summary || "(sans résumé)"}${e.protected ? " | PROTÉGÉ" : ""}`;
-}
 
 async function readWritable(ctx: ToolContext, p: string): Promise<Entry> {
 	const entry = await ctx.lore.read(p);
@@ -84,7 +81,7 @@ export const loreTools = [
 	defineTool({
 		name: "list_lore",
 		description:
-			"List Lore Entries (path, title, summary, protected) under a folder such as 'npcs' or 'journal'. Omit the folder for all of them.",
+			"List Lore Entries (path, title, summary, protected) under a folder such as 'npcs' or 'journal/npcs'. Use it for the folders the Lore index only counts. Omit the folder for all of them.",
 		phases: READ,
 		schema: z.object({ folder: path.optional() }),
 		async run(ctx, a) {

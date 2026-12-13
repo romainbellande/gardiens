@@ -1,4 +1,8 @@
-import { parseEntry, serializeEntry } from "@gardiens/lore/frontmatter";
+import {
+	parseEntry,
+	SUMMARY_SOFT_LIMIT,
+	serializeEntry,
+} from "@gardiens/lore/frontmatter";
 import { extractLinks } from "@gardiens/lore/links";
 import { Button } from "@gardiens/ui/components/button";
 import { Input } from "@gardiens/ui/components/input";
@@ -83,6 +87,12 @@ function FrontmatterForm({
 				value={String(fm.summary ?? "")}
 				onChange={(e) => update({ summary: e.target.value })}
 			/>
+			{String(fm.summary ?? "").length > SUMMARY_SOFT_LIMIT && (
+				<p role="status" className="text-gold-hi text-xs">
+					Résumé de plus de {SUMMARY_SOFT_LIMIT} caractères : une ligne courte
+					garde l'index du MJ léger. L'enregistrement n'est pas bloqué.
+				</p>
+			)}
 			<Label htmlFor="fm-aliases">Alias</Label>
 			<Input
 				id="fm-aliases"
