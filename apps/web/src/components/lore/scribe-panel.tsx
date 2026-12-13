@@ -156,13 +156,7 @@ export function ScribePanel({
 		setDraft("");
 	};
 	return (
-		<section
-			aria-label="Scribe"
-			className="flex h-full min-h-0 flex-col border-l"
-		>
-			<h2 className="font-display border-b px-3 py-2 text-sm font-semibold">
-				Scribe
-			</h2>
+		<section aria-label="Scribe" className="flex h-full min-h-0 flex-col">
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
 				{!enabled && (
 					<p className="text-muted-foreground text-sm">

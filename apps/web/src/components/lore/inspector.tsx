@@ -10,10 +10,9 @@ import { Label } from "@gardiens/ui/components/label";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-
 import { trpc } from "@/utils/trpc";
-
 import { TAB_ID } from "./lore-queries";
+import { ScribeChat } from "./scribe-chat";
 
 type Fm = Record<string, unknown>;
 type Props = {
@@ -329,9 +328,7 @@ export function Inspector(props: Props) {
 			</div>
 			<div className="grid min-h-0 gap-4 overflow-y-auto p-3">
 				{tab === "scribe" ? (
-					<p className="text-muted-foreground text-sm">
-						Le Scribe sera disponible dans une prochaine version.
-					</p>
+					<ScribeChat worldId={props.worldId} />
 				) : (
 					<>
 						<FrontmatterForm

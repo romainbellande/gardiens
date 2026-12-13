@@ -11,7 +11,6 @@ import { EntryTree } from "./entry-tree";
 import { IndexTierWarning } from "./index-tier-warning";
 import { invalidateLore } from "./lore-queries";
 import { ScopeSelect } from "./scope-select";
-import { ScribeChat } from "./scribe-chat";
 
 const TABS = [
 	"Éditer",
@@ -37,7 +36,6 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 	const readOnly = campaign?.status === "ended";
 	const target = { worldId, campaignId };
 	const scope = campaignId ? "campaign" : "world";
-	const [scribeOpen, setScribeOpen] = useState(false);
 	const entries = useQuery(trpc.world.entries.queryOptions(target));
 	const locks = useQuery(trpc.world.locks.queryOptions(target));
 
@@ -100,19 +98,9 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 						</button>
 					))}
 				</div>
-				<button
-					type="button"
-					aria-pressed={scribeOpen}
-					onClick={() => setScribeOpen((open) => !open)}
-					className={`font-display ml-auto tracking-wide ${scribeOpen ? "text-gold-hi font-semibold" : "text-muted-foreground"}`}
-				>
-					Scribe
-				</button>
 			</div>
 			<IndexTierWarning scope={scope} entries={rows} />
-			<div
-				className={`grid min-h-0 ${scribeOpen ? "grid-cols-[16rem_1fr_24rem]" : "grid-cols-[16rem_1fr]"}`}
-			>
+			<div className="grid min-h-0 grid-cols-[16rem_1fr]">
 				<div className="min-h-0 overflow-y-auto border-r">
 					<EntryTree
 						entries={rows}
@@ -155,7 +143,6 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 						Choisissez une entrée dans l'arborescence.
 					</p>
 				)}
-				{scribeOpen && <ScribeChat worldId={worldId} />}
 			</div>
 		</div>
 	);
