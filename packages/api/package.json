@@ -11,6 +11,7 @@
 	"dependencies": {
 		"@gardiens/auth": "workspace:*",
 		"@gardiens/db": "workspace:*",
+		"@gardiens/gm": "workspace:*",
 		"@gardiens/lore": "workspace:*",
 		"@gardiens/rules": "workspace:*",
 		"@trpc/client": "catalog:",
