@@ -62,3 +62,7 @@ _Avoid_: countdown, turn timer
 **Range Band**:
 How far one creature is from another in combat: engaged, near or far. Stands in for a grid.
 _Avoid_: zone, square, distance
+
+## French voice
+
+Gamebook pages are written in the first person ("Je me jette sur elle…"). Tooltips, rules text and UI address the Player with "vous". Rules-bearing wording follows the official French SRD.
