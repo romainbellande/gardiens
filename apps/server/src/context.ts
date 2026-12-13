@@ -1,21 +1,23 @@
 import type { Context as ApiContext } from "@gardiens/api/context";
 import type { Context as HonoContext } from "hono";
 
-import { db } from "./services";
-import { auth } from "./services";
+import { auth, db, lore } from "./services";
 
 export type CreateContextOptions = {
-  context: HonoContext;
+	context: HonoContext;
 };
 
-export async function createContext({ context }: CreateContextOptions): Promise<ApiContext> {
-  const session = await auth.api.getSession({
-    headers: context.req.raw.headers,
-  });
-  return {
-    db,
-    session,
-  };
+export async function createContext({
+	context,
+}: CreateContextOptions): Promise<ApiContext> {
+	const session = await auth.api.getSession({
+		headers: context.req.raw.headers,
+	});
+	return {
+		db,
+		lore,
+		session,
+	};
 }
 
 export type Context = Awaited<ReturnType<typeof createContext>>;
