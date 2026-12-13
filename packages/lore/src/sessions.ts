@@ -1,12 +1,27 @@
 import { EventEmitter } from "node:events";
 
-import { LoreLockedError, LoreLockLostError, type LoreWarning } from "./errors";
+import {
+	LoreLockedError,
+	LoreLockLostError,
+	LoreValidationError,
+	type LoreWarning,
+} from "./errors";
 import type { Author, Entry, LoreStore, WriteResult } from "./store";
 
 /** Idle minutes after which an edit lock lapses and its session is committed. */
 export const LEASE_MS = 5 * 60_000;
 
-export type Holder = Author & { id: string };
+/** An Author acting from one browser tab (`sessionId`): a lock belongs to a user *and* a tab. */
+export type Holder = Author & { id: string; sessionId?: string };
+
+const sameHolder = (a: Holder, b: Holder) =>
+	a.id === b.id && a.sessionId === b.sessionId;
+
+/** Who to show in "X is editing": the same user from another tab reads "Name (another tab)". */
+const lockedBy = (lease: Holder, caller: Holder) =>
+	new LoreLockedError(
+		lease.id === caller.id ? `${lease.name} (another tab)` : lease.name,
+	);
 
 export type LoreEvent =
 	| {
@@ -25,7 +40,7 @@ export type LockInfo = {
 	expiresAt: number;
 };
 
-type Lease = { holder: Holder; expiresAt: number; dirty: boolean };
+type Lease = { holder: Holder; expiresAt: number };
 
 /**
  * Edit locks and editing sessions over a LoreStore.
@@ -60,7 +75,11 @@ export class LoreSessions {
 
 	/** Commit the session of `lease` (if it changed anything). */
 	private async commitLease(worldId: string, path: string, lease: Lease) {
-		const commitId = await this.store.commitEntry(worldId, path, lease.holder);
+		const { commitId, warnings } = await this.store.commitEntry(
+			worldId,
+			path,
+			lease.holder,
+		);
 		if (commitId)
 			this.emit({
 				type: "committed",
@@ -69,13 +88,15 @@ export class LoreSessions {
 				commitId,
 				by: lease.holder.id,
 			});
+		return warnings;
 	}
 
-	private async release(key: string, lease: Lease) {
+	private async release(key: string, lease: Lease): Promise<LoreWarning[]> {
 		const [worldId, path] = LoreSessions.split(key);
-		await this.commitLease(worldId, path, lease);
+		const warnings = await this.commitLease(worldId, path, lease);
 		this.leases.delete(key);
 		this.emit({ type: "lock", worldId, path, holder: null });
+		return warnings;
 	}
 
 	/** Lapsed lease: commit the autosaved work and free the lock. */
@@ -123,15 +144,11 @@ export class LoreSessions {
 		const key = LoreSessions.key(worldId, path);
 		await this.lapseIfExpired(key);
 		const existing = this.leases.get(key);
-		if (existing && existing.holder.id !== holder.id)
-			throw new LoreLockedError(existing.holder.name);
+		if (existing && !sameHolder(existing.holder, holder))
+			throw lockedBy(existing.holder, holder);
 		const entry = await this.store.readEntry(worldId, path);
 		const expiresAt = this.now() + this.leaseMs();
-		this.leases.set(key, {
-			holder,
-			expiresAt,
-			dirty: existing?.dirty ?? false,
-		});
+		this.leases.set(key, { holder, expiresAt });
 		if (!existing)
 			this.emit({ type: "lock", worldId, path, holder: holder.name });
 		return { entry, expiresAt };
@@ -142,8 +159,7 @@ export class LoreSessions {
 		await this.lapseIfExpired(key);
 		const lease = this.leases.get(key);
 		if (!lease) throw new LoreLockLostError(path);
-		if (lease.holder.id !== holder.id)
-			throw new LoreLockedError(lease.holder.name);
+		if (!sameHolder(lease.holder, holder)) throw lockedBy(lease.holder, holder);
 		return { key, lease };
 	}
 
@@ -157,7 +173,6 @@ export class LoreSessions {
 		const { lease } = await this.owned(worldId, path, holder);
 		lease.expiresAt = this.now() + this.leaseMs(); // typing renews, even if the text is invalid
 		const { warnings } = await this.store.saveDraft(worldId, path, content);
-		lease.dirty = true;
 		return { warnings, expiresAt: lease.expiresAt };
 	}
 
@@ -171,26 +186,41 @@ export class LoreSessions {
 		return { expiresAt: lease.expiresAt };
 	}
 
-	/** End the session: one commit for everything saved since `open`, then free the lock. */
-	async close(worldId: string, path: string, holder: Holder): Promise<void> {
+	/**
+	 * End the session: save the final buffer (if given), one commit for everything saved since
+	 * `open`, then free the lock. Warnings from the commit-time link check never block it.
+	 */
+	async close(
+		worldId: string,
+		path: string,
+		holder: Holder,
+		content?: string,
+	): Promise<{ warnings: LoreWarning[] }> {
 		const key = LoreSessions.key(worldId, path);
 		await this.lapseIfExpired(key);
 		const lease = this.leases.get(key);
-		if (!lease) return;
-		if (lease.holder.id !== holder.id)
-			throw new LoreLockedError(lease.holder.name);
-		await this.release(key, lease);
+		if (lease && content !== undefined && sameHolder(lease.holder, holder)) {
+			// Typing that the debounced autosave has not sent yet. Invalid text must not trap the
+			// Author in edit mode: the last valid autosave is committed instead.
+			await this.store.saveDraft(worldId, path, content).catch((error) => {
+				if (!(error instanceof LoreValidationError)) throw error;
+			});
+		}
+		return { warnings: await this.guard(worldId, path, holder) };
 	}
 
 	/** Refuse when someone else edits `path`; end the caller's own session on it first. */
-	private async guard(worldId: string, path: string, holder: Holder) {
+	private async guard(
+		worldId: string,
+		path: string,
+		holder: Holder,
+	): Promise<LoreWarning[]> {
 		const key = LoreSessions.key(worldId, path);
 		await this.lapseIfExpired(key);
 		const lease = this.leases.get(key);
-		if (!lease) return;
-		if (lease.holder.id !== holder.id)
-			throw new LoreLockedError(lease.holder.name);
-		await this.release(key, lease);
+		if (!lease) return [];
+		if (!sameHolder(lease.holder, holder)) throw lockedBy(lease.holder, holder);
+		return this.release(key, lease);
 	}
 
 	private announce(
@@ -226,8 +256,27 @@ export class LoreSessions {
 		return result;
 	}
 
+	/**
+	 * A rename rewrites the Entries linking to `from`. Refuse while another Author (or tab) edits
+	 * one, so their autosaved draft is never overwritten or folded into the rename commit.
+	 */
+	private async guardInbound(worldId: string, from: string, holder: Holder) {
+		const inbound = await this.store.inboundLinks(worldId, from);
+		const holders = new Set<string>();
+		for (const path of inbound) {
+			const key = LoreSessions.key(worldId, path);
+			await this.lapseIfExpired(key);
+			const lease = this.leases.get(key);
+			if (lease && !sameHolder(lease.holder, holder))
+				holders.add(lockedBy(lease.holder, holder).holder);
+		}
+		if (holders.size > 0) throw new LoreLockedError([...holders].join(", "));
+		for (const path of inbound) await this.guard(worldId, path, holder); // our own sessions: commit first
+	}
+
 	async renameEntry(worldId: string, from: string, to: string, holder: Holder) {
 		await this.guard(worldId, from, holder);
+		await this.guardInbound(worldId, from, holder);
 		const result = await this.store.renameEntry(worldId, from, to, holder);
 		this.announce(
 			worldId,

@@ -8,6 +8,7 @@ import { trpc } from "@/utils/trpc";
 
 import { EditorPane } from "./editor-pane";
 import { EntryTree } from "./entry-tree";
+import { invalidateLore } from "./lore-queries";
 
 const TABS = [
 	"Éditer",
@@ -33,19 +34,13 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 			{ worldId },
 			{
 				onData: (e) => {
-					void queryClient.invalidateQueries({
-						queryKey: trpc.world.locks.queryKey(),
-					});
-					if (e.type !== "committed") return;
-					void queryClient.invalidateQueries({
-						queryKey: trpc.world.entries.queryKey(),
-					});
-					void queryClient.invalidateQueries({
-						queryKey: trpc.world.entry.queryKey(),
-					});
-					void queryClient.invalidateQueries({
-						queryKey: trpc.world.inbound.queryKey(),
-					});
+					if (e.type !== "committed") {
+						void queryClient.invalidateQueries({
+							queryKey: trpc.world.locks.queryKey(),
+						});
+						return;
+					}
+					invalidateLore(queryClient);
 					if (selected && e.paths.includes(selected) && e.by !== meId)
 						setChangeSignal((n) => n + 1);
 				},
@@ -123,7 +118,7 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 						existing={new Set(rows.map((r) => r.path))}
 						changeSignal={changeSignal}
 						onMoved={(path) => {
-							void queryClient.invalidateQueries();
+							invalidateLore(queryClient);
 							setSelected(path);
 						}}
 					/>

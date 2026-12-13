@@ -9,6 +9,8 @@ import { toast } from "sonner";
 
 import { trpc } from "@/utils/trpc";
 
+import { TAB_ID } from "./lore-queries";
+
 type Fm = Record<string, unknown>;
 type Props = {
 	worldId: string;
@@ -195,7 +197,12 @@ function FileActions({
 					className="grid gap-1"
 					onSubmit={(e) => {
 						e.preventDefault();
-						rename.mutate({ worldId, from: path, to: target });
+						rename.mutate({
+							worldId,
+							from: path,
+							to: target,
+							sessionId: TAB_ID,
+						});
 					}}
 				>
 					<Label htmlFor="rename-to">Nouveau chemin</Label>
@@ -252,7 +259,9 @@ function FileActions({
 							variant="destructive"
 							size="sm"
 							disabled={remove.isPending || inbound.isLoading}
-							onClick={() => remove.mutate({ worldId, path })}
+							onClick={() =>
+								remove.mutate({ worldId, path, sessionId: TAB_ID })
+							}
 						>
 							Supprimer
 						</Button>

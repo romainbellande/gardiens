@@ -18,7 +18,7 @@ export class LoreNotFoundError extends Error {
 	}
 }
 
-/** Another holder has the Entry's edit lock ("X is editing"). */
+/** Another holder has the Entry's edit lock ("X is editing"); `holder` may name several. */
 export class LoreLockedError extends Error {
 	readonly holder: string;
 	constructor(holder: string) {

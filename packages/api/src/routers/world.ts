@@ -21,6 +21,12 @@ const authorOf = (ctx: Authed) => ({
 	email: ctx.session.user.email,
 });
 
+/** The Author plus the browser tab (`sessionId`) acting for them: locks belong to one tab. */
+const holderOf = (ctx: Authed, input: { sessionId?: string }) => ({
+	...authorOf(ctx),
+	sessionId: input.sessionId,
+});
+
 /** Map Lore store errors onto tRPC codes (field errors travel in `data.fieldErrors`). */
 async function loreCall<T>(fn: () => Promise<T>): Promise<T> {
 	try {
@@ -60,7 +66,11 @@ async function ownedWorld(ctx: Authed, worldId: string) {
 	return found;
 }
 
-const worldInput = z.object({ worldId: z.string().min(1) });
+const worldInput = z.object({
+	worldId: z.string().min(1),
+	/** Per-tab id sent by the web app; a lock is held by one user in one tab. */
+	sessionId: z.string().min(1).max(64).optional(),
+});
 const pathInput = worldInput.extend({ path: z.string().min(1) });
 
 export const worldRouter = router({
@@ -109,7 +119,7 @@ export const worldRouter = router({
 					input.worldId,
 					input.path,
 					{ frontmatter: input.frontmatter, body: input.body },
-					authorOf(ctx),
+					holderOf(ctx, input),
 				),
 			);
 		}),
@@ -123,7 +133,7 @@ export const worldRouter = router({
 					input.worldId,
 					input.path,
 					{ frontmatter: input.frontmatter, body: input.body },
-					authorOf(ctx),
+					holderOf(ctx, input),
 				),
 			);
 		}),
@@ -140,7 +150,7 @@ export const worldRouter = router({
 		.mutation(async ({ ctx, input }) => {
 			await ownedWorld(ctx, input.worldId);
 			return loreCall(() =>
-				ctx.sessions.open(input.worldId, input.path, authorOf(ctx)),
+				ctx.sessions.open(input.worldId, input.path, holderOf(ctx, input)),
 			);
 		}),
 
@@ -153,7 +163,7 @@ export const worldRouter = router({
 				ctx.sessions.save(
 					input.worldId,
 					input.path,
-					authorOf(ctx),
+					holderOf(ctx, input),
 					input.content,
 				),
 			);
@@ -164,17 +174,22 @@ export const worldRouter = router({
 		.mutation(async ({ ctx, input }) => {
 			await ownedWorld(ctx, input.worldId);
 			return loreCall(() =>
-				ctx.sessions.heartbeat(input.worldId, input.path, authorOf(ctx)),
+				ctx.sessions.heartbeat(input.worldId, input.path, holderOf(ctx, input)),
 			);
 		}),
 
-	/** Leave edit mode: commits the session (one commit) and releases the lock. */
+	/** Leave edit mode: saves the final buffer, commits the session (one commit), releases the lock. */
 	closeEdit: protectedProcedure
-		.input(pathInput)
+		.input(pathInput.extend({ content: z.string().optional() }))
 		.mutation(async ({ ctx, input }) => {
 			await ownedWorld(ctx, input.worldId);
-			await loreCall(() =>
-				ctx.sessions.close(input.worldId, input.path, authorOf(ctx)),
+			return loreCall(() =>
+				ctx.sessions.close(
+					input.worldId,
+					input.path,
+					holderOf(ctx, input),
+					input.content,
+				),
 			);
 		}),
 
@@ -195,7 +210,7 @@ export const worldRouter = router({
 					input.worldId,
 					input.from,
 					input.to,
-					authorOf(ctx),
+					holderOf(ctx, input),
 				),
 			);
 		}),
@@ -205,7 +220,11 @@ export const worldRouter = router({
 		.mutation(async ({ ctx, input }) => {
 			await ownedWorld(ctx, input.worldId);
 			return loreCall(() =>
-				ctx.sessions.deleteEntry(input.worldId, input.path, authorOf(ctx)),
+				ctx.sessions.deleteEntry(
+					input.worldId,
+					input.path,
+					holderOf(ctx, input),
+				),
 			);
 		}),
 

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
@@ -332,23 +332,65 @@ export class LoreStore {
 		});
 	}
 
-	/** Commit whatever the working file of `path` holds. Returns null when nothing changed. */
+	/**
+	 * Commit whatever the working file of `path` holds. `commitId` is null when nothing changed.
+	 * Links and denylisted terms are re-checked here; the warnings never block the commit.
+	 */
 	async commitEntry(
 		worldId: string,
 		path: string,
 		author: Author,
-	): Promise<string | null> {
+	): Promise<{ commitId: string | null; warnings: LoreWarning[] }> {
 		const dir = this.repoDir(worldId);
 		return this.locked(worldId, async () => {
 			await this.git(dir, ["add", "--", path]);
 			if (!(await this.git(dir, ["status", "--porcelain", "--", path])))
-				return null;
-			return this.commit(
+				return { commitId: null, warnings: [] };
+			const content = await readFile(join(dir, path), "utf8");
+			const warnings = await this.lint(dir, content);
+			const commitId = await this.commit(
 				dir,
 				`lore: edit ${path}\n\nAuthored-by: ${author.name} <${author.email}>`,
 				author,
 			);
+			return { commitId, warnings };
 		});
+	}
+
+	/**
+	 * Boot-time recovery: autosaved working files that were never committed (the server stopped
+	 * mid-session, so no lease survives). Each is committed under `author`; returns the paths.
+	 */
+	async recoverDirty(
+		author: Author,
+	): Promise<{ worldId: string; path: string }[]> {
+		const recovered: { worldId: string; path: string }[] = [];
+		const worlds = await readdir(this.root).catch(() => [] as string[]);
+		for (const worldId of worlds.filter((w) => WORLD_ID.test(w))) {
+			const dir = join(this.root, worldId);
+			if (!(await exists(join(dir, ".git")))) continue;
+			await this.locked(worldId, async () => {
+				const status = await this.git(dir, [
+					"status",
+					"--porcelain",
+					"--untracked-files=no",
+					"--",
+					"*.md",
+				]);
+				for (const line of status.split("\n").filter(Boolean)) {
+					const path = line.replace(/^\s*\S+\s+/, ""); // `git()` trims the leading status blank
+					if (typeof locateEntry(path) === "string") continue;
+					await this.git(dir, ["add", "--", path]);
+					await this.commit(
+						dir,
+						`lore: recover unsaved edit of ${path}\n\nAutosaved before the server stopped.`,
+						author,
+					);
+					recovered.push({ worldId, path });
+				}
+			});
+		}
+		return recovered;
 	}
 
 	/** Entries whose content links to `path` (markdown links and `about`). */
