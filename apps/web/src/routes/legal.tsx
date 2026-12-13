@@ -15,7 +15,7 @@ export const Route = createFileRoute("/legal")({
 
 function LegalPage() {
 	return (
-		<main className="screen-enter mx-auto max-w-3xl px-3 py-6 sm:px-4">
+		<main className="screen-enter mx-auto w-full max-w-3xl px-3 py-6 sm:px-4">
 			<Parchment className="px-5 py-7 sm:px-10">
 				<h1 className="text-2xl">À propos / Mentions légales</h1>
 				<div aria-hidden="true" className="divider">
