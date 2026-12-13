@@ -1,7 +1,7 @@
 import { JOURNAL_FOLDER } from "@gardiens/lore";
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import { fail } from "../errors";
 import { protectedProcedure, router } from "../index";
 import { memberOf } from "./campaign";
 
@@ -32,14 +32,11 @@ export const journalRouter = router({
 		.query(async ({ ctx, input }) => {
 			await memberOf(ctx, input.campaignId);
 			if (!input.path.startsWith(`${JOURNAL_FOLDER}/`))
-				throw new TRPCError({ code: "NOT_FOUND", message: "Entry not found" });
+				throw fail("NOT_FOUND", "Entry not found");
 			const entry = await ctx.campaignLore
 				.readEntry(input.campaignId, input.path)
 				.catch(() => {
-					throw new TRPCError({
-						code: "NOT_FOUND",
-						message: "Entry not found",
-					});
+					throw fail("NOT_FOUND", "Entry not found");
 				});
 			return { title: entry.frontmatter.title, body: entry.body };
 		}),
