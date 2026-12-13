@@ -276,6 +276,19 @@
     color: var(--gold);
   }
 
+  /* Title backdrop for the logged-out screens: night with a warm glow and a
+     faint vignette. CSS only, no bitmap art. */
+  .title-backdrop {
+    background-color: var(--night);
+    background-image:
+      radial-gradient(
+        60% 50% at 50% 28%,
+        color-mix(in srgb, var(--gold) 16%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(120% 90% at 50% 120%, var(--leather), transparent 60%);
+  }
+
   /* Gold-gradient lettering for showcase titles. */
   .gilt {
     background: linear-gradient(180deg, #f6dd92, #c9a24a 55%, #8f6e2c);

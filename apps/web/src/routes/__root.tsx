@@ -40,6 +40,8 @@ declare module "@tanstack/react-router" {
 	interface StaticDataRouteOption {
 		/** Render the compact-height top bar (Author workspace). */
 		compactShell?: boolean;
+		/** Logged-out screens: no top bar, they carry their own footer. */
+		bareShell?: boolean;
 	}
 }
 
@@ -74,15 +76,22 @@ function RootComponent() {
 	const compactShell = useMatches({
 		select: (matches) => matches.some((m) => m.staticData.compactShell),
 	});
+	const bareShell = useMatches({
+		select: (matches) => matches.some((m) => m.staticData.bareShell),
+	});
 	return (
 		<>
 			<HeadContent />
 			{/* minmax(0,1fr): an implicit auto column would grow to the header's
 			    min-content (nowrap name and legal link) and overflow phones. */}
-			<div className="grid h-svh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
-				<Header compact={compactShell} />
+			{bareShell ? (
 				<Outlet />
-			</div>
+			) : (
+				<div className="grid h-svh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
+					<Header compact={compactShell} />
+					<Outlet />
+				</div>
+			)}
 			<Toaster richColors />
 			{Devtools && (
 				<Suspense>
