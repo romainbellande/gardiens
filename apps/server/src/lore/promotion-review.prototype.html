@@ -1,0 +1,667 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Not production code.
+  Ticket: "Author editor and Promotion review" (romainbellande/gardiens#12), map #3.
+  Question: does chunk-level Promotion (Campaign → World), together with automatic
+  Inheritance (World → Campaigns, Campaign wins conflicts), behave the way an Author expects?
+  Open by double-click. Everything lives in memory.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Promotion review prototype</title>
+<style>
+  :root { color-scheme: light; --ink:#1d1f23; --muted:#6b7079; --line:#e3e5e8; --bg:#fafafa; --card:#fff; --accent:#2f5fd0; --accent-soft:#e8eefc; --add:#e7f5ea; --del:#fbeaea; --warn:#fff4dc; --warn-ink:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:24px 32px 8px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  h3 { font-size:13px; margin:0 0 6px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  p { margin:0 0 8px; }
+  .muted { color:var(--muted); }
+  .small { font-size:12px; }
+  main { display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap:20px; padding:12px 32px 40px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button { font:inherit; font-size:13px; color:var(--ink); border:1px solid var(--line); background:#fff; border-radius:7px; padding:5px 10px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; padding:0 32px; border-bottom:1px solid var(--line); }
+  .tab { border:none; border-bottom:2px solid transparent; border-radius:0; background:none; padding:8px 10px; }
+  .tab.on { border-bottom-color:var(--accent); color:var(--accent); font-weight:600; }
+  .panel { padding:16px 32px 0; }
+  .steps { display:flex; flex-direction:column; gap:6px; margin-top:10px; max-width:820px; }
+  .steps button { text-align:left; }
+  .steps button.done { background:var(--accent-soft); border-color:var(--accent-soft); color:var(--muted); }
+  .steps button.next { border-color:var(--accent); font-weight:600; }
+  .repo { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; }
+  @media (max-width: 800px) { .repo { grid-template-columns: 1fr; } }
+  .repo .card { margin:0; }
+  .commits { list-style:none; padding:0; margin:8px 0 0; font-size:12px; }
+  .commits li { padding:2px 0; border-top:1px dashed var(--line); }
+  .cid { font-family: ui-monospace, monospace; font-size:11px; background:#f0f1f3; padding:0 4px; border-radius:4px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
+  td.cell { cursor:pointer; }
+  td.cell:hover { background:var(--accent-soft); }
+  td.sel { outline:2px solid var(--accent); outline-offset:-2px; }
+  .path { font-family: ui-monospace, monospace; font-size:12px; }
+  .badge { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px; background:#eef0f2; color:var(--muted); white-space:nowrap; }
+  .badge.clean { background:var(--add); color:#1d6b33; }
+  .badge.conflict, .badge.flag { background:var(--warn); color:var(--warn-ink); }
+  .badge.new { background:var(--accent-soft); color:var(--accent); }
+  .badge.inworld { background:#eef0f2; color:var(--muted); }
+  textarea { background:#fff; color:var(--ink); width:100%; font: 12px/1.45 ui-monospace, monospace; border:1px solid var(--line); border-radius:7px; padding:8px; }
+  .lines { font: 12px/1.45 ui-monospace, monospace; white-space:pre-wrap; margin:0; border-radius:6px; overflow:hidden; border:1px solid var(--line); }
+  .lines div { padding:1px 8px; }
+  .lines .add { background:var(--add); }
+  .lines .del { background:var(--del); text-decoration: line-through; color:#8a3a3a; }
+  .lines .ctx { color:var(--muted); }
+  .lines .empty { color:var(--muted); font-style:italic; }
+  .three { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:8px; margin:8px 0; }
+  .chunk { border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px; }
+  .chunk.conflict { border-color:#f0d49a; }
+  .events { margin:0; padding-left:18px; }
+  .events li { margin-bottom:4px; }
+  .flag { border:1px solid #f0d49a; background:#fffbf1; border-radius:8px; padding:10px; margin-bottom:10px; }
+  .closed { opacity:.6; }
+  label { cursor:pointer; }
+  .assume { background:var(--warn); color:var(--warn-ink); border-radius:8px; padding:8px 12px; margin:8px 0 0; font-size:13px; max-width:980px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Promotion review: prototype</h1>
+  <p class="muted">Throwaway prototype for the ticket <em>Author editor and Promotion review</em>.</p>
+  <p style="max-width:980px"><strong>The question:</strong> a World is copied into Campaigns. Between Rounds, World changes flow into each Campaign automatically (<strong>Inheritance</strong>); where the Campaign changed the same text, the Campaign wins and an Author is told. In the other direction an Author picks <strong>chunks</strong> of a Campaign's changes and brings them back into the World as one commit (<strong>Promotion</strong>), which then reaches the other Campaigns through Inheritance. Does that feel right once you push real cases through it?</p>
+  <div class="assume"><strong>Assumptions made here:</strong> a chunk is a run of changed lines in one Lore Entry, or a whole new Entry. Two changes conflict when they touch the same or neighbouring lines (as in git). Deleting and renaming Entries are not modelled. The Lore text is French, as in the game.</div>
+</header>
+<nav class="tabs" id="tabs"></nav>
+<section class="panel" id="panel"></section>
+<main>
+  <div id="left"></div>
+  <div id="right"></div>
+</main>
+
+<!-- ===================== The logic (pure; no DOM) ===================== -->
+<script id="lore-logic">
+const Lore = (() => {
+  // ---------- Lines and diffs ----------
+  const NOT_PROMOTED = ["journal/", "campaign/"];
+  const split = (t) => (t == null || t === "" ? [] : t.split("\n"));
+  const join = (ls) => ls.join("\n");
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const promotable = (path) => !NOT_PROMOTED.some((p) => path.startsWith(p));
+
+  // A hunk replaces base lines [start, end) with `lines`.
+  function diff(a, b) {
+    const n = a.length, m = b.length;
+    const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--)
+        L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const hunks = [];
+    let i = 0, j = 0, cur = null;
+    while (i < n || j < m) {
+      if (i < n && j < m && a[i] === b[j]) { if (cur) { hunks.push(cur); cur = null; } i++; j++; }
+      else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { cur ??= { start: i, end: i, lines: [] }; cur.lines.push(b[j]); j++; }
+      else { cur ??= { start: i, end: i, lines: [] }; cur.end = i + 1; i++; }
+    }
+    if (cur) hunks.push(cur);
+    return hunks;
+  }
+
+  function apply(base, hunks) {
+    const out = [];
+    let pos = 0;
+    for (const h of [...hunks].sort((x, y) => x.start - y.start)) { out.push(...base.slice(pos, h.start), ...h.lines); pos = h.end; }
+    out.push(...base.slice(pos));
+    return out;
+  }
+
+  // Text of base lines [s, e) after applying the given hunks (all inside [s, e)).
+  function region(base, hunks, s, e) {
+    const out = [];
+    let pos = s;
+    for (const h of [...hunks].sort((x, y) => x.start - y.start)) { out.push(...base.slice(pos, h.start), ...h.lines); pos = h.end; }
+    out.push(...base.slice(pos, e));
+    return out;
+  }
+
+  // Same or neighbouring lines: a conflict, as git would say.
+  const touches = (x, y) => x.start <= y.end && y.start <= x.end;
+
+  // Group Campaign hunks and World hunks that touch each other.
+  function clusters(campaignHunks, worldHunks) {
+    const items = [
+      ...campaignHunks.map((h) => ({ h, side: "c" })),
+      ...worldHunks.map((h) => ({ h, side: "w" })),
+    ].sort((x, y) => x.h.start - y.h.start || x.h.end - y.h.end);
+    const out = [];
+    let cur = null;
+    for (const it of items) {
+      if (cur && it.h.start <= cur.e) { cur.e = Math.max(cur.e, it.h.end); cur[it.side].push(it.h); }
+      else { cur = { s: it.h.start, e: it.h.end, c: [], w: [] }; cur[it.side].push(it.h); out.push(cur); }
+    }
+    return out;
+  }
+
+  // ---------- Inheritance: World → Campaign, Campaign wins ----------
+  // B = World files when the Campaign last inherited, C = Campaign now, W = World now.
+  function inherit(B, C, W) {
+    const files = { ...C };
+    const flags = [];
+    for (const p of new Set([...Object.keys(B), ...Object.keys(W)])) {
+      const b = B[p], c = C[p], w = W[p];
+      if (w === b || w === undefined) continue; // unchanged in the World (World deletes are not modelled)
+      if (b === undefined) { // a new Entry in the World
+        if (c === undefined) files[p] = w;
+        else if (c !== w) flags.push({ path: p, baseLines: [], worldLines: split(w), campaignLines: split(c) });
+        continue;
+      }
+      if (c === undefined) { flags.push({ path: p, baseLines: split(b), worldLines: split(w), campaignLines: [] }); continue; }
+      const bl = split(b);
+      const ch = diff(bl, split(c)), wh = diff(bl, split(w));
+      const take = [];
+      for (const k of clusters(ch, wh)) {
+        if (!k.w.length) continue;
+        if (!k.c.length) { take.push(...k.w); continue; }
+        const cr = region(bl, k.c, k.s, k.e), wr = region(bl, k.w, k.s, k.e);
+        if (!same(cr, wr)) flags.push({ path: p, baseLines: bl.slice(k.s, k.e), worldLines: wr, campaignLines: cr });
+      }
+      files[p] = join(apply(bl, [...ch, ...take]));
+    }
+    return { files, flags };
+  }
+
+  // ---------- Promotion: Campaign → World, by chunk ----------
+  function chunks(B, C, W) {
+    const out = [];
+    const notOffered = [];
+    for (const p of Object.keys(C).sort()) {
+      const b = B[p], c = C[p], w = W[p];
+      if (c === b) continue;
+      if (!promotable(p)) { notOffered.push(p); continue; }
+      if (b === undefined) {
+        out.push({ path: p, newEntry: true, s: 0, e: 0, baseLines: [], campaignLines: split(c), worldLines: split(w),
+          status: w === undefined ? "clean" : w === c ? "in-world" : "conflict" });
+        continue;
+      }
+      const bl = split(b);
+      const ch = diff(bl, split(c)), wh = w === undefined ? [] : diff(bl, split(w));
+      for (const k of clusters(ch, wh)) {
+        if (!k.c.length) continue;
+        const cr = region(bl, k.c, k.s, k.e), wr = region(bl, k.w, k.s, k.e);
+        out.push({ path: p, newEntry: false, s: k.s, e: k.e, baseLines: bl.slice(k.s, k.e), campaignLines: cr, worldLines: wr,
+          status: !k.w.length ? "clean" : same(cr, wr) ? "in-world" : "conflict" });
+      }
+    }
+    // A chunk's identity, used for "Not for the World": its Entry plus what it changes, not its line numbers.
+    return { list: out.map((k) => ({ ...k, key: `${k.path}::${join(k.baseLines)}::${join(k.campaignLines)}` })), notOffered };
+  }
+
+  // picks: [{ chunk, lines }] where lines is the text to put in the World for that chunk.
+  function promote(B, W, picks) {
+    const files = { ...W };
+    const byPath = new Map();
+    for (const pk of picks) byPath.set(pk.chunk.path, [...(byPath.get(pk.chunk.path) || []), pk]);
+    for (const [p, ps] of byPath) {
+      if (ps[0].chunk.newEntry) { files[p] = join(ps[0].lines); continue; }
+      const bl = split(B[p]);
+      const regions = ps.map((x) => ({ start: x.chunk.s, end: x.chunk.e, lines: x.lines }));
+      const keep = (W[p] === undefined ? [] : diff(bl, split(W[p]))).filter((h) => !regions.some((r) => touches(h, r)));
+      files[p] = join(apply(bl, [...keep, ...regions]));
+    }
+    return files;
+  }
+
+  // ---------- Small text helpers ----------
+  function replaceBlock(text, from, to) {
+    const ls = split(text);
+    if (!from.length) return null;
+    for (let i = 0; i + from.length <= ls.length; i++)
+      if (same(ls.slice(i, i + from.length), from)) return join([...ls.slice(0, i), ...to, ...ls.slice(i + from.length)]);
+    return null;
+  }
+
+  function applyOps(files, ops, who, ev) {
+    const out = { ...files };
+    for (const op of ops) {
+      if (op.create !== undefined) { if (out[op.path] === undefined) out[op.path] = op.create; continue; }
+      if (op.text !== undefined) { out[op.path] = op.text; continue; }
+      const t = out[op.path];
+      if (t === undefined) { ev.push(`${who} could not find ${op.path}.`); continue; }
+      const ls = split(t);
+      if (op.append !== undefined) ls.push(op.append);
+      else {
+        const i = ls.findIndex((l) => l.startsWith(op.startsWith));
+        if (i < 0) { ev.push(`${who} could not find the line “${op.startsWith}…” in ${op.path}, so skipped that edit.`); continue; }
+        ls[i] = op.line;
+      }
+      out[op.path] = join(ls);
+    }
+    return out;
+  }
+
+  // ---------- Repositories ----------
+  const head = (repo) => repo.commits[repo.commits.length - 1].files;
+  function commit(repo, author, msg, files, ev) {
+    const prev = head(repo);
+    const changed = [...new Set([...Object.keys(prev), ...Object.keys(files)])].filter((p) => prev[p] !== files[p]).sort();
+    if (!changed.length) return null;
+    const c = { id: repo.prefix + repo.commits.length, author, msg, files, changed };
+    repo.commits.push(c);
+    ev.push(`${repo.name}: new commit ${c.id} by ${author} (“${msg}”), changing ${changed.join(", ")}.`);
+    return c;
+  }
+
+  // ---------- Seed data ----------
+  const fm = (title, summary, extra = "") => `---\ntitle: ${title}\nsummary: ${summary}\n${extra}---`;
+  const WORLD = {
+    "overview.md": `${fm("Les Marches d'Ombrelande", "Une marche frontalière brumeuse, entre forêt et duché.", "protected: true\n")}\nLes Marches sont une terre de brume et de bûcherons.\nLe ton est sombre mais jamais désespéré.`,
+    "npcs/aldric-le-forgeron.md": `${fm("Aldric le forgeron", "Forgeron bourru de Valbrume.")}\nAldric tient la forge de Valbrume.\nIl a perdu sa fille lors de l'hiver noir.\nIl se méfie des mages.\nIl parle peu et boit trop.\nIl vend des armes de qualité.\nOn dit qu'il a servi dans la garde du duc.`,
+    "places/valbrume.md": `${fm("Valbrume", "Village de bûcherons au nord des Marches.")}\nValbrume est un village de bûcherons au bord de la forêt.\nSes maisons sont bâties sur pilotis à cause des crues.\nLe pont de pierre est le seul passage vers le nord.\nLes gardes du duc y passent chaque printemps.\nL'auberge du Sanglier Roux accueille les voyageurs.`,
+    "journal/places/valbrume.md": `---\ntitle: Valbrume\nsummary: Ce que tout le monde sait de Valbrume.\n---\nUn village de bûcherons au bord de la forêt.`,
+  };
+  const SO_FAR = `${fm("La campagne jusqu'ici", "Résumé de la Campagne.")}\nLe groupe arrive à Valbrume.`;
+  const MIRELLE = `${fm("Mirelle l'herboriste", "Herboriste de Valbrume qui soigne en secret les blessés de la forêt.")}\nMirelle vit à l'écart, près du moulin.\nElle connaît chaque plante de la forêt.\nElle cache un loup blessé dans sa grange.`;
+
+  const GM_ROUNDS = {
+    A: [
+      [
+        { path: "npcs/aldric-le-forgeron.md", startsWith: "Il se méfie des mages", line: "Il se méfie des mages, mais a accepté d'aider le groupe." },
+        { path: "npcs/aldric-le-forgeron.md", append: "Sa forge porte le symbole d'un marteau brisé." },
+        { path: "npcs/mirelle-l-herboriste.md", create: MIRELLE },
+        { path: "journal/npcs/le-forgeron.md", create: `---\ntitle: Le forgeron\nsummary: Un forgeron bourru.\n---\nUn forgeron bourru qui a accepté de nous aider.` },
+      ],
+      [
+        { path: "places/valbrume.md", startsWith: "Le pont de pierre", line: "Le pont de pierre s'est effondré ; le nord est coupé." },
+        { path: "places/valbrume.md", append: "Une source chaude coule derrière l'auberge." },
+        { path: "journal/places/valbrume.md", append: "Le pont s'est effondré pendant notre passage." },
+      ],
+      [
+        { path: "npcs/aldric-le-forgeron.md", startsWith: "Aldric tient", line: "Aldric est mort au pont effondré ; sa forge est fermée." },
+        { path: "npcs/aldric-le-forgeron.md", startsWith: "summary:", line: "summary: Forgeron de Valbrume, mort en défendant le pont." },
+        { path: "journal/npcs/le-forgeron.md", append: "Il est mort au pont en nous couvrant." },
+      ],
+    ],
+    B: [
+      [
+        { path: "places/valbrume.md", startsWith: "Le pont de pierre", line: "Le pont de pierre est tenu par des bandits qui exigent un péage." },
+        { path: "npcs/aldric-le-forgeron.md", startsWith: "Il vend des armes", line: "Il vend des armes de qualité, mais refuse de servir les étrangers." },
+      ],
+    ],
+  };
+
+  // Scripted Author edits, so walkthroughs are repeatable.
+  const AUTHOR_EDITS = {
+    "world-aldric": { where: "world", label: "World: an Author rewrites Aldric's opening line", ops: [{ path: "npcs/aldric-le-forgeron.md", startsWith: "Aldric tient", line: "Aldric tient la forge de Valbrume depuis trente ans ; on le dit le meilleur forgeron des Marches." }] },
+    "world-forest": { where: "world", label: "World: an Author names the forest near Valbrume", ops: [{ path: "places/valbrume.md", startsWith: "Valbrume est un village", line: "Valbrume est un village de bûcherons au bord de la forêt de Brumesombre." }] },
+    "world-hilde": { where: "world", label: "World: an Author gives the inn a landlady", ops: [{ path: "places/valbrume.md", startsWith: "L'auberge du Sanglier Roux", line: "L'auberge du Sanglier Roux accueille les voyageurs ; sa patronne, Hilde, sait tout." }] },
+    "a-aldric-death": { where: "A", label: "Campagne A: an Author rewrites Aldric's death line", ops: [{ path: "npcs/aldric-le-forgeron.md", startsWith: "Aldric est mort", line: "Aldric est mort au pont effondré en couvrant la fuite du groupe ; sa forge est fermée." }] },
+  };
+
+  function initial() {
+    const world = { id: "world", name: "World", prefix: "W", commits: [{ id: "W0", author: "Author", msg: "World created", files: { ...WORLD }, changed: Object.keys(WORLD) }] };
+    const camp = (id, name) => ({
+      id, name, prefix: id, base: 0, round: 0, flags: [], dismissed: [],
+      commits: [{ id: id + "0", author: "Server", msg: "Campaign started from World W0", files: { ...WORLD, "campaign/so-far.md": SO_FAR }, changed: ["campaign/so-far.md"] }],
+    });
+    return { world, campaigns: { A: camp("A", "Campagne A"), B: camp("B", "Campagne B") } };
+  }
+
+  // ---------- Views ----------
+  function campaignChunks(state, cid) {
+    const c = state.campaigns[cid];
+    return chunks(state.world.commits[c.base].files, head(c), head(state.world));
+  }
+
+  // ---------- Actions ----------
+  function runInheritance(s, c, ev) {
+    const last = s.world.commits.length - 1;
+    if (c.base === last) { ev.push(`${c.name}: no World changes to inherit.`); return; }
+    const from = s.world.commits[c.base].id, to = s.world.commits[last].id;
+    const r = inherit(s.world.commits[c.base].files, head(c), head(s.world));
+    commit(c, "Server", `Inheritance from World ${to}`, r.files, ev);
+    c.base = last;
+    for (const f of r.flags) {
+      c.flags.push({ id: `${c.id}-flag${c.flags.length + 1}`, ...f, worldCommit: to, beforeRound: c.round + 1, status: "open" });
+      ev.push(`${c.name}: Inheritance conflict in ${f.path}. The Campaign's text wins; flagged for an Author.`);
+    }
+    ev.push(`${c.name}: inherited World ${from} → ${to}${r.flags.length ? ` with ${r.flags.length} conflict(s) skipped` : ""}.`);
+  }
+
+  function step(state, action) {
+    const s = structuredClone(state);
+    const ev = [];
+    const c = action.campaign ? s.campaigns[action.campaign] : null;
+    switch (action.type) {
+      case "authorEdit": {
+        const e = AUTHOR_EDITS[action.edit];
+        const repo = e.where === "world" ? s.world : s.campaigns[e.where];
+        commit(repo, "Author", e.label.replace(/^[^:]+: /, ""), applyOps(head(repo), e.ops, "The Author", ev), ev);
+        break;
+      }
+      case "authorSave": {
+        const repo = action.repo === "world" ? s.world : s.campaigns[action.repo];
+        commit(repo, "Author", `Edit ${action.path}`, { ...head(repo), [action.path]: action.text }, ev);
+        break;
+      }
+      case "playRound": {
+        ev.push(`${c.name}: break before Round ${c.round + 1}. Inheritance runs first.`);
+        runInheritance(s, c, ev);
+        c.round += 1;
+        const ops = [...(GM_ROUNDS[c.id][c.round - 1] || []), { path: "campaign/so-far.md", append: `Round ${c.round} : le groupe poursuit sa route.` }];
+        commit(c, "Game Master", `${c.name}, Round ${c.round}`, applyOps(head(c), ops, "The Game Master", ev), ev);
+        break;
+      }
+      case "promote": {
+        const B = s.world.commits[c.base].files;
+        const { list } = chunks(B, head(c), head(s.world));
+        const picks = action.picks
+          .map((p) => ({ chunk: list.find((k) => k.key === p.key), lines: p.lines }))
+          .filter((p) => p.chunk && p.chunk.status !== "in-world");
+        if (!picks.length) { ev.push("Nothing selected to promote."); break; }
+        commit(s.world, "Author", `Promotion from ${c.name}: ${picks.length} chunk(s)`, promote(B, head(s.world), picks), ev);
+        if (action.writeBack) {
+          let files = { ...head(c) };
+          for (const p of picks) {
+            if (same(p.lines, p.chunk.campaignLines)) continue;
+            const t = p.chunk.newEntry ? join(p.lines) : replaceBlock(files[p.chunk.path], p.chunk.campaignLines, p.lines);
+            if (t == null) ev.push(`Could not write the resolution back into ${c.name}'s ${p.chunk.path}.`);
+            else files = { ...files, [p.chunk.path]: t };
+          }
+          commit(c, "Author", "Promotion resolution written back", files, ev);
+        }
+        break;
+      }
+      case "dismiss": c.dismissed.push(action.key); ev.push(`${c.name}: a chunk marked “Not for the World”. Promotion review stops offering it.`); break;
+      case "undismiss": c.dismissed = c.dismissed.filter((k) => k !== action.key); ev.push(`${c.name}: chunk offered again.`); break;
+      case "resolveFlag": {
+        const f = c.flags.find((x) => x.id === action.flag);
+        if (action.how === "keep") { f.status = "kept"; ev.push(`${c.name}: the Author keeps the Campaign's text in ${f.path}.`); break; }
+        const cur = head(c)[f.path];
+        const t = !f.campaignLines.length || (cur !== undefined && same(split(cur), f.campaignLines)) ? join(f.worldLines) : replaceBlock(cur, f.campaignLines, f.worldLines);
+        if (t == null) { ev.push(`${c.name}: the Campaign text has changed since the conflict, so the World's version can't be applied automatically. Edit the Entry by hand.`); break; }
+        commit(c, "Author", `Take the World's version in ${f.path}`, { ...head(c), [f.path]: t }, ev);
+        f.status = "took-world";
+        break;
+      }
+    }
+    return { state: s, events: ev };
+  }
+
+  return { initial, step, head, campaignChunks, split, join, same, AUTHOR_EDITS, diff, inherit, chunks, promote };
+})();
+</script>
+
+<!-- ===================== The page (throwaway shell) ===================== -->
+<script>
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const linesHtml = (ls, cls = "") => `<div class="lines">${ls.length ? ls.map((l) => `<div class="${cls}">${esc(l) || "&nbsp;"}</div>`).join("") : `<div class="empty">(nothing)</div>`}</div>`;
+
+let S = Lore.initial();
+let ui = { tab: "free", stepDone: 0, review: null, sel: {}, showDismissed: false, writeBack: false, view: { repo: "world", path: "npcs/aldric-le-forgeron.md" }, events: ["Start: a World with 4 Lore Entries; Campagne A and Campagne B both started from it (World W0)."] };
+
+function act(action) {
+  const r = Lore.step(S, action);
+  S = r.state;
+  ui.events = r.events.length ? r.events : ["(no change)"];
+  render();
+}
+function reset() { S = Lore.initial(); ui = { ...ui, review: null, sel: {}, showDismissed: false, writeBack: false, events: ["Reset to the starting World and two fresh Campaigns."] }; }
+
+function picksFor(cid, matchers) {
+  const { list } = Lore.campaignChunks(S, cid);
+  return matchers.map((m) => {
+    const k = list.find((x) => x.path === m.path && (!m.contains || Lore.join(x.campaignLines).includes(m.contains)));
+    if (!k) return null;
+    return { key: k.key, lines: m.lines ?? k.campaignLines };
+  }).filter(Boolean);
+}
+function chunkKey(cid, path, contains) {
+  const { list } = Lore.campaignChunks(S, cid);
+  return list.find((x) => x.path === path && Lore.join(x.campaignLines).includes(contains))?.key;
+}
+
+// ---------- Guided walkthroughs ----------
+const play = (cid) => ({ label: `${cid === "A" ? "Campagne A" : "Campagne B"} plays Round ${S.campaigns[cid].round + 1}`, run: () => act({ type: "playRound", campaign: cid }) });
+const SCENARIOS = [
+  {
+    id: "happy", title: "1 · Promote a new NPC",
+    desc: "The happy path. The Game Master invents an NPC and a detail about Aldric in Campagne A. The Author promotes those two, but not Aldric's in-story choice to help the group. Watch: Campagne B gets them at its next Round break, next to its own change to Aldric; the Journal and the Campaign Summary are never offered.",
+    steps: () => [
+      { label: "Campagne A plays Round 1", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Open Campagne A's Promotion review", run: () => { ui.review = "A"; ui.events = ["Opened Campagne A's Promotion review (right column)."]; render(); } },
+      { label: "Promote Mirelle and the broken-hammer detail, but not “agreed to help the group”", run: () => act({ type: "promote", campaign: "A", picks: picksFor("A", [{ path: "npcs/mirelle-l-herboriste.md" }, { path: "npcs/aldric-le-forgeron.md", contains: "marteau brisé" }]) }) },
+      { label: "Campagne B plays Round 1 (Inheritance runs first)", run: () => act({ type: "playRound", campaign: "B" }) },
+      { label: "Look at Aldric in Campagne B", run: () => { ui.view = { repo: "B", path: "npcs/aldric-le-forgeron.md" }; ui.events = ["Showing Aldric as Campagne B has him: World detail inherited, B's own change kept."]; render(); } },
+    ],
+  },
+  {
+    id: "inherit", title: "2 · Inheritance conflict",
+    desc: "Campagne A's Game Master kills Aldric. Meanwhile an Author rewrites Aldric's opening line in the World and names the forest. At A's next Round break the forest flows in, but Aldric's line collides: Campagne A wins and the conflict is flagged. Watch what happens when the Author keeps A's text: Aldric's death now shows up in Promotion review as a change the World could take.",
+    steps: () => [
+      { label: "Campagne A plays Round 1", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Campagne A plays Round 2", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Campagne A plays Round 3 (Aldric dies)", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: Lore.AUTHOR_EDITS["world-aldric"].label, run: () => act({ type: "authorEdit", edit: "world-aldric" }) },
+      { label: Lore.AUTHOR_EDITS["world-forest"].label, run: () => act({ type: "authorEdit", edit: "world-forest" }) },
+      { label: "Campagne A plays Round 4 (Inheritance: forest flows in, Aldric is flagged)", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "The Author keeps Campagne A's text for Aldric", run: () => { const f = S.campaigns.A.flags.find((x) => x.status === "open"); if (f) act({ type: "resolveFlag", campaign: "A", flag: f.id, how: "keep" }); } },
+      { label: "Open Campagne A's Promotion review", run: () => { ui.review = "A"; ui.events = ["Opened Campagne A's Promotion review. Aldric's death is offered as a clean change to the World."]; render(); } },
+    ],
+  },
+  {
+    id: "promo-conflict", title: "3 · Promotion conflict",
+    desc: "Campagne A's Game Master adds a hot spring behind the inn. Before A's next break, an Author gives the inn a landlady in the World, on the line next to it. Promotion review shows a conflict; the Author writes a version with both. Watch: at A's next break that same Author-approved text collides with A's own text, so A is flagged and never gets the landlady. Then restart, tick “Also write the resolved text into the Campaign” before promoting, and compare.",
+    steps: () => [
+      { label: "Campagne A plays Round 1", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Campagne A plays Round 2 (bridge collapses, hot spring)", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: Lore.AUTHOR_EDITS["world-hilde"].label, run: () => act({ type: "authorEdit", edit: "world-hilde" }) },
+      { label: "Open Campagne A's Promotion review (see the conflict on the inn)", run: () => { ui.review = "A"; ui.events = ["Opened Campagne A's Promotion review. The hot spring conflicts with the World's new inn line."]; render(); } },
+      { label: "Promote the hot spring with the Author's merged text (inn with Hilde + hot spring)", run: () => act({ type: "promote", campaign: "A", writeBack: ui.writeBack, picks: picksFor("A", [{ path: "places/valbrume.md", contains: "source chaude", lines: ["L'auberge du Sanglier Roux accueille les voyageurs ; sa patronne, Hilde, sait tout.", "Une source chaude coule derrière l'auberge."] }]) }) },
+      { label: "Campagne A plays Round 3 (Inheritance)", run: () => act({ type: "playRound", campaign: "A" }) },
+    ],
+  },
+  {
+    id: "other", title: "4 · Promotion meets a Campaign that disagrees",
+    desc: "In Campagne A the bridge collapses; in Campagne B bandits hold it. The Author promotes A's collapse and the hot spring into the World. Watch: at B's next break the hot spring flows in, but B's bandits win over the World's collapsed bridge and B's Author is told. Is that the right default for a Campaign that never asked for the change?",
+    steps: () => [
+      { label: "Campagne A plays Round 1", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Campagne A plays Round 2 (bridge collapses, hot spring)", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Campagne B plays Round 1 (bandits on the bridge)", run: () => act({ type: "playRound", campaign: "B" }) },
+      { label: "Promote A's collapsed bridge and hot spring", run: () => { ui.review = "A"; act({ type: "promote", campaign: "A", picks: picksFor("A", [{ path: "places/valbrume.md", contains: "effondré" }, { path: "places/valbrume.md", contains: "source chaude" }]) }); } },
+      { label: "Campagne B plays Round 2 (Inheritance)", run: () => act({ type: "playRound", campaign: "B" }) },
+    ],
+  },
+  {
+    id: "dismiss", title: "5 · “Not for the World”",
+    desc: "Aldric's death belongs to Campagne A's story, not to the World. Over a years-long Campaign, such changes pile up in Promotion review unless the Author can say no. Watch: the dismissed chunk stays hidden while nothing touches it, then comes back once an Author rewords the line. Should a “no” stick to the Entry's region instead?",
+    steps: () => [
+      { label: "Campagne A plays Round 1", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Campagne A plays Round 2", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Campagne A plays Round 3 (Aldric dies)", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: "Open Campagne A's Promotion review", run: () => { ui.review = "A"; ui.events = ["Opened Campagne A's Promotion review."]; render(); } },
+      { label: "Mark Aldric's death “Not for the World”", run: () => act({ type: "dismiss", campaign: "A", key: chunkKey("A", "npcs/aldric-le-forgeron.md", "Aldric est mort") }) },
+      { label: "Campagne A plays Round 4 (the chunk stays hidden)", run: () => act({ type: "playRound", campaign: "A" }) },
+      { label: Lore.AUTHOR_EDITS["a-aldric-death"].label + " (the chunk comes back)", run: () => act({ type: "authorEdit", edit: "a-aldric-death" }) },
+    ],
+  },
+];
+
+// ---------- Rendering ----------
+function render() {
+  renderTabs(); renderPanel(); renderLeft(); renderRight();
+}
+
+function renderTabs() {
+  const tabs = [{ id: "free", title: "Free play" }, ...SCENARIOS];
+  document.getElementById("tabs").innerHTML = tabs.map((t) => `<button class="tab ${ui.tab === t.id ? "on" : ""}" data-tab="${t.id}">${esc(t.title)}</button>`).join("");
+}
+
+function renderPanel() {
+  const el = document.getElementById("panel");
+  if (ui.tab === "free") {
+    const camp = (cid) => `<div class="row"><strong style="width:110px">${S.campaigns[cid].name}</strong>
+      <button data-act="play" data-c="${cid}">Play Round ${S.campaigns[cid].round + 1}</button>
+      <button data-act="review" data-c="${cid}">Open Promotion review</button></div>`;
+    el.innerHTML = `<div class="card"><h2>Free play</h2>
+      <div class="row" style="margin-bottom:8px"><strong style="width:110px">World</strong>
+        ${Object.entries(Lore.AUTHOR_EDITS).filter(([, e]) => e.where === "world").map(([k, e]) => `<button data-act="edit" data-k="${k}">${esc(e.label.replace("World: ", ""))}</button>`).join("")}</div>
+      ${camp("A")}<div style="height:8px"></div>${camp("B")}
+      <p class="small muted" style="margin-top:10px">Playing a Round first runs Inheritance (the break between Rounds), then the Game Master's scripted Chronicle. You can also edit any Entry as an Author: click a cell in the Entries table.
+      <button data-act="reset" style="margin-left:8px">Reset everything</button></p></div>`;
+    return;
+  }
+  const sc = SCENARIOS.find((s) => s.id === ui.tab);
+  const steps = sc.steps();
+  el.innerHTML = `<div class="card"><h2>${esc(sc.title)}</h2><p style="max-width:900px">${esc(sc.desc)}</p>
+    <div class="steps">${steps.map((st, i) => `<button data-step="${i}" class="${i < ui.stepDone ? "done" : i === ui.stepDone ? "next" : ""}" ${i !== ui.stepDone ? "disabled" : ""}>${i + 1}. ${esc(st.label)}</button>`).join("")}</div>
+    <div class="row" style="margin-top:10px"><button data-act="restart">Restart this scenario</button>${ui.stepDone >= steps.length ? `<span class="muted small">Done. Free-play buttons still work from here.</span>` : ""}</div></div>`;
+}
+
+function repoCard(repo, isWorld) {
+  const behind = !isWorld ? S.world.commits.length - 1 - repo.base : 0;
+  const open = !isWorld ? repo.flags.filter((f) => f.status === "open").length : 0;
+  return `<div class="card"><h2>${esc(repo.name)}</h2>
+    ${isWorld ? `<p class="small muted">${S.world.commits.length} commits</p>` :
+      `<p class="small">Rounds played: <strong>${repo.round}</strong><br>Inherited up to <span class="cid">${S.world.commits[repo.base].id}</span>${behind ? ` <span class="badge">World is ${behind} commit${behind > 1 ? "s" : ""} ahead</span>` : ""}
+      ${open ? `<br><span class="badge flag">⚑ ${open} waiting for an Author</span>` : ""}</p>`}
+    <ul class="commits">${repo.commits.slice(-6).reverse().map((c) => `<li><span class="cid">${c.id}</span> ${esc(c.author)}: ${esc(c.msg)}</li>`).join("")}</ul></div>`;
+}
+
+function cellStatus(cid, p) {
+  const c = Lore.head(S.campaigns[cid])[p], w = Lore.head(S.world)[p];
+  const flagged = S.campaigns[cid].flags.some((f) => f.path === p && f.status === "open");
+  let txt;
+  if (c === undefined) txt = `<span class="muted">—</span>`;
+  else if (w === undefined) txt = p.startsWith("campaign/") ? `<span class="muted">Campaign only</span>` : `<span class="badge new">new here</span>`;
+  else if (c === w) txt = `<span class="muted">same as World</span>`;
+  else txt = `<span class="badge">differs</span>`;
+  return txt + (flagged ? ` <span class="badge flag">⚑</span>` : "");
+}
+
+function renderLeft() {
+  const paths = [...new Set([S.world, S.campaigns.A, S.campaigns.B].flatMap((r) => Object.keys(Lore.head(r))))].sort();
+  const sel = (repo, p) => (ui.view.repo === repo && ui.view.path === p ? "sel" : "");
+  const v = ui.view;
+  const vRepo = v.repo === "world" ? S.world : S.campaigns[v.repo];
+  const vText = Lore.head(vRepo)[v.path];
+  document.getElementById("left").innerHTML = `
+    <h3>Current state</h3>
+    <div class="repo">${repoCard(S.world, true)}${repoCard(S.campaigns.A)}${repoCard(S.campaigns.B)}</div>
+    <div class="card" style="margin-top:16px"><h2>Lore Entries</h2>
+      <table><tr><th>Entry</th><th>World</th><th>Campagne A</th><th>Campagne B</th></tr>
+      ${paths.map((p) => `<tr><td class="path">${esc(p)}</td>
+        <td class="cell ${sel("world", p)}" data-view="world" data-p="${esc(p)}">${Lore.head(S.world)[p] === undefined ? `<span class="muted">—</span>` : "present"}</td>
+        <td class="cell ${sel("A", p)}" data-view="A" data-p="${esc(p)}">${cellStatus("A", p)}</td>
+        <td class="cell ${sel("B", p)}" data-view="B" data-p="${esc(p)}">${cellStatus("B", p)}</td></tr>`).join("")}
+      </table>
+      <p class="small muted" style="margin-top:6px">Click a cell to read or edit that Entry as an Author. ⚑ marks an open Inheritance conflict.</p>
+    </div>
+    <div class="card"><h2><span class="path">${esc(v.path)}</span> <span class="muted" style="font-weight:400">in ${esc(vRepo.name)}</span></h2>
+      ${vText === undefined ? `<p class="muted">This Entry doesn't exist here.</p>` :
+        `<textarea id="editor" rows="${Math.max(8, Lore.split(vText).length + 1)}">${esc(vText)}</textarea>
+         <div class="row" style="margin-top:6px"><button data-act="save">Save as Author (one commit)</button></div>`}
+    </div>`;
+}
+
+function renderRight() {
+  const flagsHtml = ["A", "B"].flatMap((cid) => S.campaigns[cid].flags.map((f) => ({ f, cid }))).reverse().map(({ f, cid }) => `
+    <div class="flag ${f.status !== "open" ? "closed" : ""}">
+      <div class="row"><strong>${esc(S.campaigns[cid].name)}</strong><span class="path">${esc(f.path)}</span>
+        <span class="badge flag">${f.status === "open" ? "Inheritance conflict" : f.status === "kept" ? "kept the Campaign's text" : "took the World's text"}</span></div>
+      <p class="small muted">World ${esc(f.worldCommit)} changed text that this Campaign had also changed. It was skipped before Round ${f.beforeRound}.</p>
+      <div class="three"><div><h3>Before</h3>${linesHtml(f.baseLines, "ctx")}</div><div><h3>World wants</h3>${linesHtml(f.worldLines)}</div><div><h3>Campaign has</h3>${linesHtml(f.campaignLines)}</div></div>
+      ${f.status === "open" ? `<div class="row"><button data-act="keep" data-c="${cid}" data-f="${f.id}">Keep the Campaign's text</button><button data-act="takeworld" data-c="${cid}" data-f="${f.id}">Take the World's text</button></div>` : ""}
+    </div>`).join("");
+
+  document.getElementById("right").innerHTML = `
+    <div class="card"><h2>What just happened</h2><ul class="events">${ui.events.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>
+    ${ui.review ? reviewHtml(ui.review) : ""}
+    <div class="card"><h2>Waiting for an Author</h2>${flagsHtml || `<p class="muted">No Inheritance conflicts yet.</p>`}</div>`;
+}
+
+function reviewHtml(cid) {
+  const c = S.campaigns[cid];
+  const { list, notOffered } = Lore.campaignChunks(S, cid);
+  const shown = list.filter((k) => ui.showDismissed || !c.dismissed.includes(k.key));
+  const hiddenCount = list.length - shown.length;
+  const selCount = list.filter((k) => ui.sel[k.key]?.on && k.status !== "in-world").length;
+  const chunkHtml = (k) => {
+    const s = ui.sel[k.key] || {};
+    const dismissed = c.dismissed.includes(k.key);
+    const badge = k.status === "in-world" ? `<span class="badge inworld">already in the World</span>` : k.status === "conflict" ? `<span class="badge conflict">conflict: the World changed this too</span>` : k.newEntry ? `<span class="badge new">new Entry</span>` : `<span class="badge clean">clean</span>`;
+    const body = k.status === "conflict"
+      ? `<div class="three"><div><h3>When ${esc(c.name)} last inherited</h3>${linesHtml(k.baseLines, "ctx")}</div><div><h3>World now</h3>${linesHtml(k.worldLines)}</div><div><h3>${esc(c.name)}</h3>${linesHtml(k.campaignLines)}</div></div>
+         <div class="row small"><strong>Put in the World:</strong>
+           ${["campaign", "world", "custom"].map((o) => `<label><input type="radio" name="r-${esc(k.key)}" data-choice="${o}" data-key="${esc(k.key)}" ${(s.choice || "campaign") === o ? "checked" : ""}> ${o === "campaign" ? `${esc(c.name)}'s text` : o === "world" ? "the World's text" : "my own text"}</label>`).join("")}</div>
+         ${(s.choice === "custom") ? `<textarea data-custom="${esc(k.key)}" rows="3" style="margin-top:6px">${esc(s.custom ?? Lore.join(k.campaignLines))}</textarea>` : ""}`
+      : k.newEntry ? linesHtml(k.campaignLines, "add")
+      : `<div class="lines">${k.baseLines.map((l) => `<div class="del">${esc(l) || "&nbsp;"}</div>`).join("")}${k.campaignLines.map((l) => `<div class="add">${esc(l) || "&nbsp;"}</div>`).join("")}</div>`;
+    return `<div class="chunk ${k.status}">
+      <div class="row" style="margin-bottom:6px"><label><input type="checkbox" data-pick="${esc(k.key)}" ${s.on ? "checked" : ""} ${k.status === "in-world" ? "disabled" : ""}> <span class="path">${esc(k.path)}</span></label> ${badge}
+        <span style="flex:1"></span>${dismissed ? `<button data-act="undismiss" data-key="${esc(k.key)}">Offer again</button>` : k.status !== "in-world" ? `<button data-act="dismiss" data-key="${esc(k.key)}">Not for the World</button>` : ""}</div>
+      ${body}</div>`;
+  };
+  return `<div class="card"><h2>Promotion review: ${esc(c.name)} → World</h2>
+    <p class="small muted">Changes ${esc(c.name)} made since it last inherited (World <span class="cid">${S.world.commits[c.base].id}</span>), compared with the World now (<span class="cid">${S.world.commits.at(-1).id}</span>).</p>
+    ${shown.map(chunkHtml).join("") || `<p class="muted">Nothing to offer.</p>`}
+    ${notOffered.length ? `<p class="small muted">Never offered: ${notOffered.map((p) => `<span class="path">${esc(p)}</span>`).join(", ")} (Journal and Campaign-only Entries).</p>` : ""}
+    <div class="row small" style="margin:8px 0">
+      <label><input type="checkbox" data-act="toggleDismissed" ${ui.showDismissed ? "checked" : ""}> Show chunks marked “Not for the World” (${c.dismissed.length})</label>
+      ${hiddenCount ? `<span class="muted">${hiddenCount} hidden</span>` : ""}
+      <label><input type="checkbox" data-act="toggleWriteBack" ${ui.writeBack ? "checked" : ""}> Also write the resolved text into the Campaign</label>
+    </div>
+    <div class="row"><button class="primary" data-act="promote" data-c="${cid}" ${selCount ? "" : "disabled"}>Promote ${selCount} chunk${selCount === 1 ? "" : "s"} as one World commit</button>
+      <button data-act="closeReview">Close</button></div></div>`;
+}
+
+// ---------- Events ----------
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tab],[data-step],[data-act],[data-view]");
+  if (!t || t.tagName === "INPUT") return;
+  if (t.dataset.tab) { ui.tab = t.dataset.tab; ui.stepDone = 0; if (ui.tab !== "free") reset(); render(); return; }
+  if (t.dataset.step !== undefined) { const sc = SCENARIOS.find((s) => s.id === ui.tab); const st = sc.steps()[+t.dataset.step]; ui.stepDone++; st.run(); render(); return; }
+  if (t.dataset.view) { ui.view = { repo: t.dataset.view, path: t.dataset.p }; render(); return; }
+  const a = t.dataset.act, cid = t.dataset.c;
+  if (a === "play") act({ type: "playRound", campaign: cid });
+  else if (a === "review") { ui.review = cid; render(); }
+  else if (a === "closeReview") { ui.review = null; render(); }
+  else if (a === "edit") act({ type: "authorEdit", edit: t.dataset.k });
+  else if (a === "reset") { reset(); render(); }
+  else if (a === "restart") { reset(); ui.stepDone = 0; render(); }
+  else if (a === "save") act({ type: "authorSave", repo: ui.view.repo, path: ui.view.path, text: document.getElementById("editor").value });
+  else if (a === "dismiss") act({ type: "dismiss", campaign: ui.review, key: t.dataset.key });
+  else if (a === "undismiss") act({ type: "undismiss", campaign: ui.review, key: t.dataset.key });
+  else if (a === "keep" || a === "takeworld") act({ type: "resolveFlag", campaign: cid, flag: t.dataset.f, how: a === "keep" ? "keep" : "world" });
+  else if (a === "promote") {
+    const { list } = Lore.campaignChunks(S, cid);
+    const picks = list.filter((k) => ui.sel[k.key]?.on && k.status !== "in-world").map((k) => {
+      const s = ui.sel[k.key];
+      const lines = k.status !== "conflict" ? k.campaignLines : s.choice === "world" ? k.worldLines : s.choice === "custom" ? Lore.split(s.custom ?? Lore.join(k.campaignLines)) : k.campaignLines;
+      return { key: k.key, lines };
+    });
+    act({ type: "promote", campaign: cid, picks, writeBack: ui.writeBack });
+  }
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.pick) { ui.sel[t.dataset.pick] = { ...ui.sel[t.dataset.pick], on: t.checked }; render(); }
+  else if (t.dataset.choice) { ui.sel[t.dataset.key] = { ...ui.sel[t.dataset.key], choice: t.dataset.choice }; render(); }
+  else if (t.dataset.act === "toggleDismissed") { ui.showDismissed = t.checked; render(); }
+  else if (t.dataset.act === "toggleWriteBack") { ui.writeBack = t.checked; render(); }
+});
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.dataset.custom) ui.sel[t.dataset.custom] = { ...ui.sel[t.dataset.custom], custom: t.value };
+});
+render();
+</script>
+</body>
+</html>
