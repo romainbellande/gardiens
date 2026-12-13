@@ -106,6 +106,7 @@ export const roundRouter = router({
 				.playRound({
 					campaignId: campaign.id,
 					campaignName: campaign.name,
+					worldId: campaign.worldId,
 					party,
 					actions,
 					playersRead,
@@ -191,6 +192,7 @@ export const roundRouter = router({
 			const sheet = deriveSheet(row.build);
 			const result = await engine.master.createCharacter(campaign.id, {
 				campaignName: campaign.name,
+				worldId: campaign.worldId,
 				character: {
 					id: row.id,
 					name: row.name,
