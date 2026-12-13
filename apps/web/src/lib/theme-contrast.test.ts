@@ -66,8 +66,22 @@ function blend(fg: string, bg: string, alpha: number): string {
 
 const PARCH_DARKEST = root["parch-edge"] as string;
 const PARCH_FLAT = root["parch-flat"] as string;
-// The selected Choice tints parchment with oxblood at 8% (globals.css).
-const CHOICE_SELECTED = blend(root.oxblood as string, PARCH_DARKEST, 0.08);
+// The selected Choice tints parchment with a share of oxblood (globals.css).
+const choiceRule = css.slice(css.indexOf('.choice[aria-pressed="true"] {'));
+const choiceTint = choiceRule
+	.slice(0, choiceRule.indexOf("}"))
+	.match(
+		/background:\s*color-mix\(in srgb, var\(--oxblood\) ([\d.]+)%, transparent\)/,
+	);
+const CHOICE_SELECTED = blend(
+	root.oxblood as string,
+	PARCH_DARKEST,
+	Number(choiceTint?.[1]) / 100,
+);
+
+test("the selected Choice tint is read from globals.css", () => {
+	expect(choiceTint).not.toBeNull();
+});
 
 const pairs: [string, string, string, number][] = [
 	["text on leather", root.foreground as string, root.leather as string, 4.5],
