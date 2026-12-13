@@ -77,7 +77,9 @@ function RootComponent() {
 	return (
 		<>
 			<HeadContent />
-			<div className="grid h-svh grid-rows-[auto_1fr]">
+			{/* minmax(0,1fr): an implicit auto column would grow to the header's
+			    min-content (nowrap name and legal link) and overflow phones. */}
+			<div className="grid h-svh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
 				<Header compact={compactShell} />
 				<Outlet />
 			</div>
