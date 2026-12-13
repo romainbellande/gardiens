@@ -25,7 +25,7 @@ All the Characters of one Campaign.
 _Avoid_: group, team
 
 **Host**:
-The person who owns a Campaign and changes its settings.
+A Player who owns a Campaign and changes its settings.
 _Avoid_: admin, owner, DM
 
 **Round**:
