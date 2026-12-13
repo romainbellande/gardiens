@@ -10,4 +10,4 @@ Glossaries live under `docs/contexts/` until each context has its own package; m
 ## Relationships
 
 - **Play → Lore**: the Game Master reads and writes a Campaign's Lore while resolving Rounds
-- **Lore → Play**: a Campaign starts from a copy of a World's Lore; Players see only its Journal
+- **Lore → Play**: a Campaign starts from a copy of a World's Lore; Players read only the Journal the Game Master writes for them
