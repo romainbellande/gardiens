@@ -62,8 +62,8 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 
 	const rows = entries.data ?? [];
 	return (
-		// Fills the viewport under the compact top bar (42px, see Header).
-		<div className="frame-restrained grid h-[calc(100svh-42px)] grid-rows-[auto_1fr] overflow-hidden">
+		// Fills the root layout's content row, under the top bar.
+		<div className="frame-restrained grid h-full min-h-0 grid-rows-[auto_1fr] overflow-hidden">
 			<div className="flex items-center gap-4 border-b px-3 py-1.5 text-sm">
 				<label className="flex items-center gap-2">
 					Portée
