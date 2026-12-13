@@ -287,5 +287,8 @@ export async function createCharacterLore(
 			await lore.reset(startCommit);
 		}
 	}
-	throw new Error(`Character creation failed: ${lastError}`);
+	// The tokens of the failed attempts still count against the daily budgets.
+	throw Object.assign(new Error(`Character creation failed: ${lastError}`), {
+		usage,
+	});
 }

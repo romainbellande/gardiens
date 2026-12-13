@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoreStore } from "@gardiens/lore";
 import { READY_MADE } from "@gardiens/rules";
+import type { BudgetTarget, Spent, UsageKind, UsageLedger } from "./budget";
 import { storeLore } from "./lore-access";
 import type {
 	GmModel,
@@ -193,3 +194,34 @@ export const CLOSE_CALL = (ids: string[] = ["brann", "pip"]) => ({
 		})),
 	},
 });
+
+/** In-memory usage ledger for budget tests. */
+export class MemoryUsageLedger implements UsageLedger {
+	entries: (BudgetTarget & { kind: UsageKind; usage: Usage; at: Date })[] = [];
+
+	/** Pre-spend tokens (as output tokens) at `at`. */
+	seed(target: BudgetTarget, tokens: number, at: Date) {
+		this.entries.push({
+			...target,
+			kind: "resolve",
+			usage: { inputTokens: 0, outputTokens: tokens },
+			at,
+		});
+	}
+
+	async spent(target: BudgetTarget, since: Date): Promise<Spent> {
+		const sum: Spent = { global: 0, campaign: 0, world: 0 };
+		for (const e of this.entries) {
+			if (e.at < since) continue;
+			const n = e.usage.inputTokens + e.usage.outputTokens;
+			sum.global += n;
+			if (e.campaignId === target.campaignId) sum.campaign += n;
+			if (e.worldId === target.worldId) sum.world += n;
+		}
+		return sum;
+	}
+
+	async record(entry: (typeof this.entries)[number]) {
+		this.entries.push(entry);
+	}
+}

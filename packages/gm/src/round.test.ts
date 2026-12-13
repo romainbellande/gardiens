@@ -39,6 +39,7 @@ const gm = (
 
 const input = (over: Partial<PlayRoundInput> = {}): PlayRoundInput => ({
 	campaignId: "c1",
+	worldId: "w1",
 	campaignName: "La Brume",
 	party: fx.party,
 	actions: [
@@ -561,6 +562,7 @@ describe("Chronicle", () => {
 		});
 		const { chronicle } = await master.playRound(input({ playersRead }));
 		const created = master.createCharacter("c1", {
+			worldId: "w1",
 			campaignName: "La Brume",
 			character: {
 				id: "char-1",

@@ -1,5 +1,6 @@
 export * from "./errors";
 export * from "./frontmatter";
+export * from "./index-tier";
 export * from "./kinds";
 export * from "./links";
 export * from "./merge";
