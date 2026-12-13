@@ -1,0 +1,906 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Round loop feel (PROTOTYPE)</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e4e2dc;
+    --accent: #0f6e6a; --accent-soft: #e3f1f0; --warn: #a35200; --warn-soft: #fbefe2; --bad: #a3261b; --bad-soft: #fbe7e5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .intro { color: var(--muted); max-width: 900px; margin: 0 0 16px; }
+  .intro b { color: var(--ink); }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); margin-left: 8px; vertical-align: middle; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .stack > * + * { margin-top: 16px; }
+  button { font: inherit; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.picked { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  input, select, textarea { font: inherit; border: 1px solid var(--line); border-radius: 7px; padding: 4px 7px; background: #fff; color: var(--ink); }
+  textarea { width: 100%; resize: vertical; min-height: 38px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .tabs button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .walk-desc { color: var(--muted); margin: 0 0 10px; max-width: 900px; }
+  .walk-desc b { color: var(--ink); }
+  .steps { display: flex; flex-wrap: wrap; gap: 6px; }
+  .steps button.done { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .steps button.next { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .clock { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .clock .t { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 64px; }
+  .statusbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; margin-bottom: 12px; }
+  .statusbar.wait { background: #eeeef0; color: var(--ink); }
+  .statusbar.stuck { background: var(--bad-soft); color: var(--bad); }
+  .statusbar .timer { font-variant-numeric: tabular-nums; font-size: 20px; }
+  .statusbar .timer.low { color: var(--warn); }
+  .narration { font-family: Georgia, "Iowan Old Style", serif; font-size: 16px; line-height: 1.65; min-height: 120px; white-space: pre-wrap; }
+  .narration .caret { display: inline-block; width: 8px; height: 1em; background: var(--accent); vertical-align: -2px; margin-left: 2px; }
+  .narration-meta { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .waitcue { color: var(--muted); font-style: italic; margin-top: 8px; }
+  .waitcue ol { margin: 4px 0 0; padding-left: 20px; font-style: normal; }
+  .waitcue li.on { color: var(--ink); font-weight: 600; }
+  .waitcue li.past { text-decoration: line-through; }
+  .rolls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .roll { font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; background: #fafaf8; font-variant-numeric: tabular-nums; }
+  .roll.ok { border-color: #9fd0c9; background: var(--accent-soft); }
+  .roll.ko { border-color: #e9b9b3; background: var(--bad-soft); }
+  .players { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .card { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; background: #fff; }
+  .card.you { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .card .who { font-weight: 600; }
+  .card .what { color: var(--muted); font-size: 12px; }
+  .card .st { font-size: 12px; margin: 6px 0; }
+  .card .st.ready { color: var(--accent); font-weight: 600; }
+  .card .st.default { color: var(--warn); font-weight: 600; }
+  .card .choices { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+  .card .choices button { text-align: left; }
+  .card .row { display: flex; gap: 6px; margin-top: 4px; }
+  .card .row button { white-space: nowrap; }
+  .card .hotseat { font-size: 11px; color: var(--muted); border-top: 1px dashed var(--line); margin-top: 8px; padding-top: 6px; }
+  .fields { display: grid; grid-template-columns: 130px 1fr; gap: 3px 10px; font-size: 13px; }
+  .fields dt { color: var(--muted); }
+  .fields dd { margin: 0; }
+  .fields .changed { background: #fff4c2; border-radius: 3px; }
+  .settings { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; font-size: 13px; }
+  .settings input[type=number] { width: 70px; }
+  .settings .sep { grid-column: 1 / -1; border-top: 1px solid var(--line); margin: 4px 0; }
+  .log { font-size: 12px; max-height: 260px; overflow: auto; font-variant-numeric: tabular-nums; }
+  .log div { padding: 2px 0; border-bottom: 1px solid #f0efea; }
+  .log .t { color: var(--muted); display: inline-block; width: 48px; }
+  .log .bad { color: var(--bad); }
+  .log .scene { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .rejected { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); font-weight: 600; }
+  .note { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Round loop feel <span class="tag">PROTOTYPE, throwaway</span></h1>
+  <p class="intro">
+    <b>The question:</b> does the Gardiens Round loop feel right at the table? 2–5 Players submit Actions at the same time against a timer. The Round closes when everyone is ready or the timer runs out; idle Players get a default Action. The Game Master then <b>Resolves</b> (server rolls, hidden), <b>Narrates</b> (streamed), and <b>Chronicles</b> (Lore writes), and the next Round opens as soon as the Narration ends.
+    The GM is a stub with adjustable latency. Use it to judge timer defaults, the wait between your Action and the first word, what Players should see during that wait, and how rolls are shown.
+    You play <b>Aelis</b>. The other Players act on their own in free play, or you can act for them.
+  </p>
+
+  <div class="panel" style="margin-bottom:16px">
+    <div class="tabs" id="tabs"></div>
+    <div id="walk"></div>
+  </div>
+
+  <div class="grid">
+    <div class="stack">
+      <div class="panel">
+        <div class="clock" style="justify-content:space-between;margin-bottom:12px">
+          <h2 style="margin:0">The table: what Players see</h2>
+          <div class="clock" id="clock"></div>
+        </div>
+        <div id="statusbar"></div>
+        <div id="narration"></div>
+        <div id="rejected"></div>
+      </div>
+      <div class="panel">
+        <h2>Players</h2>
+        <div class="players" id="players"></div>
+      </div>
+      <div class="panel">
+        <h2>Round history (pacing measures)</h2>
+        <div id="history"></div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="panel">
+        <h2>Behind the scenes: server state</h2>
+        <dl class="fields" id="state"></dl>
+      </div>
+      <div class="panel">
+        <h2>Knobs</h2>
+        <div class="settings" id="settings"></div>
+      </div>
+      <div class="panel">
+        <h2>Event log</h2>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+ * RoundLoop: the portable logic module. Pure: no DOM, no timers.
+ * reduce(state, event) -> new state. Time only moves through `tick`.
+ * The GM inside is a STUB: it builds French Narration from templates and
+ * simulates latency, but the dice and the Round rules are the real model.
+ * ===================================================================== */
+const RoundLoop = (() => {
+  const CAST = [
+    { id: 'aelis', name: 'Aelis', character: 'Elfe magicienne', mods: { Arcanes: 5, Athlétisme: -1, Perception: 3, Investigation: 5, Persuasion: 1, Discrétion: 2, Tromperie: 1, 'Outils de voleur': 2, init: 2, attack: 5 } },
+    { id: 'brannoc', name: 'Brannoc', character: 'Nain guerrier', mods: { Arcanes: -1, Athlétisme: 5, Perception: 1, Investigation: 0, Persuasion: 0, Discrétion: -1, Tromperie: 0, 'Outils de voleur': 0, init: 1, attack: 5 } },
+    { id: 'ilse', name: 'Sœur Ilse', character: 'Humaine clerc', mods: { Arcanes: 0, Athlétisme: 1, Perception: 5, Investigation: 1, Persuasion: 4, Discrétion: -1, Tromperie: 0, 'Outils de voleur': 0, init: 0, attack: 4 } },
+    { id: 'pip', name: 'Pip', character: 'Halfelin roublard', mods: { Arcanes: 0, Athlétisme: 0, Perception: 3, Investigation: 3, Persuasion: 2, Discrétion: 7, Tromperie: 4, 'Outils de voleur': 7, init: 4, attack: 6 } },
+    { id: 'kaelen', name: 'Kaelen', character: 'Drakéide guerrier', mods: { Arcanes: -1, Athlétisme: 5, Perception: 1, Investigation: -1, Persuasion: 3, Discrétion: 0, Tromperie: 1, 'Outils de voleur': 0, init: 1, attack: 5 } },
+  ];
+
+  const SCENES = [
+    { title: 'La porte de la crypte',
+      intro: "La pluie ruisselle sur la porte de pierre de la crypte d'Orvault. Des runes à demi effacées courent sur le linteau, et une odeur de terre froide filtre par les joints.",
+      pool: [
+        { text: 'Examiner les runes du linteau', check: { skill: 'Arcanes', dc: 12 } },
+        { text: 'Forcer la porte à l’épaule', check: { skill: 'Athlétisme', dc: 15 } },
+        { text: 'Écouter derrière la pierre', check: { skill: 'Perception', dc: 10 } },
+        { text: 'Monter la garde sur le sentier' },
+        { text: 'Fouiller les tombes alentour', check: { skill: 'Investigation', dc: 12 } },
+      ] },
+    { title: 'Le couloir des gisants',
+      intro: "Le couloir s'enfonce sous la colline. De chaque côté, des gisants de marbre fixent le plafond, mains jointes sur des épées brisées. Au fond, une lueur verdâtre vacille.",
+      pool: [
+        { text: 'Avancer sans bruit vers la lueur', check: { skill: 'Discrétion', dc: 13 } },
+        { text: 'Inspecter les épées des gisants', check: { skill: 'Investigation', dc: 12 } },
+        { text: 'Chercher des pièges dans les dalles', check: { skill: 'Perception', dc: 14 } },
+        { text: 'Allumer une seconde torche' },
+        { text: 'Réciter une prière pour les morts' },
+      ] },
+    { title: 'Le gardien muet',
+      intro: "Un vieil homme est assis près d'un brasero éteint, un trousseau de clés sur les genoux. Il ne dit rien, mais ses yeux suivent chacun de vos gestes.",
+      pool: [
+        { text: 'Convaincre le gardien de parler', check: { skill: 'Persuasion', dc: 13 } },
+        { text: 'Subtiliser le trousseau de clés', check: { skill: 'Outils de voleur', dc: 15 } },
+        { text: 'Lui offrir de quoi rallumer le feu' },
+        { text: 'Lui faire croire que vous êtes envoyés par le prieur', check: { skill: 'Tromperie', dc: 14 } },
+      ] },
+  ];
+
+  const FOE = { name: 'la goule', ac: 12, attack: 4, init: 2, hp: 22 };
+  const COMBAT_POOL = [
+    { text: 'Frapper la goule', check: { kind: 'attack' } },
+    { text: 'Lancer un sort offensif sur la goule', check: { kind: 'attack' } },
+    { text: 'Se désengager et reculer' },
+    { text: 'Aider un allié engagé contre la goule' },
+  ];
+  const DEFAULT_ACTION = { exploration: 'Suivre le groupe', combat: 'Esquiver (Dodge)' };
+  const PARTY_AC = 15;
+
+  // Keyword heuristic standing in for the GM deciding a Written Action is risky.
+  const WRITTEN_CHECKS = [
+    [/escalad|grimp/i, { skill: 'Athlétisme', dc: 12 }],
+    [/saut|bondi/i, { skill: 'Athlétisme', dc: 13 }],
+    [/discr|faufil|cach|silenc/i, { skill: 'Discrétion', dc: 13 }],
+    [/convain|persuad|négoci|negoci/i, { skill: 'Persuasion', dc: 13 }],
+    [/\bmen(s|t|tir)\b|bluff|fais croire|faire croire/i, { skill: 'Tromperie', dc: 14 }],
+    [/crochet|serrure|vole |subtilis/i, { skill: 'Outils de voleur', dc: 15 }],
+    [/fouill|cherch|examin|inspect/i, { skill: 'Investigation', dc: 12 }],
+    [/écout|ecout|observ|guett/i, { skill: 'Perception', dc: 12 }],
+    [/\brunes?\b|magie|\bsorts?\b|arcan/i, { skill: 'Arcanes', dc: 12 }],
+  ];
+
+  const DEFAULT_CONFIG = {
+    timerExploration: 120, timerCombat: 60,
+    closeWhenAllReady: true,
+    hurryEnabled: true, hurrySec: 30,
+    allowChange: true,
+    othersSee: 'status',        // 'status' | 'actions'
+    waitCue: 'staged',          // 'plain' | 'staged' | 'dice'
+    ttftBase: 4, ttftPerAction: 1.5, tokensPerSec: 60, narrationWords: 160,
+    chronicleSec: 20,
+    failNext: 0, maxRetries: 2,
+  };
+
+  // ---------- helpers ----------
+  function rng(s) { // mulberry32 on s.seed
+    let t = (s.seed = (s.seed + 0x6D2B79F5) | 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  const d = (s, n) => 1 + Math.floor(rng(s) * n);
+  const pick = (s, arr) => arr[Math.floor(rng(s) * arr.length)];
+  const log = (s, text, kind) => s.log.push({ t: s.now, text, kind });
+  const timerFor = (s) => s.mode === 'combat' ? s.config.timerCombat : s.config.timerExploration;
+  const lowerFirst = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+  const deVerb = (t) => (/^[aeiouyéèêàâîôûh]/i.test(t) ? 'd’' : 'de ') + lowerFirst(t);
+  const fmt = (sec) => { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+
+  function choicesFor(s, player) {
+    const pool = s.mode === 'combat' ? COMBAT_POOL : SCENES[s.sceneIdx % SCENES.length].pool;
+    const want = Math.min(pool.length, 2 + Math.floor(rng(s) * 3)); // 2–4 per Character
+    const shuffled = pool.map((c) => ({ c, k: rng(s) })).sort((a, b) => a.k - b.k).map((x) => x.c);
+    return shuffled.slice(0, want);
+  }
+
+  function writtenCheck(s, text) {
+    if (s.mode === 'combat' && /attaqu|frapp|\btir|lanc|\bcoups?\b|tranch|\bsorts?\b/i.test(text)) return { kind: 'attack' };
+    for (const [re, check] of WRITTEN_CHECKS) if (re.test(text)) return check;
+    return null;
+  }
+
+  // ---------- Round lifecycle ----------
+  function openRound(s) {
+    if (s.nextMode && s.nextMode !== s.mode) {
+      s.mode = s.nextMode;
+      if (s.mode === 'combat') {
+        s.foe = { ...FOE };
+        s.initiative = [...s.players.map((p) => ({ id: p.id, name: p.name, total: d(s, 20) + p.mods.init })),
+          { id: 'foe', name: 'La goule', total: d(s, 20) + FOE.init }].sort((a, b) => b.total - a.total);
+        log(s, `Combat starts. Initiative: ${s.initiative.map((i) => `${i.name} ${i.total}`).join(', ')}`);
+      } else { s.initiative = null; s.foe = null; }
+    }
+    s.nextMode = null;
+    s.roundNo += 1;
+    s.phase = 'open';
+    s.gm = null;
+    const choices = {};
+    for (const p of s.players) choices[p.id] = choicesFor(s, p);
+    s.round = { no: s.roundNo, mode: s.mode, openedAt: s.now, deadline: s.now + timerFor(s), actions: {}, choices, closedAt: null, closeReason: null, hurried: false };
+    log(s, `Round ${s.roundNo} opens (${s.mode}), timer ${fmt(timerFor(s))}`);
+  }
+
+  function readyCount(s) { return Object.keys(s.round.actions).length; }
+
+  function submit(s, playerId, action) {
+    const player = s.players.find((p) => p.id === playerId);
+    if (s.phase !== 'open') return reject(s, `${player.name} can't submit: the Round is not open (${PHASE_LABEL[s.phase]}).`);
+    const existing = s.round.actions[playerId];
+    if (existing && !s.config.allowChange) return reject(s, `${player.name} already submitted, and changing an Action is off.`);
+    let entry;
+    if (action.kind === 'choice') {
+      const c = s.round.choices[playerId].find((x) => x.text === action.text);
+      if (!c) return reject(s, `That Choice was not offered to ${player.name}.`);
+      entry = { kind: 'choice', text: c.text, check: c.check || null, at: s.now };
+    } else {
+      const text = (action.text || '').trim();
+      if (!text) return reject(s, 'A Written Action cannot be empty.');
+      entry = { kind: 'written', text, check: writtenCheck(s, text), at: s.now };
+    }
+    s.round.actions[playerId] = entry;
+    log(s, `${player.name} ${existing ? 'changes their Action to' : 'submits'} ${entry.kind === 'written' ? 'a Written Action' : 'a Choice'}: « ${entry.text} »`);
+    const missing = s.players.length - readyCount(s);
+    if (missing === 0 && s.config.closeWhenAllReady) return closeRound(s, 'everyone ready');
+    if (s.config.hurryEnabled && missing === 1 && s.players.length > 1 && s.round.deadline - s.now > s.config.hurrySec) {
+      s.round.deadline = s.now + s.config.hurrySec;
+      s.round.hurried = true;
+      log(s, `Only one Player left: timer cut to ${fmt(s.config.hurrySec)}`);
+    }
+  }
+
+  function withdraw(s, playerId) {
+    const player = s.players.find((p) => p.id === playerId);
+    if (s.phase !== 'open') return reject(s, `${player.name} can't take back an Action: the Round is closed.`);
+    if (!s.config.allowChange) return reject(s, 'Changing an Action is off.');
+    if (!s.round.actions[playerId]) return;
+    delete s.round.actions[playerId];
+    log(s, `${player.name} takes back their Action`);
+  }
+
+  function reject(s, why) { s.rejected = why; log(s, `Rejected: ${why}`, 'bad'); }
+
+  function closeRound(s, reason) {
+    for (const p of s.players) {
+      if (!s.round.actions[p.id]) {
+        s.round.actions[p.id] = { kind: 'default', text: DEFAULT_ACTION[s.mode], check: null, at: null };
+        log(s, `${p.name} was idle: default Action « ${DEFAULT_ACTION[s.mode]} »`);
+      }
+    }
+    s.round.closedAt = s.now;
+    s.round.closeReason = reason;
+    s.phase = 'resolving';
+    s.gm = { attempt: 0, startedAt: null, waitingForChronicle: !!s.chronicle, waitedForChronicle: 0 };
+    log(s, `Round ${s.roundNo} closes (${reason})${s.chronicle ? '. Resolve must wait for the previous Chronicle to finish' : ''}`);
+  }
+
+  function rollAll(s) {
+    const rolls = [];
+    const effects = { foeDamage: 0 };
+    const order = s.mode === 'combat' ? s.initiative : s.players.map((p) => ({ id: p.id }));
+    for (const slot of order) {
+      if (slot.id === 'foe') {
+        const targets = s.players;
+        const target = pick(s, targets);
+        const dodging = s.round.actions[target.id].text === DEFAULT_ACTION.combat;
+        const a = d(s, 20), b = d(s, 20);
+        const nat = dodging ? Math.min(a, b) : a;
+        const total = nat + FOE.attack;
+        rolls.push({ who: 'La goule', target: target.name, label: `Attaque${dodging ? ' (désavantage, Esquive)' : ''}`, d20: dodging ? `${a}/${b}` : a, mod: FOE.attack, total, dc: PARTY_AC, vs: 'CA', success: total >= PARTY_AC, foe: true });
+        continue;
+      }
+      const p = s.players.find((x) => x.id === slot.id);
+      const act = s.round.actions[p.id];
+      if (!act.check) continue;
+      if (act.check.kind === 'attack') {
+        const nat = d(s, 20), mod = p.mods.attack, total = nat + mod, hit = nat === 20 || (nat !== 1 && total >= s.foe.ac);
+        const dmg = hit ? d(s, 8) + 3 + (nat === 20 ? d(s, 8) : 0) : 0;
+        effects.foeDamage += dmg;
+        rolls.push({ who: p.name, label: 'Attaque', d20: nat, mod, total, dc: s.foe.ac, vs: 'CA', success: hit, dmg });
+      } else {
+        const nat = d(s, 20), mod = p.mods[act.check.skill] ?? 0, total = nat + mod;
+        rolls.push({ who: p.name, label: act.check.skill, d20: nat, mod, total, dc: act.check.dc, vs: 'DD', success: total >= act.check.dc });
+      }
+    }
+    return { rolls, effects };
+  }
+
+  const SUCCESS = ['La chance lui sourit.', 'C’est une réussite nette.', 'Le résultat dépasse ses espérances.', 'Tout se passe comme prévu.'];
+  const FAIL = ['Rien ne se passe comme prévu.', 'L’effort reste vain.', 'Un faux pas, et tout est à refaire.', 'C’est un échec, pour cette fois.'];
+  const FILL = [
+    "Le vent siffle entre les pierres et emporte avec lui l'odeur de cire froide.",
+    "Quelque part, de l'eau goutte avec la régularité d'une horloge.",
+    "Les ombres semblent se resserrer autour de la lumière des torches.",
+    "Un silence épais retombe, comme si la crypte elle-même retenait son souffle.",
+    "Sous vos pieds, la poussière garde la trace de pas plus anciens que les vôtres.",
+  ];
+
+  function buildNarration(s, rolls, effects) {
+    const parts = [];
+    const rollOf = (name) => rolls.find((r) => r.who === name && !r.foe);
+    if (s.mode === 'combat') {
+      parts.push(`Round de combat ${s.roundNo}. Dans l'ordre d'initiative :`);
+      for (const slot of s.initiative) {
+        if (slot.id === 'foe') {
+          const r = rolls.find((x) => x.foe);
+          parts.push(r.success ? `La goule bondit sur ${r.target} et ses griffes trouvent la chair.` : `La goule se jette sur ${r.target}, qui esquive de justesse.`);
+          continue;
+        }
+        const p = s.players.find((x) => x.id === slot.id);
+        const act = s.round.actions[p.id];
+        const r = rollOf(p.name);
+        if (act.kind === 'default') parts.push(`${p.name}, en retrait, se contente d'esquiver.`);
+        else if (act.kind === 'written') parts.push(`${p.name} agit : « ${act.text} ». ${r ? (r.success ? 'Le coup porte.' : 'Le coup manque sa cible.') : ''}`.trim());
+        else parts.push(`${p.name} choisit ${deVerb(act.text)}. ${r ? (r.success ? 'Le coup porte.' : 'Le coup manque sa cible.') : ''}`.trim());
+      }
+      const left = s.foe.hp - effects.foeDamage;
+      parts.push(left <= 0 ? 'La goule s’effondre dans un râle, et le silence revient.' : 'La goule gronde, blessée mais toujours debout.');
+    } else {
+      const scene = SCENES[s.sceneIdx % SCENES.length];
+      parts.push(scene.intro);
+      for (const p of s.players) {
+        const act = s.round.actions[p.id];
+        const r = rollOf(p.name);
+        if (act.kind === 'default') parts.push(`${p.name} reste près du groupe, l'œil aux aguets.`);
+        else if (act.kind === 'written') parts.push(`${p.name} agit : « ${act.text} ». ${r ? pick(s, r.success ? SUCCESS : FAIL) : ''}`.trim());
+        else parts.push(`${p.name} choisit ${deVerb(act.text)}. ${r ? pick(s, r.success ? SUCCESS : FAIL) : ''}`.trim());
+      }
+    }
+    let text = parts.join(' ');
+    let i = 0;
+    while (text.split(/\s+/).length < s.config.narrationWords && i < 12) text += ' ' + FILL[(s.roundNo + i++) % FILL.length];
+    return text + '\n\nQue faites-vous ?';
+  }
+
+  function beginAttempt(s) {
+    const g = s.gm;
+    g.attempt += 1;
+    g.total = (g.total || 0) + 1;
+    g.startedAt = s.now;
+    const { rolls, effects } = rollAll(s);
+    const ttft = s.config.ttftBase + s.config.ttftPerAction * s.players.length;
+    g.ttft = ttft;
+    g.firstTokenAt = s.now + ttft;
+    g.rolls = rolls.map((r, i) => ({ ...r, revealAt: s.now + ttft * (0.25 + 0.6 * (i + 1) / (rolls.length + 1)) }));
+    g.effects = effects;
+    g.text = buildNarration(s, rolls, effects);
+    g.failAt = null;
+    if (s.config.failNext > 0) {
+      s.config.failNext -= 1;
+      g.failAt = s.now + ttft * 0.8;
+    }
+    log(s, `GM Resolve attempt ${g.attempt} starts (first word expected in ${ttft.toFixed(1)} s)`);
+  }
+
+  function stepResolve(s) {
+    const g = s.gm;
+    if (g.waitingForChronicle) {
+      if (s.chronicle) { g.waitedForChronicle += STEP; return; }
+      g.waitingForChronicle = false;
+      log(s, 'Previous Chronicle done: Resolve can start');
+    }
+    if (g.startedAt === null) beginAttempt(s);
+    if (g.failAt !== null && s.now >= g.failAt) {
+      log(s, `GM Resolve attempt ${g.attempt} FAILED (rolled back, dice discarded)`, 'bad');
+      if (g.attempt > s.config.maxRetries) {
+        s.phase = 'stuck';
+        log(s, 'Out of retries: Players see "the Game Master is stuck"', 'bad');
+      } else {
+        g.startedAt = null;
+        beginAttempt(s);
+      }
+      return;
+    }
+    if (s.now >= g.firstTokenAt) {
+      s.phase = 'narrating';
+      s.round.firstTokenAt = s.now;
+      s.narration = { roundNo: s.roundNo, text: g.text, shown: 0, startedAt: s.now, rolls: g.rolls, done: false, mode: s.mode };
+      log(s, `First word of the Narration (${fmt(s.now - s.round.closedAt)} after the Round closed)`);
+    }
+  }
+
+  function stepNarrate(s) {
+    const n = s.narration;
+    const cps = s.config.tokensPerSec * 4;
+    n.shown = Math.min(n.text.length, Math.floor((s.now - n.startedAt) * cps));
+    if (n.shown < n.text.length) return;
+    n.done = true;
+    const r = s.round;
+    r.endAt = s.now;
+    s.history.push({
+      no: r.no, mode: r.mode, closeReason: r.closeReason, hurried: r.hurried,
+      actionPhase: r.closedAt - r.openedAt, gmWait: r.firstTokenAt - r.closedAt, narrationTime: s.now - r.firstTokenAt,
+      attempts: s.gm.total, chronicleWait: s.gm.waitedForChronicle,
+      perPlayer: s.players.map((p) => ({ name: p.name, kind: r.actions[p.id].kind, waited: r.actions[p.id].at === null ? null : r.firstTokenAt - r.actions[p.id].at })),
+    });
+    log(s, `Narration ends. Chronicle for Round ${r.no} starts (Lore writes, ${fmt(s.config.chronicleSec)})`);
+    s.chronicle = { roundNo: r.no, endsAt: s.now + s.config.chronicleSec };
+    if (s.mode === 'combat') {
+      s.foe.hp -= s.gm.effects.foeDamage;
+      if (s.foe.hp <= 0) { s.nextMode = 'exploration'; s.sceneIdx += 1; }
+    } else {
+      s.sceneIdx += 1;
+    }
+    openRound(s);
+  }
+
+  const STEP = 0.25;
+  function processStep(s) {
+    if (s.chronicle && s.now >= s.chronicle.endsAt) {
+      log(s, `Chronicle for Round ${s.chronicle.roundNo} done: Lore committed`);
+      s.chronicle = null;
+    }
+    if (s.phase === 'open' && s.now >= s.round.deadline) closeRound(s, 'timer ran out');
+    if (s.phase === 'resolving') stepResolve(s);
+    if (s.phase === 'narrating') stepNarrate(s);
+  }
+
+  function advance(s, dt) {
+    let left = dt;
+    while (left > 1e-9) {
+      const step = Math.min(STEP, left);
+      s.now = Math.round((s.now + step) * 1000) / 1000;
+      left -= step;
+      processStep(s);
+    }
+  }
+
+  // ---------- public surface ----------
+  function initialState({ playerCount = 3, mode = 'exploration', seed = 7, config = {} } = {}) {
+    const s = {
+      now: 0, seed, config: { ...DEFAULT_CONFIG, ...config },
+      players: CAST.slice(0, playerCount).map((c) => ({ ...c })),
+      mode: 'exploration', nextMode: mode, sceneIdx: 0, foe: null, initiative: null,
+      roundNo: 0, phase: 'open', round: null, gm: null, chronicle: null, narration: null,
+      history: [], log: [], rejected: null,
+    };
+    openRound(s);
+    return s;
+  }
+
+  function reduce(state, ev) {
+    const s = structuredClone(state);
+    s.rejected = null;
+    switch (ev.type) {
+      case 'tick': advance(s, ev.dt); break;
+      case 'submit': submit(s, ev.playerId, ev.action); break;
+      case 'withdraw': withdraw(s, ev.playerId); break;
+      case 'retry':
+        if (s.phase !== 'stuck') { reject(s, 'Nothing to retry.'); break; }
+        s.phase = 'resolving'; s.gm.attempt = 0; s.gm.startedAt = null;
+        log(s, 'A Player asks the GM to try again');
+        break;
+      case 'setConfig': Object.assign(s.config, ev.patch); break;
+      case 'setNextMode':
+        s.nextMode = ev.mode;
+        log(s, `Next Round will be ${ev.mode}`);
+        break;
+      default: reject(s, `Unknown event ${ev.type}`);
+    }
+    return s;
+  }
+
+  // Advance time until pred(state) holds (or maxSec passes). Pure.
+  function runUntil(state, pred, maxSec = 900) {
+    let s = state, spent = 0;
+    while (!pred(s) && spent < maxSec) { s = reduce(s, { type: 'tick', dt: STEP }); spent += STEP; }
+    return s;
+  }
+
+  const PHASE_LABEL = { open: 'Round open, collecting Actions', resolving: 'GM resolving', narrating: 'GM narrating', stuck: 'GM stuck' };
+
+  return { initialState, reduce, runUntil, PHASE_LABEL, DEFAULT_ACTION, fmt, CAST };
+})();
+</script>
+
+<script>
+/* =====================================================================
+ * Page shell: throwaway. Clock, bots, walkthroughs, rendering.
+ * ===================================================================== */
+const R = RoundLoop;
+const YOU = 'aelis';
+let state;
+let prevFields = {};
+let changedUntil = {};
+let paused = false, speed = 1, botsOn = true;
+let botPlan = { round: 0, at: {} };
+let drafts = {};
+let cardsSig = '';
+let tab = 'free';
+let stepIdx = 0;
+
+const BOT_STYLES = { brannoc: 'quick', ilse: 'steady', pip: 'slow', kaelen: 'steady' };
+const BOT_RANGE = { quick: [5, 15], steady: [20, 50], slow: [55, 110], afk: null };
+const BOT_WRITTEN = { brannoc: 'J’escalade le mur pour voir de l’autre côté', pip: 'Je me faufile dans l’ombre pour surprendre l’ennemi' };
+
+function dispatch(ev) { state = R.reduce(state, ev); render(); }
+
+function reset(opts = {}) {
+  state = R.initialState(opts);
+  botPlan = { round: 0, at: {} };
+  drafts = {}; cardsSig = ''; prevFields = {}; changedUntil = {};
+  render();
+}
+
+// ---- bots (free play only) ----
+function runBots() {
+  if (!botsOn || state.phase !== 'open') return;
+  if (botPlan.round !== state.roundNo) {
+    botPlan = { round: state.roundNo, at: {} };
+    for (const p of state.players) {
+      if (p.id === YOU) continue;
+      const style = BOT_STYLES[p.id] || 'steady';
+      const range = BOT_RANGE[style];
+      botPlan.at[p.id] = range ? state.now + range[0] + Math.random() * (range[1] - range[0]) : Infinity;
+    }
+  }
+  for (const [pid, at] of Object.entries(botPlan.at)) {
+    if (state.now >= at && !state.round.actions[pid]) {
+      botPlan.at[pid] = Infinity;
+      const useWritten = BOT_WRITTEN[pid] && Math.random() < 0.3;
+      const choices = state.round.choices[pid];
+      const action = useWritten || !choices.length ? { kind: 'written', text: BOT_WRITTEN[pid] || 'Je reste prudent et j’observe' } : { kind: 'choice', text: choices[Math.floor(Math.random() * choices.length)].text };
+      state = R.reduce(state, { type: 'submit', playerId: pid, action });
+      if (state.phase !== 'open') break;
+    }
+  }
+}
+
+setInterval(() => {
+  if (paused) return;
+  state = R.reduce(state, { type: 'tick', dt: 0.1 * speed });
+  runBots();
+  render();
+}, 100);
+
+// ---- walkthroughs ----
+const choice = (pid, i) => (s) => R.reduce(s, { type: 'submit', playerId: pid, action: { kind: 'choice', text: s.round.choices[pid][i].text } });
+const written = (pid, text) => (s) => R.reduce(s, { type: 'submit', playerId: pid, action: { kind: 'written', text } });
+const wait = (sec) => (s) => R.reduce(s, { type: 'tick', dt: sec });
+const until = (pred) => (s) => R.runUntil(s, pred);
+const narrationEnded = (s) => s.history.length > 0 && s.phase === 'open' && s.roundNo === s.history[s.history.length - 1].no + 1;
+const firstWord = (s) => s.phase === 'narrating' || s.phase === 'stuck';
+
+const WALKS = [
+  { id: 'happy', name: '1. Quick table',
+    desc: 'Three Players pick Choices within 20 seconds. <b>Watch:</b> the Round closes as soon as the last Player is ready, how long the table waits before the first word, then the next Round opens while Chronicle writes Lore in the background.',
+    setup: { playerCount: 3 },
+    steps: [
+      ['Wait 8 s', wait(8)], ['Aelis picks a Choice', choice('aelis', 0)],
+      ['Wait 6 s', wait(6)], ['Brannoc picks a Choice', choice('brannoc', 0)],
+      ['Wait 5 s', wait(5)], ['Ilse picks a Choice (Round closes)', choice('ilse', 1)],
+      ['Wait for the first word', until(firstWord)], ['Let the Narration finish', until(narrationEnded)],
+    ] },
+  { id: 'slow', name: '2. One slow Player',
+    desc: 'Two Players answer fast, the third never does. <b>Watch:</b> with only one Player left the timer is cut to the hurry limit, the idle Player gets « Suivre le groupe », and the history shows how long the fast Players sat idle. Try it again with the hurry knob off.',
+    setup: { playerCount: 3 },
+    steps: [
+      ['Wait 10 s', wait(10)], ['Aelis picks a Choice', choice('aelis', 0)],
+      ['Wait 4 s', wait(4)], ['Brannoc picks a Choice (timer cut)', choice('brannoc', 1)],
+      ['Wait 20 s', wait(20)], ['Let the timer run out', until((s) => s.phase !== 'open')],
+      ['Let the Narration finish', until(narrationEnded)],
+    ] },
+  { id: 'risky', name: '3. Risky Written Action',
+    desc: 'Aelis writes her own Action instead of picking a Choice, and it is risky enough that the server rolls a check. <b>Watch:</b> what Players see while waiting (change the "While waiting" knob), and how the roll is shown next to the finished Narration.',
+    setup: { playerCount: 2 },
+    steps: [
+      ['Aelis writes « J’escalade la façade pour atteindre la lucarne »', written('aelis', 'J’escalade la façade pour atteindre la lucarne')],
+      ['Wait 12 s', wait(12)], ['Brannoc writes « Je fouille les tombes à la recherche d’un levier »', written('brannoc', 'Je fouille les tombes à la recherche d’un levier')],
+      ['Wait 3 s', wait(3)], ['Wait 3 s more', wait(3)], ['Wait for the first word', until(firstWord)], ['Let the Narration finish', until(narrationEnded)],
+    ] },
+  { id: 'fail', name: '4. GM fails, retries, gets stuck',
+    desc: 'The next three Resolve attempts fail. Two retries happen invisibly, then Players see « the Game Master is stuck ». <b>Watch:</b> Players only notice a longer wait. Set "While waiting" to <i>dice as they are rolled</i> and watch the dice change between attempts: that is why rolls wait for the finished Narration.',
+    setup: { playerCount: 3, config: { failNext: 3 } },
+    steps: [
+      ['Aelis picks a Choice', choice('aelis', 0)], ['Brannoc picks a Choice', choice('brannoc', 0)], ['Ilse picks a Choice (Round closes)', choice('ilse', 0)],
+      ['Wait 8 s (attempt 1 fails, retry starts invisibly)', wait(8)], ['Wait 8 s (attempt 2 fails)', wait(8)], ['Run until stuck', until((s) => s.phase === 'stuck')],
+      ['A Player clicks « Try again »', (s) => R.reduce(s, { type: 'retry' })], ['Let the Narration finish', until(narrationEnded)],
+    ] },
+  { id: 'chronicle', name: '5. Table outruns Chronicle',
+    desc: 'Chronicle (Lore writes after the Narration) is slow here: 60 s. Everyone answers the next Round within seconds. <b>Watch:</b> Resolve of Round 2 waits for Round 1’s Chronicle to commit, so the table waits longer than the GM latency alone suggests. Is that acceptable, or must Chronicle be cheaper or overlap?',
+    setup: { playerCount: 3, config: { chronicleSec: 60 } },
+    steps: [
+      ['Everyone picks: Aelis', choice('aelis', 0)], ['Brannoc', choice('brannoc', 0)], ['Ilse (Round 1 closes)', choice('ilse', 0)],
+      ['Let Round 1’s Narration finish', until(narrationEnded)],
+      ['Wait 4 s', wait(4)], ['Round 2: Aelis', choice('aelis', 1)], ['Brannoc', choice('brannoc', 1)], ['Ilse (Round 2 closes)', choice('ilse', 1)],
+      ['Wait for the first word', until(firstWord)], ['Let the Narration finish', until(narrationEnded)],
+    ] },
+  { id: 'combat', name: '6. Combat Round',
+    desc: 'A combat Round is one SRD round in initiative order, with a shorter timer (60 s). Pip never acts, so he gets « Esquiver (Dodge) », and the ghoul attacks with disadvantage if it targets him. <b>Watch:</b> the initiative order in the Narration and the attack rolls.',
+    setup: { playerCount: 4, mode: 'combat' },
+    steps: [
+      ['Aelis attacks', (s) => R.reduce(s, { type: 'submit', playerId: 'aelis', action: { kind: 'choice', text: s.round.choices.aelis[0].text } })],
+      ['Brannoc writes « Je tranche la goule à la hache »', written('brannoc', 'Je tranche la goule à la hache')],
+      ['Ilse picks a Choice', choice('ilse', 0)], ['Wait 25 s (hurry cut applies)', wait(25)], ['Let the timer run out', until((s) => s.phase !== 'open')],
+      ['Let the Narration finish', until(narrationEnded)],
+    ] },
+  { id: 'illegal', name: '7. Things that should be refused',
+    desc: 'Pushing the edges. <b>Watch the red message:</b> changing an Action before the close is allowed (a knob), submitting while the GM resolves or narrates is refused, and an Action can never be taken back once the Round closed.',
+    setup: { playerCount: 2 },
+    steps: [
+      ['Aelis picks Choice 1', choice('aelis', 0)], ['Aelis changes to Choice 2', choice('aelis', 1)],
+      ['Aelis takes her Action back', (s) => R.reduce(s, { type: 'withdraw', playerId: 'aelis' })],
+      ['Aelis picks Choice 1 again', choice('aelis', 0)], ['Brannoc picks (Round closes)', choice('brannoc', 0)],
+      ['Brannoc tries to change his mind', (s) => R.reduce(s, { type: 'submit', playerId: 'brannoc', action: { kind: 'written', text: 'Finalement je reste en arrière' } })],
+      ['Aelis tries to take hers back', (s) => R.reduce(s, { type: 'withdraw', playerId: 'aelis' })],
+      ['Wait for the first word', until(firstWord)],
+      ['Brannoc tries to act during the Narration', (s) => R.reduce(s, { type: 'submit', playerId: 'brannoc', action: { kind: 'written', text: 'Je coupe la parole au MJ' } })],
+    ] },
+];
+
+function startWalk(id) {
+  tab = id; stepIdx = 0;
+  const w = WALKS.find((x) => x.id === id);
+  if (w) { paused = true; botsOn = false; reset(w.setup); }
+  else { paused = false; botsOn = true; }
+  renderTabs(); render();
+}
+
+function doStep(i) {
+  const w = WALKS.find((x) => x.id === tab);
+  if (!w || i !== stepIdx) return;
+  state = w.steps[i][1](state);
+  stepIdx += 1;
+  renderTabs(); render();
+}
+
+function renderTabs() {
+  const tabs = [['free', 'Free play'], ...WALKS.map((w) => [w.id, w.name])];
+  document.getElementById('tabs').innerHTML = tabs.map(([id, name]) => `<button class="${tab === id ? 'active' : ''}" onclick="startWalk('${id}')">${name}</button>`).join('');
+  const box = document.getElementById('walk');
+  const w = WALKS.find((x) => x.id === tab);
+  if (!w) {
+    box.innerHTML = `<p class="walk-desc">The clock runs and the other Players act on their own: Brannoc is quick, Ilse and Kaelen take their time, Pip is slow. Play Aelis below. Change any knob as you go; timers apply from the next Round.</p>
+      <div class="steps">
+        <label class="note">New table with <select id="pc">${[2, 3, 4, 5].map((n) => `<option ${n === 4 ? 'selected' : ''}>${n}</option>`).join('')}</select> Players</label>
+        <button onclick="reset({ playerCount: +document.getElementById('pc').value })">Start over</button>
+        <button onclick="dispatch({ type: 'setNextMode', mode: state.mode === 'combat' ? 'exploration' : 'combat' })">Switch combat ⇄ exploration next Round</button>
+        <label class="note"><input type="checkbox" ${botsOn ? 'checked' : ''} onchange="botsOn = this.checked"> Other Players act on their own</label>
+      </div>`;
+    return;
+  }
+  box.innerHTML = `<p class="walk-desc">${w.desc}</p><div class="steps">${w.steps.map(([label], i) =>
+    `<button class="${i < stepIdx ? 'done' : i === stepIdx ? 'next' : ''}" ${i === stepIdx ? '' : 'disabled'} onclick="doStep(${i})">${i + 1}. ${label}</button>`).join('')}
+    <button onclick="startWalk('${w.id}')">Restart</button></div>`;
+}
+
+// ---- rendering ----
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = R.fmt;
+
+function renderClock() {
+  document.getElementById('clock').innerHTML = `
+    <span class="t">⏱ ${fmt(state.now)}</span>
+    <button onclick="paused = !paused; render()">${paused ? '▶ Play' : '⏸ Pause'}</button>
+    ${[1, 2, 5, 10].map((x) => `<button class="${speed === x ? 'picked' : ''}" onclick="speed = ${x}; render()">${x}×</button>`).join('')}`;
+}
+
+function renderStatus() {
+  const s = state, el = document.getElementById('statusbar');
+  if (s.phase === 'open') {
+    const left = s.round.deadline - s.now;
+    const ready = Object.keys(s.round.actions).length;
+    el.innerHTML = `<div class="statusbar"><span>Round ${s.roundNo} · ${s.mode === 'combat' ? 'Combat' : 'Exploration'} · À vous de jouer (${ready}/${s.players.length} prêts)${s.round.hurried ? ' · <span style="color:var(--warn)">dernier joueur attendu</span>' : ''}</span><span class="timer ${left <= 15 ? 'low' : ''}">${fmt(left)}</span></div>`;
+  } else if (s.phase === 'resolving') {
+    el.innerHTML = `<div class="statusbar wait"><span>Round ${s.roundNo} · Le Maître du jeu réfléchit…</span><span class="timer">${fmt(s.now - s.round.closedAt)}</span></div>`;
+  } else if (s.phase === 'narrating') {
+    el.innerHTML = `<div class="statusbar wait"><span>Round ${s.roundNo} · Narration en cours</span><span class="timer">${fmt(s.now - s.round.closedAt)}</span></div>`;
+  } else {
+    el.innerHTML = `<div class="statusbar stuck"><span>Le Maître du jeu est bloqué. Vos Actions sont conservées.</span><button onclick="dispatch({ type: 'retry' })">Réessayer</button></div>`;
+  }
+}
+
+function renderNarration() {
+  const s = state, el = document.getElementById('narration');
+  let html = '';
+  const n = s.narration;
+  const showingCurrent = s.phase === 'narrating';
+  if (n) {
+    const text = showingCurrent ? n.text.slice(0, n.shown) : n.text;
+    html += `<div class="narration-meta">Narration of Round ${n.roundNo}${showingCurrent ? ' (streaming)' : ''}</div>`;
+    html += `<div class="narration">${esc(text)}${showingCurrent ? '<span class="caret"></span>' : ''}</div>`;
+    if (!showingCurrent && n.rolls.length) html += `<div class="rolls">${n.rolls.map(rollChip).join('')}</div>`;
+  } else {
+    html += `<div class="narration-meta">Opening scene</div><div class="narration">${esc('La pluie ruisselle sur la porte de pierre de la crypte d’Orvault. Que faites-vous ?')}</div>`;
+  }
+  if (s.phase === 'resolving' || (s.phase === 'stuck')) html += waitCue();
+  el.innerHTML = html;
+  const rj = document.getElementById('rejected');
+  rj.innerHTML = s.rejected ? `<div class="rejected">${esc(s.rejected)}</div>` : '';
+}
+
+function rollChip(r) {
+  const tgt = r.target ? ` → ${esc(r.target)}` : '';
+  const dmg = r.dmg ? `, ${r.dmg} dégâts` : '';
+  return `<span class="roll ${r.success ? 'ok' : 'ko'}">🎲 ${esc(r.who)}${tgt} · ${esc(r.label)} : ${r.d20} ${r.mod >= 0 ? '+' : '−'} ${Math.abs(r.mod)} = <b>${r.total}</b> vs ${r.vs} ${r.dc} · ${r.success ? 'réussite' : 'échec'}${dmg}</span>`;
+}
+
+function waitCue() {
+  const s = state, g = s.gm, cue = s.config.waitCue;
+  if (s.phase === 'stuck') return '';
+  if (g.waitingForChronicle) return `<div class="waitcue">${cue === 'plain' ? 'Le Maître du jeu réfléchit…' : 'Le Maître du jeu termine de consigner le Round précédent…'}</div>`;
+  if (cue === 'plain' || g.startedAt === null) return `<div class="waitcue">Le Maître du jeu réfléchit…</div>`;
+  const frac = (s.now - g.startedAt) / g.ttft;
+  if (cue === 'staged') {
+    const stages = ['Le Maître du jeu lit vos Actions', 'Les dés roulent', 'Le Maître du jeu écrit la suite'];
+    const at = frac < 0.3 ? 0 : frac < 0.7 ? 1 : 2;
+    return `<div class="waitcue"><ol>${stages.map((t, i) => `<li class="${i === at ? 'on' : i < at ? 'past' : ''}">${t}</li>`).join('')}</ol></div>`;
+  }
+  const shown = g.rolls.filter((r) => s.now >= r.revealAt);
+  return `<div class="waitcue">Les dés roulent…</div><div class="rolls">${shown.map(rollChip).join('') || '<span class="note">(no roll yet)</span>'}</div>`;
+}
+
+function renderPlayers() {
+  const s = state;
+  const sig = JSON.stringify([s.roundNo, s.phase, s.round.actions, s.config.othersSee, s.config.allowChange, s.players.length, tab, stepIdx]);
+  if (sig === cardsSig) return;
+  cardsSig = sig;
+  document.getElementById('players').innerHTML = s.players.map((p) => card(p)).join('');
+  for (const ta of document.querySelectorAll('textarea[data-pid]')) {
+    ta.value = drafts[ta.dataset.pid] || '';
+    ta.oninput = () => { drafts[ta.dataset.pid] = ta.value; };
+  }
+}
+
+function card(p) {
+  const s = state, you = p.id === YOU, act = s.round.actions[p.id];
+  const open = s.phase === 'open';
+  const inWalk = tab !== 'free';
+  let status;
+  if (!act) status = open ? `<div class="st">Réfléchit…</div>` : `<div class="st">—</div>`;
+  else if (act.kind === 'default') status = `<div class="st default">Action par défaut : ${esc(act.text)}</div>`;
+  else if (you || s.config.othersSee === 'actions') status = `<div class="st ready">✓ ${act.kind === 'written' ? '✎ ' : ''}${esc(act.text)}</div>`;
+  else status = `<div class="st ready">✓ Prêt</div>`;
+  const choices = s.round.choices[p.id];
+  const controls = open ? `
+    <div class="choices">${choices.length ? choices.map((c) => `<button class="${act && act.text === c.text ? 'picked' : ''}" ${inWalk ? 'disabled' : ''} onclick="submitChoice('${p.id}', this.dataset.t)" data-t="${esc(c.text)}">${esc(c.text)}${c.check && c.check.skill ? ` <span class="note">(${esc(c.check.skill)})</span>` : ''}</button>`).join('') : '<span class="note">Pas de Choix proposé : écrivez votre Action.</span>'}</div>
+    <textarea data-pid="${p.id}" placeholder="Ou décrivez votre Action…" ${inWalk ? 'disabled' : ''}></textarea>
+    <div class="row"><button ${inWalk ? 'disabled' : ''} onclick="submitWritten('${p.id}')">Envoyer l’Action écrite</button>${act && s.config.allowChange ? `<button ${inWalk ? 'disabled' : ''} onclick="dispatch({ type: 'withdraw', playerId: '${p.id}' })">Retirer</button>` : ''}</div>` : '';
+  return `<div class="card ${you ? 'you' : ''}">
+    <div class="who">${esc(p.name)}${you ? ' (vous)' : ''}</div><div class="what">${esc(p.character)}${you ? '' : ` · ${BOT_STYLES[p.id] || ''} when on its own`}</div>
+    ${status}
+    ${you ? controls : `<div class="hotseat">${open ? 'Prototype: act for this Player' : ''}${controls}</div>`}
+  </div>`;
+}
+
+function submitChoice(pid, text) { cardsSig = ''; dispatch({ type: 'submit', playerId: pid, action: { kind: 'choice', text } }); }
+function submitWritten(pid) {
+  const text = drafts[pid] || '';
+  cardsSig = '';
+  dispatch({ type: 'submit', playerId: pid, action: { kind: 'written', text } });
+  if (!state.rejected) drafts[pid] = '';
+}
+
+function field(key, label, value, highlight = true) {
+  const now = performance.now();
+  if (highlight && prevFields[key] !== undefined && prevFields[key] !== value) changedUntil[key] = now + 1200;
+  prevFields[key] = value;
+  return `<dt>${label}</dt><dd class="${changedUntil[key] > now ? 'changed' : ''}">${value}</dd>`;
+}
+
+function renderState() {
+  const s = state, g = s.gm;
+  const ready = s.round ? Object.keys(s.round.actions).length : 0;
+  let gm = 'idle';
+  if (s.phase === 'resolving' && g) {
+    if (g.waitingForChronicle) gm = `waiting for Chronicle of Round ${s.chronicle ? s.chronicle.roundNo : '?'}`;
+    else if (g.startedAt !== null) gm = `attempt ${g.attempt}/${s.config.maxRetries + 1}, thinking, first word in ${Math.max(0, g.firstTokenAt - s.now).toFixed(1)} s${g.failAt !== null ? ' <b style="color:var(--bad)">(will fail)</b>' : ''}`;
+  } else if (s.phase === 'narrating') gm = `streaming ${Math.round(100 * s.narration.shown / s.narration.text.length)} %`;
+  else if (s.phase === 'stuck') gm = `<b style="color:var(--bad)">stuck after ${g.attempt} attempts</b>`;
+  const players = s.players.map((p) => {
+    const a = s.round.actions[p.id];
+    return `${esc(p.name)}: ${a ? `${a.kind}${a.check ? ' (check)' : ''}` : 'thinking'}`;
+  }).join('<br>');
+  document.getElementById('state').innerHTML = [
+    field('round', 'Round', `${s.roundNo} · ${s.mode}${s.nextMode && s.nextMode !== s.mode ? ` (next: ${s.nextMode})` : ''}`),
+    field('phase', 'Phase', R.PHASE_LABEL[s.phase]),
+    field('timer', 'Timer', s.phase === 'open' ? `closes at ${fmt(s.round.deadline)} (${fmt(s.round.deadline - s.now)} left)${s.round.hurried ? ', cut by hurry' : ''}` : `closed at ${fmt(s.round.closedAt)} (${s.round.closeReason})`, false),
+    field('ready', 'Actions in', `${ready}/${s.players.length}`),
+    field('players', 'Per Player', players),
+    field('gm', 'Game Master', gm, false),
+    field('chronicle', 'Chronicle', s.chronicle ? `writing Lore for Round ${s.chronicle.roundNo}, done in ${fmt(s.chronicle.endsAt - s.now)}` : 'idle', false),
+    field('fail', 'Failures queued', String(s.config.failNext)),
+    s.mode === 'combat' && s.foe ? field('foe', 'Ghoul HP', `${s.foe.hp}/22 · initiative: ${s.initiative.map((i) => i.name).join(' → ')}`) : '',
+  ].join('');
+}
+
+const KNOBS = [
+  ['timerExploration', 'Timer, exploration (s)', 'number'],
+  ['timerCombat', 'Timer, combat (s)', 'number'],
+  ['closeWhenAllReady', 'Close as soon as everyone is ready', 'bool'],
+  ['hurryEnabled', 'Cut the timer when one Player is left', 'bool'],
+  ['hurrySec', '…cut it to (s)', 'number'],
+  ['allowChange', 'Players may change their Action until close', 'bool'],
+  ['othersSee', 'Players see of each other', ['status', 'ready / thinking only'], ['actions', 'the Action itself']],
+  ['waitCue', 'While waiting, Players see', ['plain', '“GM is thinking…”'], ['staged', 'staged steps'], ['dice', 'dice as they are rolled']],
+  'sep',
+  ['ttftBase', 'GM: base wait to first word (s)', 'number'],
+  ['ttftPerAction', 'GM: extra wait per Player (s)', 'number'],
+  ['tokensPerSec', 'GM: streaming speed (tokens/s)', 'number'],
+  ['narrationWords', 'GM: Narration length (words)', 'number'],
+  ['chronicleSec', 'Chronicle duration (s)', 'number'],
+  ['maxRetries', 'Invisible retries before “stuck”', 'number'],
+  ['failNext', 'Make the next N Resolves fail', 'number'],
+];
+
+function renderSettings() {
+  const el = document.getElementById('settings');
+  if (el.dataset.built && el.dataset.failNext === String(state.config.failNext) && el.dataset.tab === tab + stepIdx) return;
+  el.dataset.built = '1'; el.dataset.failNext = String(state.config.failNext); el.dataset.tab = tab + stepIdx;
+  el.innerHTML = KNOBS.map((k) => {
+    if (k === 'sep') return '<div class="sep"></div>';
+    const [key, label, type, ...opts] = k, v = state.config[key];
+    let input;
+    if (type === 'number') input = `<input type="number" min="0" step="any" value="${v}" onchange="setKnob('${key}', +this.value)">`;
+    else if (type === 'bool') input = `<input type="checkbox" ${v ? 'checked' : ''} onchange="setKnob('${key}', this.checked)">`;
+    else input = `<select onchange="setKnob('${key}', this.value)">${[type, ...opts].map(([val, txt]) => `<option value="${val}" ${v === val ? 'selected' : ''}>${txt}</option>`).join('')}</select>`;
+    return `<label for="">${label}</label>${input}`;
+  }).join('');
+}
+function setKnob(key, value) { dispatch({ type: 'setConfig', patch: { [key]: value } }); }
+
+function renderLog() {
+  document.getElementById('log').innerHTML = state.log.slice(-60).reverse().map((l) => `<div class="${l.kind || ''}"><span class="t">${fmt(l.t)}</span>${esc(l.text)}</div>`).join('');
+}
+
+function renderHistory() {
+  const h = state.history;
+  if (!h.length) { document.getElementById('history').innerHTML = '<p class="note">Filled in as Rounds finish. “Idle wait” is the time from a Player’s submission to the first word of the Narration: the dead time at the table.</p>'; return; }
+  document.getElementById('history').innerHTML = `<table><thead><tr><th>Round</th><th>Closed by</th><th>Actions phase</th><th>Close → first word</th><th>Narration</th><th>Retries</th><th>Waited on Chronicle</th><th>Idle wait per Player</th></tr></thead><tbody>${
+    h.map((r) => `<tr><td>${r.no} ${r.mode === 'combat' ? '⚔' : ''}</td><td>${r.closeReason}${r.hurried ? ' (hurried)' : ''}</td><td>${fmt(r.actionPhase)}</td><td>${fmt(r.gmWait)}</td><td>${fmt(r.narrationTime)}</td><td>${r.attempts - 1}</td><td>${r.chronicleWait ? fmt(r.chronicleWait) : '—'}</td><td>${r.perPlayer.map((p) => `${esc(p.name)} ${p.waited === null ? '<span style="color:var(--warn)">idle → default</span>' : fmt(p.waited)}`).join('<br>')}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+function render() {
+  renderClock(); renderStatus(); renderNarration(); renderPlayers(); renderState(); renderSettings(); renderLog(); renderHistory();
+}
+
+reset({ playerCount: 4 });
+renderTabs();
+</script>
+</body>
+</html>
