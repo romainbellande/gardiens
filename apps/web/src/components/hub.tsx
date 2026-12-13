@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { trpc } from "@/utils/trpc";
 
-/** Main-menu column: « Mondes » is the current page, « Campagnes » is not built yet. */
+/** Main-menu column: « Mondes » is the current page, « Campagnes » jumps to the Campaign list. */
 function HubMenu() {
 	return (
 		<Frame variant="ornate" className="p-5 md:w-64 md:shrink-0">
@@ -23,13 +23,12 @@ function HubMenu() {
 						</span>
 					</li>
 					<li>
-						<span
-							aria-disabled="true"
-							className="border-border font-display text-muted-foreground flex min-h-11 items-center justify-between gap-2 rounded-sm border px-3 tracking-wide"
+						<a
+							href="#mes-campagnes"
+							className="border-border font-display hover:bg-secondary flex min-h-11 items-center rounded-sm border px-3 tracking-wide"
 						>
 							Campagnes
-							<em className="text-xs not-italic">bientôt</em>
-						</span>
+						</a>
 					</li>
 				</ul>
 			</nav>
@@ -106,12 +105,61 @@ function WorldPanel() {
 	);
 }
 
+/** « Mes Campagnes »: the Campaigns the caller plays in; a started one opens its play screen. */
+function CampaignPanel() {
+	const campaigns = useQuery(trpc.campaign.list.queryOptions());
+	return (
+		<Parchment variant="ornate" className="min-w-0 flex-1 px-5 py-6 sm:px-8">
+			<section aria-labelledby="mes-campagnes">
+				<h2 id="mes-campagnes" className="text-2xl leading-tight">
+					Mes Campagnes
+				</h2>
+				<div aria-hidden="true" className="divider">
+					<span>❦</span>
+				</div>
+				{campaigns.data?.length === 0 && (
+					<p className="italic">Aucune Campagne pour l'instant.</p>
+				)}
+				<ul className="grid gap-2">
+					{campaigns.data?.map((c) => (
+						<li
+							key={c.id}
+							className="frame-restrained flex flex-wrap items-center justify-between gap-3 px-4 py-2"
+						>
+							<span className="min-w-0 font-serif text-lg wrap-anywhere">
+								{c.name}
+							</span>
+							{c.status === "playing" ? (
+								<Link
+									to="/campaigns/$campaignId/play"
+									params={{ campaignId: c.id }}
+									aria-label={`Jouer ${c.name}`}
+									className={buttonVariants({ variant: "outline" })}
+								>
+									Jouer
+								</Link>
+							) : (
+								<span className="text-muted-foreground text-sm">
+									pas encore commencée
+								</span>
+							)}
+						</li>
+					))}
+				</ul>
+			</section>
+		</Parchment>
+	);
+}
+
 /** The hub (`/dashboard`): menu column beside « Mes Mondes », stacked on phones. */
 export function Hub() {
 	return (
 		<main className="screen-enter mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 md:flex-row md:items-start md:py-8">
 			<HubMenu />
-			<WorldPanel />
+			<div className="flex min-w-0 flex-1 flex-col gap-6">
+				<WorldPanel />
+				<CampaignPanel />
+			</div>
 		</main>
 	);
 }
