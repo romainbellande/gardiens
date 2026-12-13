@@ -1,0 +1,694 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Question: what should the "RPG interface" look like?
+  Dark-fantasy chrome + parchment reading surfaces, in two intensities
+  (Orné / Sobre), across title, sign-in, hub, gamebook, sheet, Author workspace
+  and legal page. Open by double-clicking. Fonts come from Google Fonts here
+  only; the real build bundles them with @fontsource.
+  Keys: ← / → switch variant, 1–7 switch screen.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gardiens · prototype interface RPG</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+:root {
+  /* night / leather */
+  --night: #120d09;
+  --leather: #231910;
+  --leather-2: #2e2116;
+  --leather-hi: #3a2a1b;
+  --text: #ecdfc6;
+  --text-muted: #b9a888;
+  /* gold */
+  --gold: #c9a24a;
+  --gold-hi: #e8c66c;
+  --gold-dim: #7d6330;
+  /* parchment / ink */
+  --parch: #eadcbc;
+  --parch-2: #dccaa0;
+  --ink: #2a1d12;
+  --ink-muted: #4c3a28;
+  --oxblood: #7c2416;
+  /* states */
+  --danger: #e5826f;
+  --ok: #9fc27a;
+  --focus: #f0cf6e;
+
+  --f-display: "Cinzel", Georgia, serif;
+  --f-read: "Alegreya", Georgia, serif;
+  --f-ui: "Alegreya Sans", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .2 0 0 0 0 .07 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --corner: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M3 37V15C3 8 8 3 15 3h22' fill='none' stroke='%23c9a24a' stroke-width='2'/%3E%3Cpath d='M9 37V19c0-6 4-10 10-10h18' fill='none' stroke='%237d6330' stroke-width='1'/%3E%3Cpath d='M9 3.5l2.5 2.5L9 8.5 6.5 6z' fill='%23e8c66c'/%3E%3Ccircle cx='9' cy='9' r='1.6' fill='%23e8c66c'/%3E%3C/svg%3E");
+}
+
+/* ---------- variant knobs ---------- */
+body.ornate {
+  --grain: .22;
+  --grain-parch: .16;
+  --frame-shadow: inset 0 0 0 1px var(--gold-dim), 0 0 0 1px #0b0805, 0 0 0 3px var(--gold), 0 0 0 4px #0b0805, 0 14px 40px rgba(0,0,0,.65);
+  --leather-bg: radial-gradient(120% 90% at 50% 0%, var(--leather-hi), var(--leather) 55%, #1a120b);
+  --parch-bg: radial-gradient(130% 100% at 50% 40%, #f4e7c8 0%, var(--parch) 55%, var(--parch-2) 88%, #c8b080 100%);
+  --btn-bg: linear-gradient(180deg, var(--gold-hi), #b48d3a 60%, #9c7a30);
+  --pad: 1.5rem;
+}
+body.restrained {
+  --grain: .07;
+  --grain-parch: .05;
+  --frame-shadow: inset 0 0 0 1px rgba(201,162,74,.45), 0 6px 18px rgba(0,0,0,.35);
+  --leather-bg: var(--leather);
+  --parch-bg: #ece1c6;
+  --btn-bg: var(--gold);
+  --pad: 1.75rem;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--night);
+  color: var(--text);
+  font: 17px/1.55 var(--f-ui);
+  min-height: 100svh;
+}
+body.ornate { background: radial-gradient(100% 70% at 50% 0%, #1f160e, var(--night) 70%); }
+a { color: var(--gold-hi); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .screen { animation: rise .28s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .btn, .choice, .menu-item, .row { transition: box-shadow .18s, background .18s, border-color .18s, transform .18s; }
+}
+
+/* ---------- surfaces ---------- */
+.leather { position: relative; background: var(--leather-bg); color: var(--text); }
+.parchment { position: relative; background: var(--parch-bg); color: var(--ink); --focus: #7c2416; }
+.leather::before, .parchment::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: var(--noise); opacity: var(--grain); mix-blend-mode: overlay; border-radius: inherit;
+}
+.parchment::before { opacity: var(--grain-parch); mix-blend-mode: multiply; }
+body.ornate .parchment { box-shadow: inset 0 0 50px rgba(110,70,20,.35), 0 18px 50px rgba(0,0,0,.6); }
+.frame { position: relative; box-shadow: var(--frame-shadow); }
+.frame > * { position: relative; }
+.c { display: none; position: absolute; width: 34px; height: 34px; background: var(--corner) no-repeat center / contain; pointer-events: none; z-index: 2; }
+body.ornate .c { display: block; }
+.c.tl { top: -7px; left: -7px; }
+.c.tr { top: -7px; right: -7px; transform: scaleX(-1); }
+.c.bl { bottom: -7px; left: -7px; transform: scaleY(-1); }
+.c.br { bottom: -7px; right: -7px; transform: scale(-1, -1); }
+
+/* ---------- type ---------- */
+h1, h2, h3, .display { font-family: var(--f-display); font-weight: 600; letter-spacing: .06em; margin: 0; }
+.leather h1, .leather h2, .leather h3, .gold { color: var(--gold-hi); }
+body.ornate .leather h1, body.ornate .gilt {
+  background: linear-gradient(180deg, #f6dd92, #c9a24a 55%, #8f6e2c);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: none;
+}
+.parchment h1, .parchment h2, .parchment h3 { color: var(--ink); }
+.read { font-family: var(--f-read); font-size: 1.12rem; line-height: 1.6; }
+.muted { color: var(--text-muted); }
+.parchment .muted { color: var(--ink-muted); }
+.small { font-size: .88rem; }
+.eyebrow { font: 600 .74rem/1 var(--f-display); letter-spacing: .22em; text-transform: uppercase; color: var(--text-muted); }
+.parchment .eyebrow { color: var(--ink-muted); }
+
+.divider { display: flex; align-items: center; gap: .75rem; color: var(--gold); margin: .75rem 0 1.25rem; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, currentColor, transparent); }
+.parchment .divider { color: #8a6a3a; }
+body.restrained .divider .orn { display: none; }
+body.restrained .divider { margin: .5rem 0 1rem; }
+
+/* ---------- controls ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  font: 600 .82rem/1 var(--f-display); letter-spacing: .12em; text-transform: uppercase;
+  padding: .8rem 1.3rem; border-radius: 3px; cursor: pointer; border: 1px solid #4a3412;
+  background: var(--btn-bg); color: #1d1308;
+}
+body.ornate .btn { box-shadow: inset 0 1px 0 rgba(255,240,200,.55), inset 0 -2px 0 rgba(60,35,5,.35), 0 2px 6px rgba(0,0,0,.5); }
+.btn:hover { box-shadow: 0 0 0 1px var(--gold-hi), 0 0 18px rgba(232,198,108,.35); }
+.btn.ghost { background: transparent; color: var(--gold-hi); border-color: var(--gold-dim); box-shadow: none; }
+.btn.ghost:hover { border-color: var(--gold); background: rgba(201,162,74,.08); }
+.btn.link { background: none; border: 0; padding: .4rem 0; color: var(--gold-hi); text-transform: none; letter-spacing: .02em; font: 500 .95rem var(--f-ui); text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; box-shadow: none; }
+.parchment .btn { background: #3a2817; color: var(--gold-hi); border-color: #1e140b; }
+body.ornate .parchment .btn:not(.ghost):not(.link) { background: linear-gradient(180deg, #4a331d, #2c1e11); }
+.parchment .btn.ghost { background: transparent; color: var(--ink); border-color: #8a6a3a; }
+.parchment .btn.link { color: var(--oxblood); background: none; }
+body.ornate .btn.link { box-shadow: none; }
+body.ornate .titlescreen h1.big { color: transparent; }
+.btn.sm { padding: .5rem .8rem; font-size: .72rem; }
+
+label.field { display: grid; gap: .35rem; font: 500 .9rem var(--f-ui); }
+.input, select.input, textarea.input {
+  font: 1rem var(--f-ui); color: var(--text); background: rgba(0,0,0,.35);
+  border: 1px solid var(--gold-dim); border-radius: 3px; padding: .6rem .75rem; width: 100%;
+}
+.input::placeholder { color: #8f7f63; }
+.input:focus { border-color: var(--gold); outline: none; box-shadow: 0 0 0 2px rgba(240,207,110,.45); }
+.parchment .input { background: rgba(255,250,235,.55); color: var(--ink); border-color: #9a7c4c; font-family: var(--f-read); }
+.parchment .input::placeholder { color: #67523b; }
+.parchment .input:focus { border-color: var(--oxblood); box-shadow: 0 0 0 2px rgba(124,36,22,.35); }
+
+.badge { display: inline-flex; align-items: center; gap: .35rem; font: 600 .7rem/1 var(--f-display); letter-spacing: .14em; text-transform: uppercase; padding: .35rem .6rem; border: 1px solid currentColor; border-radius: 2px; }
+.badge.ok { color: var(--ok); }
+.badge.draft { color: var(--gold-hi); }
+
+.term { border-bottom: 1px dotted currentColor; cursor: help; position: relative; }
+.term .tip {
+  display: none; position: absolute; left: 0; top: calc(100% + 8px); z-index: 20; width: 16rem;
+  font: 400 .88rem/1.45 var(--f-ui); letter-spacing: 0; text-transform: none; color: var(--text);
+  background: var(--leather-2); padding: .7rem .8rem; box-shadow: var(--frame-shadow); border-radius: 2px;
+}
+.term:hover .tip, .term:focus .tip { display: block; }
+
+/* ---------- shell ---------- */
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0 1.25rem; height: 56px; }
+body.ornate .topbar { border-bottom: 1px solid #0b0805; box-shadow: 0 1px 0 var(--gold-dim), 0 3px 0 #0b0805, 0 4px 0 var(--gold), 0 10px 24px rgba(0,0,0,.5); }
+body.restrained .topbar { border-bottom: 1px solid rgba(201,162,74,.4); }
+.topbar.compact { height: 42px; }
+.wordmark { display: flex; align-items: center; gap: .6rem; text-decoration: none; }
+.wordmark span { font: 700 1.15rem/1 var(--f-display); letter-spacing: .28em; color: var(--gold-hi); }
+.topbar.compact .wordmark span { font-size: .95rem; }
+.topbar .right { display: flex; align-items: center; gap: 1rem; }
+.legal-link { font-size: .85rem; color: var(--text-muted); text-decoration: none; }
+.legal-link:hover { color: var(--gold-hi); text-decoration: underline; }
+.usermenu { position: relative; }
+.usermenu .menu { display: none; position: absolute; right: 0; top: calc(100% + 10px); min-width: 15rem; z-index: 30; padding: .5rem; background: var(--leather-2); }
+.usermenu.open .menu { display: block; }
+.menu .mi { display: block; width: 100%; text-align: left; padding: .55rem .7rem; background: none; border: 0; color: var(--text); font: 1rem var(--f-ui); cursor: pointer; border-radius: 2px; }
+.menu .mi:hover { background: rgba(201,162,74,.12); }
+.menu .mi.danger { color: var(--danger); }
+.menu hr { border: 0; border-top: 1px solid rgba(201,162,74,.3); margin: .4rem 0; }
+
+/* ---------- title / login ---------- */
+.titlescreen { min-height: 100svh; display: grid; grid-template-rows: 1fr auto; place-items: center; padding: 2rem 1rem; text-align: center;
+  background: radial-gradient(60% 50% at 50% 40%, rgba(201,162,74,.14), transparent 70%); }
+body.restrained .titlescreen { background: none; }
+.titlescreen .stack { display: grid; gap: 1.5rem; justify-items: center; }
+.titlescreen h1.big { font-size: clamp(2.6rem, 9cqi, 5.5rem); letter-spacing: .32em; margin-right: -.32em; color: var(--gold-hi); }
+.titlescreen .tagline { font: italic 1.25rem var(--f-read); color: var(--text-muted); margin: 0; }
+.titlescreen .actions { display: grid; gap: .8rem; width: min(18rem, 100%); margin-top: 1rem; }
+.titlescreen footer { padding-top: 2rem; }
+.login-panel { width: min(26rem, 100%); padding: var(--pad); text-align: left; border-radius: 3px; }
+.login-panel form { display: grid; gap: 1rem; margin-top: 1rem; }
+
+/* ---------- hub ---------- */
+.page { padding: 2rem 1.25rem 7rem; }
+.hub { display: grid; grid-template-columns: 15rem 1fr; gap: 2rem; max-width: 64rem; margin: 0 auto; align-items: start; }
+.mainmenu { padding: 1rem .75rem; border-radius: 3px; }
+.menu-item { display: flex; align-items: center; gap: .7rem; padding: .7rem .8rem; color: var(--text); text-decoration: none; font: 600 .9rem var(--f-display); letter-spacing: .12em; text-transform: uppercase; border-left: 2px solid transparent; }
+.menu-item .pip { width: .55rem; height: .55rem; transform: rotate(45deg); border: 1px solid var(--gold-dim); }
+.menu-item.active { color: var(--gold-hi); border-left-color: var(--gold); background: linear-gradient(90deg, rgba(201,162,74,.16), transparent); }
+.menu-item.active .pip { background: var(--gold); border-color: var(--gold-hi); }
+.menu-item.soon { color: var(--text-muted); cursor: default; }
+.menu-item.soon small { margin-left: auto; font: italic .8rem var(--f-read); letter-spacing: 0; text-transform: none; }
+.panel { padding: var(--pad); border-radius: 3px; }
+.rows { display: grid; gap: .6rem; margin: 0; padding: 0; list-style: none; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; border: 1px solid rgba(201,162,74,.25); background: rgba(0,0,0,.2); border-radius: 2px; }
+.row:hover { border-color: var(--gold); box-shadow: 0 0 14px rgba(201,162,74,.15); }
+.row .name { font: 600 1.05rem var(--f-display); letter-spacing: .05em; color: var(--text); }
+.row .meta { font-size: .88rem; color: var(--text-muted); }
+.newworld { display: flex; gap: .6rem; margin-top: 1.25rem; }
+
+/* ---------- gamebook ---------- */
+.book { max-width: 44rem; margin: 0 auto; padding: 2.5rem clamp(1.25rem, 5cqi, 3.25rem); border-radius: 2px; }
+body.ornate .book { border-radius: 4px 4px 6px 6px; }
+.book header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+.pips { display: flex; gap: .45rem; }
+.pips i { width: .6rem; height: .6rem; transform: rotate(45deg); border: 1px solid #8a6a3a; }
+.pips i.on { background: var(--oxblood); border-color: var(--oxblood); }
+.book h1 { font-size: clamp(1.4rem, 4cqi, 1.9rem); line-height: 1.25; }
+.choices { display: grid; gap: .75rem; margin: 1.5rem 0 2rem; }
+.choice { display: grid; grid-template-columns: 2.4rem 1fr; gap: .9rem; align-items: start; width: 100%; text-align: left; cursor: pointer;
+  padding: .9rem 1rem; border: 1px solid rgba(90,60,30,.35); background: rgba(255,250,235,.35); border-radius: 2px; color: var(--ink); font: inherit; }
+.choice:hover { border-color: #8a6a3a; background: rgba(255,250,235,.6); }
+.choice .num { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; font: 700 .95rem var(--f-display); border: 1px solid #8a6a3a; border-radius: 50%; color: var(--ink-muted); }
+.choice .t { display: block; font: 1.12rem/1.45 var(--f-read); }
+.choice .d { display: block; margin-top: .2rem; font: .88rem var(--f-ui); color: var(--ink-muted); }
+.choice[aria-pressed="true"] { border-color: var(--oxblood); background: rgba(124,36,22,.08); box-shadow: inset 3px 0 0 var(--oxblood); }
+.choice[aria-pressed="true"] .num { background: var(--oxblood); border-color: var(--oxblood); color: #f6e8cc; }
+.book .nav { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.dropcap::first-letter { float: left; font: 700 3.4rem/0.85 var(--f-display); padding: .3rem .5rem 0 0; color: var(--oxblood); }
+body.restrained .dropcap::first-letter { font-size: 2.6rem; }
+
+/* ---------- sheet ---------- */
+.sheet { max-width: 72rem; margin: 0 auto; display: grid; gap: 1.5rem; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1.25rem var(--pad); border-radius: 3px; }
+.sheet-head h1 { font-size: 1.9rem; }
+.sheet-grid { display: grid; grid-template-columns: 11rem 1fr 1fr; gap: 1.5rem; align-items: start; }
+.abilities { display: grid; gap: .9rem; }
+.medal { text-align: center; padding: .7rem .5rem .6rem; border-radius: 3px; }
+.medal .lab { font: 600 .72rem var(--f-display); letter-spacing: .2em; color: var(--text-muted); }
+.medal .mod { font: 700 2rem/1.1 var(--f-display); color: var(--gold-hi); }
+.medal .score { display: flex; justify-content: center; align-items: center; gap: .5rem; margin-top: .3rem; font: 500 .95rem var(--f-ui); }
+.medal .score button { width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 1px solid var(--gold-dim); background: transparent; color: var(--gold-hi); cursor: pointer; font: 600 1rem/1 var(--f-ui); }
+.medal .score button:hover { border-color: var(--gold); }
+body.ornate .medal { clip-path: polygon(12% 0, 88% 0, 100% 12%, 100% 88%, 88% 100%, 12% 100%, 0 88%, 0 12%); box-shadow: inset 0 0 0 1px var(--gold), inset 0 0 0 3px #0b0805, inset 0 0 0 4px var(--gold-dim); }
+.budget { text-align: center; font-size: .9rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: .75rem; }
+.stat { text-align: center; padding: .75rem .5rem; border-radius: 3px; }
+.stat .v { font: 700 1.6rem/1.1 var(--f-display); color: var(--gold-hi); }
+.stat .k { font: 600 .7rem var(--f-display); letter-spacing: .16em; text-transform: uppercase; color: var(--text-muted); }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
+.list li { display: flex; align-items: center; gap: .6rem; padding: .35rem .2rem; border-bottom: 1px solid rgba(201,162,74,.12); }
+.list li .val { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--gold-hi); font-weight: 700; }
+.dia { width: .6rem; height: .6rem; transform: rotate(45deg); border: 1px solid var(--gold-dim); flex: none; }
+.dia.on { background: var(--gold); border-color: var(--gold-hi); }
+.col { display: grid; gap: 1.5rem; }
+.panel h3 { font-size: .95rem; letter-spacing: .16em; text-transform: uppercase; margin-bottom: .75rem; }
+.profile { padding: var(--pad); border-radius: 2px; display: grid; gap: 1rem; }
+.profile textarea { min-height: 4.5rem; resize: vertical; }
+.sheet-actions { display: flex; justify-content: flex-end; gap: .75rem; flex-wrap: wrap; }
+
+/* ---------- workspace ---------- */
+.ws { display: grid; grid-template-rows: auto auto 1fr; height: 100svh; }
+.ws-bar { display: flex; align-items: center; gap: 1.25rem; padding: .4rem 1rem; font-size: .9rem; border-bottom: 1px solid rgba(201,162,74,.3); background: #1a130c; }
+.ws-bar select { width: auto; padding: .25rem .5rem; font-size: .88rem; }
+.tabs { display: flex; gap: 1.1rem; }
+.tab { background: none; border: 0; padding: .35rem 0; font: 600 .74rem var(--f-display); letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted); border-bottom: 2px solid transparent; }
+.tab.on { color: var(--gold-hi); border-bottom-color: var(--gold); }
+.tab[disabled] { opacity: .55; }
+.ws-main { display: grid; grid-template-columns: 16rem 1fr 19rem; min-height: 0; }
+.tree { overflow: auto; border-right: 1px solid rgba(201,162,74,.25); padding: .5rem 0; font-size: .92rem; background: #18110b; }
+.tree .fold { display: flex; align-items: center; justify-content: space-between; padding: .45rem .8rem .25rem; font: 600 .7rem var(--f-display); letter-spacing: .18em; text-transform: uppercase; color: var(--gold); }
+.tree .fold button { background: none; border: 0; color: var(--text-muted); font: .78rem var(--f-ui); cursor: pointer; }
+.tree .ent { display: flex; align-items: center; gap: .45rem; padding: .28rem .8rem .28rem 1.3rem; cursor: pointer; color: var(--text); }
+.tree .ent:hover { background: rgba(201,162,74,.08); }
+.tree .ent.sel { background: rgba(201,162,74,.16); box-shadow: inset 2px 0 0 var(--gold); }
+.tree .ent .b { margin-left: auto; font-size: .78rem; color: var(--gold-hi); }
+.editor { display: grid; grid-template-rows: 1fr auto; min-width: 0; background: #0f0b07; }
+.code { margin: 0; padding: .9rem 0; overflow: auto; font: 13.5px/1.7 var(--f-mono); color: #dccfb6; counter-reset: ln; }
+.code div { padding: 0 1rem 0 0; white-space: pre-wrap; }
+.code div::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 3rem; padding-right: 1rem; text-align: right; color: #6f5f45; }
+.code .k { color: var(--gold-hi); } .code .s { color: #b9cf94; } .code .h { color: #f0b98a; font-weight: 500; } .code .l { color: #9fc0d8; } .code .fm { color: #8d7c60; }
+.ed-foot { display: flex; gap: 1.25rem; padding: .35rem 1rem; font-size: .82rem; color: var(--text-muted); border-top: 1px solid rgba(201,162,74,.25); }
+.inspector { overflow: auto; border-left: 1px solid rgba(201,162,74,.25); padding: 1rem; display: grid; gap: .9rem; align-content: start; background: #18110b; }
+.inspector h3 { font-size: .78rem; letter-spacing: .18em; text-transform: uppercase; color: var(--gold); }
+.inspector .input { padding: .4rem .55rem; font-size: .92rem; }
+.ws-narrow { display: none; padding: 3rem 1.5rem; text-align: center; }
+
+/* ---------- legal ---------- */
+.legal { max-width: 46rem; margin: 0 auto; padding: var(--pad); border-radius: 2px; }
+.legal blockquote { margin: 1rem 0; padding: .75rem 1rem; border-left: 3px solid #8a6a3a; font: italic 1rem/1.55 var(--f-read); background: rgba(255,250,235,.35); }
+
+/* ---------- phone (container queries so the 360px toggle works) ---------- */
+.stage { container-type: inline-size; min-height: 100svh; }
+body.phone .stage { width: 360px; margin: 1.5rem auto 6rem; min-height: 720px; outline: 1px dashed #666; overflow: hidden; }
+@container (max-width: 760px) {
+  .hub { grid-template-columns: 1fr; }
+  .mainmenu { display: flex; overflow-x: auto; padding: .35rem; gap: .25rem; }
+  .menu-item { border-left: 0; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .menu-item.active { border-bottom-color: var(--gold); }
+  .menu-item.soon small { display: none; }
+  .sheet-grid { grid-template-columns: 1fr; }
+  .abilities { grid-template-columns: repeat(3, 1fr); }
+  .newworld { flex-direction: column; }
+  .topbar .legal-link { font-size: .75rem; max-width: 7.5rem; line-height: 1.15; }
+  .wordmark span { letter-spacing: .18em; font-size: 1rem; }
+  .page { padding: 1.25rem .9rem 7rem; }
+  .book { padding: 1.75rem 1.1rem; }
+}
+@container (max-width: 1023px) {
+  .ws-main, .ws-bar { display: none; }
+  .ws { grid-template-rows: auto 1fr; height: auto; }
+  .ws-narrow { display: block; }
+}
+
+/* ---------- prototype chrome: deliberately NOT part of the design ---------- */
+#proto { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; align-items: center;
+  max-width: calc(100vw - 20px); padding: 6px 8px; background: #fff; color: #111; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.45); font: 13px/1 system-ui, sans-serif; }
+#proto button { font: inherit; border: 1px solid #ccc; background: #f5f5f5; color: #111; border-radius: 7px; padding: 6px 9px; cursor: pointer; }
+#proto button.on { background: #111; color: #fff; border-color: #111; }
+#proto .sep { width: 1px; height: 22px; background: #ddd; }
+#contrast { position: fixed; right: 14px; bottom: 80px; z-index: 100; background: #fff; color: #111; font: 12px/1.5 system-ui, sans-serif; padding: 10px 12px; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.45); display: none; }
+#contrast.show { display: block; }
+#contrast table { border-collapse: collapse; } #contrast td { padding: 2px 8px 2px 0; }
+#contrast .sw { display: inline-block; width: 26px; height: 14px; border: 1px solid #999; vertical-align: middle; }
+#contrast .bad { color: #b00; font-weight: 700; } #contrast .good { color: #070; }
+</style>
+</head>
+<body class="ornate">
+<div class="stage" id="stage"></div>
+
+<!-- ======================= screens ======================= -->
+<template id="t-title">
+  <div class="screen titlescreen">
+    <div class="stack">
+      <svg width="72" height="84" viewBox="0 0 72 84" aria-hidden="true"><path d="M36 3 67 14v24c0 21-13 36-31 43C18 74 5 59 5 38V14z" fill="none" stroke="#c9a24a" stroke-width="2.5"/><path d="M36 13 58 21v17c0 15-9 26-22 31-13-5-22-16-22-31V21z" fill="none" stroke="#7d6330" stroke-width="1.5"/><path d="M36 26v30M25 37h22" stroke="#e8c66c" stroke-width="3" stroke-linecap="round"/></svg>
+      <h1 class="big gilt">GARDIENS</h1>
+      <p class="tagline">Le récit s'écrit à plusieurs mains.</p>
+      <div class="actions">
+        <button class="btn" data-go="login">Se connecter</button>
+        <button class="btn ghost" data-go="login">Créer un compte</button>
+      </div>
+    </div>
+    <footer><a class="legal-link" href="#" data-go="legal">À propos / Mentions légales</a></footer>
+  </div>
+</template>
+
+<template id="t-login">
+  <div class="screen titlescreen">
+    <div class="stack">
+      <h1 class="gilt" style="font-size:2rem;letter-spacing:.3em;margin-right:-.3em">GARDIENS</h1>
+      <div class="login-panel leather frame">
+        <h2 style="font-size:1.25rem">Se connecter</h2>
+        <form onsubmit="event.preventDefault();go('hub')">
+          <label class="field">E-mail<input class="input" type="email" placeholder="vous@exemple.fr" /></label>
+          <label class="field">Mot de passe<input class="input" type="password" value="motdepasse" /></label>
+          <button class="btn" type="submit">Entrer</button>
+        </form>
+        <p class="small muted" style="margin:1rem 0 0">Pas encore de compte ? <button class="btn link">Créer un compte</button></p>
+      </div>
+    </div>
+    <footer><a class="legal-link" href="#" data-go="legal">À propos / Mentions légales</a></footer>
+  </div>
+</template>
+
+<template id="t-topbar">
+  <header class="topbar leather">
+    <a class="wordmark" href="#" data-go="hub">
+      <svg width="22" height="26" viewBox="0 0 72 84" aria-hidden="true"><path d="M36 3 67 14v24c0 21-13 36-31 43C18 74 5 59 5 38V14z" fill="none" stroke="#c9a24a" stroke-width="5"/><path d="M36 24v34M23 37h26" stroke="#e8c66c" stroke-width="6" stroke-linecap="round"/></svg>
+      <span>GARDIENS</span>
+    </a>
+    <div class="right">
+      <a class="legal-link" href="#" data-go="legal">À propos / Mentions légales</a>
+      <div class="usermenu">
+        <button class="btn ghost sm" onclick="this.parentElement.classList.toggle('open')">Élise ▾</button>
+        <div class="menu frame">
+          <div class="mi muted small" style="cursor:default">elise@exemple.fr</div>
+          <hr />
+          <button class="mi danger" data-go="title">Déconnexion</button>
+        </div>
+      </div>
+    </div>
+  </header>
+</template>
+
+<template id="t-hub">
+  <div class="screen">
+    <slot-topbar></slot-topbar>
+    <main class="page">
+      <div class="hub">
+        <nav class="mainmenu leather frame" aria-label="Menu principal">
+          <a class="menu-item active" href="#"><span class="pip"></span>Mondes</a>
+          <span class="menu-item soon"><span class="pip"></span>Campagnes <small>bientôt</small></span>
+        </nav>
+        <section>
+          <p class="eyebrow">Bienvenue, Élise</p>
+          <h1 style="font-size:2rem;margin-top:.4rem" class="gold gilt">Mes Mondes</h1>
+          <div class="divider"><span class="orn">✦</span></div>
+          <div class="panel leather frame">
+            <ul class="rows">
+              <li class="row"><div><div class="name">Les Terres d'Ombrefer</div><div class="meta">42 Entrées · modifié il y a 2 jours</div></div><button class="btn sm" data-go="workspace">Ouvrir</button></li>
+              <li class="row"><div><div class="name">L'Archipel des Brumes</div><div class="meta">7 Entrées · modifié il y a 3 semaines</div></div><button class="btn sm" data-go="workspace">Ouvrir</button></li>
+            </ul>
+            <form class="newworld" onsubmit="event.preventDefault()">
+              <input class="input" placeholder="Nom du nouveau Monde" aria-label="Nom du nouveau Monde" />
+              <button class="btn ghost" type="submit" style="white-space:nowrap">+ Nouveau Monde</button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</template>
+
+<template id="t-gamebook">
+  <div class="screen">
+    <slot-topbar></slot-topbar>
+    <main class="page">
+      <article class="book parchment">
+        <header>
+          <span class="eyebrow">Page 2 sur 5</span>
+          <span class="pips" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span>
+        </header>
+        <h1>Une bête vous attaque. Que faites-vous ?</h1>
+        <div class="divider"><span class="orn">❦</span></div>
+        <p class="read dropcap" style="margin:0">Les fourrés s'écartent dans un craquement sec. Une forme sombre bondit vers vous, crocs découverts, et le sentier tout entier semble retenir son souffle.</p>
+        <div class="choices" id="choices">
+          <button class="choice" aria-pressed="true"><span class="num">1</span><span><span class="t">Je me jette sur elle, arme au poing.</span><span class="d">Guerrier : dé de vie d10, sauvegardes Force et Constitution</span></span></button>
+          <button class="choice" aria-pressed="false"><span class="num">2</span><span><span class="t">Je me glisse dans son dos, dans l'ombre.</span><span class="d">Roublard : dé de vie d8, sauvegardes Dextérité et Intelligence</span></span></button>
+          <button class="choice" aria-pressed="false"><span class="num">3</span><span><span class="t">Je prie : ma foi protège mes compagnons.</span><span class="d">Clerc : dé de vie d8, sauvegardes Sagesse et Charisme</span></span></button>
+          <button class="choice" aria-pressed="false"><span class="num">4</span><span><span class="t">Je récite une formule apprise dans mes grimoires.</span><span class="d">Magicien : dé de vie d6, sauvegardes Intelligence et Sagesse</span></span></button>
+        </div>
+        <div class="nav">
+          <button class="btn ghost">Précédent</button>
+          <button class="btn">Suivant</button>
+          <span style="flex:1"></span>
+          <button class="btn link">Je veux jouer tout de suite</button>
+        </div>
+      </article>
+    </main>
+  </div>
+</template>
+
+<template id="t-sheet">
+  <div class="screen">
+    <slot-topbar></slot-topbar>
+    <main class="page">
+      <div class="sheet">
+        <div class="sheet-head leather frame">
+          <div>
+            <p class="eyebrow">Fiche de personnage</p>
+            <h1 class="gilt" style="margin-top:.35rem">Isolde Varenne</h1>
+            <p class="muted" style="margin:.25rem 0 0">Guerrière · Humaine · Soldat · Niveau 1</p>
+          </div>
+          <span class="badge draft">◆ Brouillon</span>
+        </div>
+        <div class="sheet-grid">
+          <div class="abilities" id="abilities"></div>
+          <div class="col">
+            <div class="stats">
+              <div class="stat leather frame"><div class="v">16</div><div class="k"><span class="term" tabindex="0">CA<span class="tip">La classe d'armure (CA) est le score qu'un ennemi doit atteindre pour vous toucher.</span></span></div></div>
+              <div class="stat leather frame"><div class="v">12</div><div class="k"><span class="term" tabindex="0">PV<span class="tip">Les points de vie (PV) mesurent votre résistance. À 0, vous tombez inconscient.</span></span></div></div>
+              <div class="stat leather frame"><div class="v">+1</div><div class="k">Initiative</div></div>
+              <div class="stat leather frame"><div class="v">+2</div><div class="k">Maîtrise</div></div>
+            </div>
+            <div class="panel leather frame">
+              <h3 class="gold">Jets de sauvegarde</h3>
+              <ul class="list">
+                <li><span class="dia on"></span>Force<span class="val">+5</span></li>
+                <li><span class="dia"></span>Dextérité<span class="val">+1</span></li>
+                <li><span class="dia on"></span>Constitution<span class="val">+4</span></li>
+                <li><span class="dia"></span>Intelligence<span class="val">−1</span></li>
+                <li><span class="dia"></span>Sagesse<span class="val">+1</span></li>
+                <li><span class="dia"></span>Charisme<span class="val">+0</span></li>
+              </ul>
+            </div>
+            <div class="panel leather frame">
+              <h3 class="gold">Compétences</h3>
+              <ul class="list">
+                <li><span class="dia on"></span>Athlétisme<span class="val">+5</span></li>
+                <li><span class="dia on"></span>Intimidation<span class="val">+2</span></li>
+                <li><span class="dia on"></span>Perception<span class="val">+3</span></li>
+                <li><span class="dia"></span>Discrétion<span class="val">+1</span></li>
+                <li><span class="dia"></span>Persuasion<span class="val">+0</span></li>
+              </ul>
+            </div>
+          </div>
+          <div class="col">
+            <div class="profile parchment">
+              <h3>Qui est Isolde ?</h3>
+              <label class="field">Apparence<textarea class="input">Grande, cheveux ras, une cicatrice qui lui barre la joue gauche.</textarea></label>
+              <label class="field">Personnalité<textarea class="input">Franche jusqu'à la brusquerie, loyale jusqu'au bout.</textarea></label>
+              <label class="field">Motivation<textarea class="input" placeholder="Ce qui la pousse sur les routes"></textarea></label>
+            </div>
+          </div>
+        </div>
+        <div class="sheet-actions">
+          <button class="btn ghost">Enregistrer</button>
+          <button class="btn">Valider le personnage</button>
+        </div>
+      </div>
+    </main>
+  </div>
+</template>
+
+<template id="t-workspace">
+  <div class="screen ws">
+    <slot-topbar compact></slot-topbar>
+    <div class="ws-bar">
+      <label style="display:flex;gap:.5rem;align-items:center">Portée <select class="input"><option>Monde : Les Terres d'Ombrefer</option></select></label>
+      <div class="tabs" role="tablist">
+        <button class="tab on" role="tab" aria-selected="true">Éditer</button>
+        <button class="tab" role="tab" disabled title="Bientôt disponible">Promotion</button>
+        <button class="tab" role="tab" disabled title="Bientôt disponible">En attente d'un Auteur</button>
+        <button class="tab" role="tab" disabled title="Bientôt disponible">Rounds</button>
+      </div>
+    </div>
+    <div class="ws-main">
+      <nav class="tree" aria-label="Entrées">
+        <div class="fold">Monde <button>+ Entrée</button></div>
+        <div class="ent">📜 Vue d'ensemble</div>
+        <div class="fold">Lieux <button>+ Entrée</button></div>
+        <div class="ent sel">📜 Port-Sombre</div>
+        <div class="ent">📜 La Forge Engloutie <span class="b">🔒 Marc</span></div>
+        <div class="fold">PNJ <button>+ Entrée</button></div>
+        <div class="ent">📜 Aldric le Passeur</div>
+        <div class="ent">📜 Mère Ysolde <span class="b" title="Protégée">⛨</span></div>
+        <div class="fold">Factions <button>+ Entrée</button></div>
+        <div class="ent">📜 La Main Grise</div>
+        <div class="fold">Intrigues <button>+ Entrée</button></div>
+        <div class="fold">Objets <button>+ Entrée</button></div>
+        <div class="fold">Journal <button>+ Entrée</button></div>
+        <div class="ent">📜 La rumeur du port</div>
+      </nav>
+      <section class="editor">
+        <div class="code"><div class="fm">---</div><div><span class="k">title</span>: <span class="s">Port-Sombre</span></div><div><span class="k">summary</span>: <span class="s">Port de contrebandiers au pied des falaises noires.</span></div><div><span class="k">tags</span>: [<span class="s">port</span>, <span class="s">contrebande</span>]</div><div class="fm">---</div><div></div><div><span class="h"># Port-Sombre</span></div><div></div><div>Accroché aux falaises comme une moule à son rocher, Port-Sombre ne dort</div><div>jamais tout à fait. Les quais grincent sous les caisses que personne ne</div><div>déclare, et <span class="l">[la Main Grise](factions/main-grise.md)</span> y prélève sa dîme.</div><div></div><div><span class="h">## Lieux notables</span></div><div></div><div>- La taverne du Hareng Pendu, tenue par <span class="l">[Aldric](npcs/aldric.md)</span>.</div><div>- Le phare éteint, où l'on dit qu'une lumière brille les nuits sans lune.</div></div>
+        <div class="ed-foot"><span>312 mots</span><span>4 liens</span><span>0 alerte</span><span style="margin-left:auto" class="gold">Vous modifiez · enregistré automatiquement</span></div>
+      </section>
+      <aside class="inspector">
+        <h3>Propriétés</h3>
+        <label class="field small">Titre<input class="input" value="Port-Sombre" /></label>
+        <label class="field small">Résumé<textarea class="input" rows="3">Port de contrebandiers au pied des falaises noires.</textarea></label>
+        <label class="field small">Tags<input class="input" value="port, contrebande" /></label>
+        <label class="small" style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" /> Protégée</label>
+        <div class="divider" style="margin:.25rem 0"><span class="orn">✦</span></div>
+        <h3>Liens</h3>
+        <ul class="list small">
+          <li>→ La Main Grise</li><li>→ Aldric le Passeur</li><li class="muted">← La rumeur du port</li>
+        </ul>
+      </aside>
+    </div>
+    <div class="ws-narrow">
+      <div class="panel leather frame" style="max-width:22rem;margin:0 auto">
+        <h2 style="font-size:1.1rem">Atelier des Auteurs</h2>
+        <p class="muted">L'atelier s'utilise sur un écran d'au moins 1024 px de large.</p>
+        <button class="btn ghost" data-go="hub">Retour à l'accueil</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="t-legal">
+  <div class="screen">
+    <slot-topbar></slot-topbar>
+    <main class="page">
+      <article class="legal parchment">
+        <h1 style="font-size:1.6rem">À propos / Mentions légales</h1>
+        <div class="divider"><span class="orn">❦</span></div>
+        <p class="read">Ce jeu inclut du matériel du SRD 5.2.1, utilisé sous licence Creative Commons Attribution 4.0 (CC-BY-4.0).</p>
+        <blockquote lang="en">This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at <a style="color:var(--oxblood)" href="https://www.dndbeyond.com/srd">https://www.dndbeyond.com/srd</a>.</blockquote>
+        <p>Licence : <a style="color:var(--oxblood)" href="https://creativecommons.org/licenses/by/4.0/">CC-BY-4.0</a></p>
+        <p class="read">Gardiens adapte et traduit un sous-ensemble du SRD 5.2.1 (traduction officielle des termes, sélection de sorts/classes/espèces, Bandes de distance) ; le matériel source demeure sous CC-BY-4.0.</p>
+      </article>
+    </main>
+  </div>
+</template>
+
+<!-- ======================= prototype bar ======================= -->
+<div id="proto">
+  <span id="screens"></span>
+  <span class="sep"></span>
+  <button data-variant="ornate">Orné</button>
+  <button data-variant="restrained">Sobre</button>
+  <span class="sep"></span>
+  <button id="phone">Téléphone 360 px</button>
+  <button id="ctoggle">Contraste</button>
+</div>
+<div id="contrast"></div>
+
+<script>
+const SCREENS = [["title","Titre"],["login","Connexion"],["hub","Accueil"],["gamebook","Livre-jeu"],["sheet","Fiche"],["workspace","Atelier"],["legal","Mentions"]];
+const VARIANTS = ["ornate","restrained"];
+const state = { screen: "title", variant: "ornate", phone: false };
+Object.assign(state, Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+state.phone = state.phone === true || state.phone === "1";
+
+const stage = document.getElementById("stage");
+const tpl = (id) => document.getElementById("t-" + id).content.cloneNode(true);
+
+function addCorners(root) {
+  root.querySelectorAll(".frame").forEach((el) => {
+    if (el.querySelector(":scope > .c")) return;
+    for (const p of ["tl","tr","bl","br"]) { const i = document.createElement("i"); i.className = "c " + p; el.appendChild(i); }
+  });
+}
+
+const ABILITIES = [["FOR","Force",15],["DEX","Dextérité",13],["CON","Constitution",14],["INT","Intelligence",8],["SAG","Sagesse",12],["CHA","Charisme",10]];
+const COST = {8:0,9:1,10:2,11:3,12:4,13:5,14:7,15:9};
+function renderAbilities(root) {
+  const host = root.querySelector("#abilities"); if (!host) return;
+  const mod = (s) => { const m = Math.floor((s - 10) / 2); return m >= 0 ? "+" + m : "−" + -m; };
+  const spent = ABILITIES.reduce((t, a) => t + COST[a[2]], 0);
+  host.innerHTML = ABILITIES.map(([k, n, s], i) => `
+    <div class="medal leather frame" title="${n}">
+      <div class="lab">${k}</div><div class="mod">${mod(s)}</div>
+      <div class="score"><button aria-label="Baisser ${n}" data-ab="${i}" data-d="-1">−</button><span>${s}</span><button aria-label="Monter ${n}" data-ab="${i}" data-d="1">+</button></div>
+    </div>`).join("") + `<p class="budget muted"><span class="term" tabindex="0">Achat de points<span class="tip">L'achat de points vous donne 27 points à dépenser pour monter chaque caractéristique entre 8 et 15.</span></span> : <b class="gold">${spent}</b> / 27</p>`;
+  host.querySelectorAll("button[data-ab]").forEach((b) => b.onclick = () => {
+    const a = ABILITIES[+b.dataset.ab]; const next = a[2] + +b.dataset.d;
+    if (next < 8 || next > 15) return;
+    const spentNext = spent - COST[a[2]] + COST[next];
+    if (spentNext > 27) return;
+    a[2] = next; renderAbilities(root); addCorners(host);
+  });
+}
+
+function render() {
+  document.body.className = state.variant + (state.phone ? " phone" : "");
+  stage.innerHTML = "";
+  const frag = tpl(state.screen);
+  frag.querySelectorAll("slot-topbar").forEach((s) => {
+    const bar = tpl("topbar");
+    if (s.hasAttribute("compact")) bar.querySelector(".topbar").classList.add("compact");
+    s.replaceWith(bar);
+  });
+  stage.appendChild(frag);
+  renderAbilities(stage);
+  addCorners(stage);
+  stage.querySelectorAll("#choices .choice").forEach((c, _, all) => c.onclick = () => all.forEach((x) => x.setAttribute("aria-pressed", String(x === c))));
+  document.querySelectorAll("#screens button").forEach((b) => b.classList.toggle("on", b.dataset.s === state.screen));
+  document.querySelectorAll("[data-variant]").forEach((b) => b.classList.toggle("on", b.dataset.variant === state.variant));
+  document.getElementById("phone").classList.toggle("on", state.phone);
+  history.replaceState(null, "", "#" + new URLSearchParams({ screen: state.screen, variant: state.variant, phone: state.phone ? "1" : "0" }));
+  renderContrast();
+}
+function go(s) { state.screen = s; render(); window.scrollTo(0, 0); }
+
+document.getElementById("screens").innerHTML = SCREENS.map(([k, l], i) => `<button data-s="${k}" title="Touche ${i + 1}">${l}</button>`).join(" ");
+document.getElementById("screens").onclick = (e) => { const s = e.target.dataset.s; if (s) go(s); };
+document.querySelectorAll("[data-variant]").forEach((b) => b.onclick = () => { state.variant = b.dataset.variant; render(); });
+document.getElementById("phone").onclick = () => { state.phone = !state.phone; render(); };
+document.getElementById("ctoggle").onclick = (e) => { document.getElementById("contrast").classList.toggle("show"); e.target.classList.toggle("on"); };
+stage.addEventListener("click", (e) => { const t = e.target.closest("[data-go]"); if (t) { e.preventDefault(); go(t.dataset.go); } });
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { const i = VARIANTS.indexOf(state.variant); state.variant = VARIANTS[(i + (e.key === "ArrowRight" ? 1 : VARIANTS.length - 1)) % VARIANTS.length]; render(); }
+  const n = +e.key; if (n >= 1 && n <= SCREENS.length) go(SCREENS[n - 1][0]);
+});
+
+/* WCAG contrast of the base palette (flat colours, texture ignored). */
+function lum(hex) { const c = hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255).map((v) => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; }
+function ratio(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); }
+function renderContrast() {
+  const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const parchFlat = state.variant === "restrained" ? "#ece1c6" : v("--parch-2");
+  const pairs = [
+    ["Texte / cuir", v("--text"), v("--leather"), 4.5],
+    ["Texte atténué / cuir", v("--text-muted"), v("--leather-2"), 4.5],
+    ["Or / nuit", v("--gold-hi"), v("--night"), 4.5],
+    ["Bouton (encre / or)", "#1d1308", v("--gold"), 4.5],
+    ["Encre / parchemin (zone la plus sombre)", v("--ink"), parchFlat, 4.5],
+    ["Encre atténuée / parchemin", v("--ink-muted"), parchFlat, 4.5],
+    ["Sang-de-bœuf / parchemin", v("--oxblood"), parchFlat, 4.5],
+    ["Bouton parchemin (or / cuir)", v("--gold-hi"), "#3a2817", 4.5],
+    ["Anneau de focus / cuir", v("--focus"), v("--leather"), 3],
+    ["Bordure champ / cuir", v("--gold-dim"), v("--leather"), 3],
+    ["Erreur / cuir", v("--danger"), v("--leather"), 4.5],
+  ];
+  document.getElementById("contrast").innerHTML = `<b>Contraste WCAG (${state.variant === "ornate" ? "Orné" : "Sobre"})</b><table>${pairs.map(([n, f, b, min]) => { const r = ratio(f, b); return `<tr><td><span class="sw" style="background:${b};border-color:${f};box-shadow:inset 0 0 0 4px ${b};color:${f};font-weight:700;text-align:center;line-height:12px">a</span></td><td>${n}</td><td class="${r >= min ? "good" : "bad"}">${r.toFixed(2)}:1</td><td>≥ ${min}</td></tr>`; }).join("")}</table>`;
+}
+
+render();
+</script>
+</body>
+</html>
