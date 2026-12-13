@@ -21,6 +21,7 @@ export const editorColors = {
 	quote: "#d2c3a3",
 	meta: "#d2c3a3",
 	string: "#9fc27a",
+	gutterBorder: "#4a3a22",
 } as const;
 
 const c = editorColors;
@@ -40,12 +41,12 @@ const view = EditorView.theme(
 		"&.cm-focused": { outline: "2px solid var(--ring)", outlineOffset: "-2px" },
 		"&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection":
 			{ backgroundColor: c.selection },
-		".cm-activeLine": { backgroundColor: `${c.activeLine}99` },
+		".cm-activeLine": { backgroundColor: c.activeLine },
 		".cm-gutters": {
 			backgroundColor: c.gutterBackground,
 			color: c.gutterText,
 			border: "none",
-			borderRight: "1px solid oklch(0.72 0.1 85 / 25%)",
+			borderRight: `1px solid ${c.gutterBorder}`,
 		},
 		".cm-activeLineGutter": { backgroundColor: c.activeLine },
 	},
@@ -64,7 +65,7 @@ const highlight = HighlightStyle.define([
 		tag: [t.propertyName, t.definition(t.propertyName)],
 		color: c.frontmatterKey,
 	},
-	{ tag: [t.string, t.content], color: c.text },
+	{ tag: t.content, color: c.text },
 	{ tag: t.string, color: c.string },
 ]);
 
