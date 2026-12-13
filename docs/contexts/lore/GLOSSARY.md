@@ -36,6 +36,10 @@ _Avoid_: merge, publish, sync
 World changes flowing automatically into the Campaigns started from that World.
 _Avoid_: sync, propagation, pull
 
+**Protected Lore Entry**:
+A Lore Entry that an Author has made read-only to the Game Master.
+_Avoid_: canon, locked entry (the edit lock is something else)
+
 **Journal**:
-The part of Campaign Lore that the Party has discovered and Players may read.
-_Avoid_: codex, log
+The Lore Entries the Game Master writes for the Party, recording what it has learned, rumours and mistakes included. The only Lore Players may read.
+_Avoid_: codex, log, revealed Lore
