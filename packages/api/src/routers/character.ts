@@ -204,6 +204,11 @@ export const characterRouter = router({
 			let build: CharacterBuild = input.build;
 			let values: Partial<Row>;
 			if (row.locked) {
+				if (JSON.stringify(input.profile) !== JSON.stringify(rowProfile(row)))
+					throw new TRPCError({
+						code: "BAD_REQUEST",
+						message: "The profile cannot change after the Campaign starts",
+					});
 				const classId = row.build.classIds[0] as string;
 				const errors = validatePrepared(
 					classId,
@@ -242,6 +247,11 @@ export const characterRouter = router({
 		.input(idInput)
 		.mutation(async ({ ctx, input }) => {
 			const row = await owned(ctx, input.id);
+			if (row.locked)
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Character is locked",
+				});
 			assertValid(row.build);
 			const missing = missingForValidation(row.build, rowProfile(row));
 			if (missing.length)
