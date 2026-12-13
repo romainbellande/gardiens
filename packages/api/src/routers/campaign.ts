@@ -4,11 +4,11 @@ import {
 	campaignPlayer,
 } from "@gardiens/db/schema/campaign";
 import { character } from "@gardiens/db/schema/character";
-import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Context } from "../context";
+import { fail } from "../errors";
 import { protectedProcedure, router } from "../index";
 import { ownedWorld } from "./world";
 
@@ -18,9 +18,6 @@ type Player = typeof campaignPlayer.$inferSelect;
 
 /** A Campaign holds the Host plus up to 4 more: 1 to 5 Players, solo allowed. */
 export const MAX_PLAYERS = 5;
-
-const fail = (code: TRPCError["code"], message: string) =>
-	new TRPCError({ code, message });
 
 /** Current Players, longest-standing first. */
 async function activePlayers(ctx: Authed, campaignId: string) {
