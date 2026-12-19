@@ -15,7 +15,7 @@ import type { Context } from "./context";
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown> | undefined;
 
-/** Evaluate the `eq` / `isNull` / `and` conditions drizzle builds, against one plain row. */
+/** Evaluate the `eq` / `lt` / `isNull` / `and` conditions drizzle builds, against one plain row. */
 function matchesSql(table: Table, row: Row, cond: unknown): boolean {
 	if (!is(cond, SQL)) return true;
 	const chunks = cond.queryChunks as unknown[];
@@ -33,6 +33,8 @@ function matchesSql(table: Table, row: Row, cond: unknown): boolean {
 		.join("");
 	if (op.includes("is null")) return row[key] == null;
 	const param = chunks.find((c) => is(c, Param)) as Param | undefined;
+	if (op.includes("<"))
+		return (row[key] as number | Date) < (param?.value as number | Date);
 	return row[key] === param?.value;
 }
 
@@ -98,15 +100,27 @@ export function fakeDb(
 		insert: (table: Table) => ({
 			values: (v: Row) => {
 				const key = keyOf(table);
-				const row = {
+				const row: Row = {
 					createdAt: new Date(++clock),
 					joinedAt: new Date(++clock),
 					...DEFAULTS[key],
 					...v,
 				};
-				rowsOf(key).push(row);
+				const rows = rowsOf(key);
+				rows.push(row);
 				return Object.assign(Promise.resolve(), {
 					returning: async () => [row],
+					/** Drops the new row when another one already has its `target` value. */
+					onConflictDoNothing: ({ target }: { target: Column }) => {
+						const col = Object.entries(getTableColumns(table)).find(
+							([, c]) => c === target,
+						)?.[0] as string;
+						const clash = rows.some((r) => r !== row && r[col] === row[col]);
+						if (clash) rows.splice(rows.indexOf(row), 1);
+						return Object.assign(Promise.resolve(), {
+							returning: async () => (clash ? [] : [row]),
+						});
+					},
 				});
 			},
 		}),

@@ -70,6 +70,18 @@ export const round = pgTable(
 	],
 );
 
+/**
+ * The Game Master's Writer lease per Campaign (#88): which server instance may run a Round or
+ * character creation now. The holder renews `expiresAt` while it works; a lapsed row is free.
+ */
+export const gmWriterLease = pgTable("gm_writer_lease", {
+	campaignId: text("campaign_id")
+		.primaryKey()
+		.references(() => campaign.id, { onDelete: "cascade" }),
+	holder: text("holder").notNull(),
+	expiresAt: timestamp("expires_at").notNull(),
+});
+
 export const USAGE_KINDS = [
 	"resolve",
 	"chronicle",

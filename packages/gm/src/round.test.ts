@@ -5,6 +5,7 @@ import {
 	CLOSE_CALL,
 	createFixture,
 	MemoryRoundStore,
+	MemoryWriterLease,
 	ScriptedModel,
 	type ScriptedTurn,
 	SUMMARY_CALL,
@@ -598,6 +599,145 @@ describe("Chronicle", () => {
 		expect(result?.status).toBe("done");
 		expect(calls).toBe(3);
 		expect(model.requests.length).toBe(4); // resolve, narrate, 2 chronicle turns: no re-run
+	});
+});
+
+describe("across server instances", () => {
+	let lease: MemoryWriterLease;
+	beforeEach(() => {
+		lease = new MemoryWriterLease();
+	});
+
+	/** Another server instance: its own GameMaster over the same Postgres (store, lease) and Lore. */
+	const instance = (script: ScriptedTurn[], config: object = {}) => {
+		const model = new ScriptedModel(script);
+		const master = new GameMaster({
+			model,
+			lore: () => fx.lore,
+			store,
+			lease,
+			rng: () => 0.5,
+			config: { leasePollMs: 5, ...config },
+		});
+		return { model, gm: master };
+	};
+
+	const ROUND_TWO: ScriptedTurn[] = [
+		RESOLVED,
+		NARRATE,
+		{
+			calls: [
+				{ name: "write_campaign_summary", args: { body: "Round deux." } },
+			],
+		},
+		{ text: "fini" },
+	];
+
+	test("a Round on one instance waits for the Chronicle pending on the other", async () => {
+		let read!: () => void;
+		const playersRead = new Promise<void>((r) => {
+			read = r;
+		});
+		const a = instance([RESOLVED, NARRATE, ...CHRONICLE]);
+		const b = instance(ROUND_TWO);
+		const first = await a.gm.playRound(input({ playersRead }));
+		const second = b.gm.playRound(input());
+		await Bun.sleep(40);
+		expect(b.model.calls).toBe(0); // instance B has not started Resolve
+		read();
+		await first.chronicle;
+		const next = await second;
+		expect(next.resolved.ok && next.resolved.number).toBe(2);
+		await next.chronicle;
+		expect(store.chronicles.map((c) => [c.number, c.status])).toEqual([
+			[1, "done"],
+			[2, "done"],
+		]);
+	});
+
+	test("a long Chronicle keeps its lease alive past the TTL", async () => {
+		let read!: () => void;
+		const playersRead = new Promise<void>((r) => {
+			read = r;
+		});
+		const a = instance([RESOLVED, NARRATE, ...CHRONICLE], { leaseTtlMs: 30 });
+		const b = instance(ROUND_TWO, { leaseTtlMs: 30 });
+		const first = await a.gm.playRound(input({ playersRead }));
+		const second = b.gm.playRound(input());
+		await Bun.sleep(120); // four TTLs: only renewals keep B out
+		expect(b.model.calls).toBe(0);
+		read();
+		await first.chronicle;
+		await (await second).chronicle;
+		expect(store.chronicles.map((c) => c.status)).toEqual(["done", "done"]);
+	});
+
+	test("character creation on one instance waits for the other's Chronicle", async () => {
+		let read!: () => void;
+		const playersRead = new Promise<void>((r) => {
+			read = r;
+		});
+		const a = instance([RESOLVED, NARRATE, ...CHRONICLE]);
+		const b = instance([
+			{
+				calls: [
+					{
+						name: "write_backstory",
+						args: { title: "Mira", summary: "Passeuse", body: "Une passeuse." },
+					},
+					{
+						name: "write_journal_entry",
+						args: { title: "Mira", summary: "Passeuse", body: "Une passeuse." },
+					},
+				],
+			},
+			{ text: "fini" },
+		]);
+		const { chronicle } = await a.gm.playRound(input({ playersRead }));
+		const created = b.gm.createCharacter("c1", {
+			worldId: "w1",
+			campaignName: "La Brume",
+			character: {
+				id: "char-1",
+				name: "Mira",
+				appearance: "a",
+				personality: "b",
+				origins: "c",
+				motive: "d",
+				gmMayAddTies: false,
+				pronoun: null,
+				secret: null,
+				sheet: "s",
+			},
+		});
+		await Bun.sleep(40);
+		expect(b.model.calls).toBe(0);
+		read();
+		await chronicle;
+		await created;
+		expect(b.model.calls).toBe(2);
+	});
+
+	test("a crashed instance's Chronicle blocks only until its lease lapses, then is closed as failed", async () => {
+		// Instance A narrated Round 1 and died during its Chronicle: no renewal, no outcome recorded.
+		const a = gm([RESOLVED, NARRATE]);
+		const crashed = await a.gm.playRound(
+			input({ playersRead: new Promise(() => {}) }),
+		);
+		expect(crashed.resolved.ok).toBe(true);
+		lease.leases.set("c1", { holder: "dead", expiresAt: Date.now() + 60 });
+
+		const b = instance(ROUND_TWO);
+		const started = Date.now();
+		const next = await b.gm.playRound(input());
+		expect(Date.now() - started).toBeGreaterThanOrEqual(50);
+		expect(next.resolved.ok && next.resolved.number).toBe(2);
+		await next.chronicle;
+		expect(store.chronicles.map((c) => [c.number, c.status])).toEqual([
+			[1, "failed"],
+			[2, "done"],
+		]);
+		expect(store.chronicles[0]?.error).toContain("interrupted");
 	});
 });
 

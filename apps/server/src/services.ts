@@ -7,6 +7,7 @@ import {
 	type RoundRunner,
 } from "@gardiens/api/round-coordinator";
 import { dbRoundStore } from "@gardiens/api/round-store";
+import { dbWriterLease } from "@gardiens/api/writer-lease";
 import { createAuth } from "@gardiens/auth";
 import { createDb } from "@gardiens/db";
 import { OpenAiCompatModel } from "@gardiens/gm";
@@ -41,6 +42,8 @@ export const gm = model
 	? createGameMasterEngine({
 			model,
 			store: dbRoundStore(db),
+			// A Round never starts while another instance's Chronicle is pending.
+			lease: dbWriterLease(db),
 			// Campaign Lore has its own layout (journal/, characters/) over the same repositories.
 			lore: campaignLore,
 			sessions,

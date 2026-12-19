@@ -130,6 +130,16 @@ export function dbRoundStore(db: Db): RoundStore {
 			});
 		},
 
+		async pendingChronicles(campaignId) {
+			const rows = await db.query.round.findMany({
+				where: { campaignId, status: "narrated", chronicleStatus: "pending" },
+			});
+			return rows.map((r) => ({
+				number: r.number,
+				startCommit: r.startCommit,
+			}));
+		},
+
 		async saveChronicle(r: ChronicleResult) {
 			await upsertRound(db, r.campaignId, r.number, {
 				loreCommit: r.loreCommit,
