@@ -120,14 +120,18 @@ describe("Inheritance", () => {
 		expect(items).toHaveLength(2);
 		const [first, second] = items;
 
+		const beforeKeep = await lore.readEntry(campaign.id, PATH);
 		await api.promotion.resolveConflict({
 			campaignId: campaign.id,
 			conflictId: first?.id as string,
 			action: "keep",
 		});
-		const kept = await bodyOf(campaign.id);
-		const keptText = first?.campaign.find((l) => l.startsWith("CAMPAIGN"));
-		expect(kept).toContain(keptText as string);
+		expect(await lore.readEntry(campaign.id, PATH)).toEqual(beforeKeep);
+		expect(
+			(await api.promotion.waiting({ campaignId: campaign.id })).items.map(
+				(i) => i.id,
+			),
+		).toEqual([second?.id as string]);
 		expect(sessions.locks(campaign.id)).toEqual([]);
 		const taken = await api.promotion.resolveConflict({
 			campaignId: campaign.id,
