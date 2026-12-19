@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { GameMaster, type LoreHandoff, type PlayRoundInput } from "./round";
+import {
+	GameMaster,
+	type LoreHandoff,
+	type PlayRoundInput,
+	type RoundConfig,
+	WriterLeaseLostError,
+} from "./round";
 import {
 	CLOSE_CALL,
 	createFixture,
@@ -609,7 +615,10 @@ describe("across server instances", () => {
 	});
 
 	/** Another server instance: its own GameMaster over the same Postgres (store, lease) and Lore. */
-	const instance = (script: ScriptedTurn[], config: object = {}) => {
+	const instance = (
+		script: ScriptedTurn[],
+		config: Partial<RoundConfig> = {},
+	) => {
 		const model = new ScriptedModel(script);
 		const master = new GameMaster({
 			model,
@@ -634,10 +643,8 @@ describe("across server instances", () => {
 	];
 
 	test("a Round on one instance waits for the Chronicle pending on the other", async () => {
-		let read!: () => void;
-		const playersRead = new Promise<void>((r) => {
-			read = r;
-		});
+		const { promise: playersRead, resolve: read } =
+			Promise.withResolvers<void>();
 		const a = instance([RESOLVED, NARRATE, ...CHRONICLE]);
 		const b = instance(ROUND_TWO);
 		const first = await a.gm.playRound(input({ playersRead }));
@@ -656,10 +663,8 @@ describe("across server instances", () => {
 	});
 
 	test("a long Chronicle keeps its lease alive past the TTL", async () => {
-		let read!: () => void;
-		const playersRead = new Promise<void>((r) => {
-			read = r;
-		});
+		const { promise: playersRead, resolve: read } =
+			Promise.withResolvers<void>();
 		const a = instance([RESOLVED, NARRATE, ...CHRONICLE], { leaseTtlMs: 30 });
 		const b = instance(ROUND_TWO, { leaseTtlMs: 30 });
 		const first = await a.gm.playRound(input({ playersRead }));
@@ -673,10 +678,8 @@ describe("across server instances", () => {
 	});
 
 	test("character creation on one instance waits for the other's Chronicle", async () => {
-		let read!: () => void;
-		const playersRead = new Promise<void>((r) => {
-			read = r;
-		});
+		const { promise: playersRead, resolve: read } =
+			Promise.withResolvers<void>();
 		const a = instance([RESOLVED, NARRATE, ...CHRONICLE]);
 		const b = instance([
 			{
@@ -737,7 +740,31 @@ describe("across server instances", () => {
 			[1, "failed"],
 			[2, "done"],
 		]);
-		expect(store.chronicles[0]?.error).toContain("interrupted");
+		expect(store.chronicles[0]?.error).toContain("never recorded");
+	});
+
+	test("a Chronicle whose lease was taken stops without committing or recording anything", async () => {
+		const { promise: playersRead, resolve: read } =
+			Promise.withResolvers<void>();
+		const a = instance([RESOLVED, NARRATE, ...CHRONICLE]);
+		const first = await a.gm.playRound(input({ playersRead }));
+		const touched: string[] = [];
+		const { squash, reset } = fx.lore;
+		fx.lore.squash = (...args) => {
+			touched.push("squash");
+			return squash.apply(fx.lore, args);
+		};
+		fx.lore.reset = (...args) => {
+			touched.push("reset");
+			return reset.apply(fx.lore, args);
+		};
+		// A stalled past the TTL: another instance took the lease and closed Round 1 itself.
+		lease.leases.set("c1", { holder: "b", expiresAt: Date.now() + 60_000 });
+		read();
+		await expect(first.chronicle).rejects.toBeInstanceOf(WriterLeaseLostError);
+		expect(store.chronicles).toEqual([]);
+		expect(touched).toEqual([]); // no commit, and no reset over the new holder's Lore
+		expect(lease.leases.get("c1")?.holder).toBe("b"); // its release leaves the new holder's lease
 	});
 });
 
