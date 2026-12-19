@@ -144,9 +144,11 @@ export const roundRouter = router({
 			name: c.name,
 			phase,
 			isHost: c.hostId === ctx.session.user.id,
-			roundNumber: (rows[0]?.status === "failed"
+			roundNumber: (rows[0] && rows[0].status !== "narrated"
 				? rows[0].number
 				: (rows[0]?.number ?? 0) + 1) as number,
+			/** A failed Chronicle holds this Round's Resolve until an Author picks an exit. */
+			awaitingAuthor: table.awaitingAuthor,
 			timer: {
 				on: timing.timed,
 				combat: timing.combat,

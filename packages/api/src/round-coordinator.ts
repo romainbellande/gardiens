@@ -1,15 +1,18 @@
 import { campaign } from "@gardiens/db/schema/campaign";
 import type { character } from "@gardiens/db/schema/character";
-import { roundAction } from "@gardiens/db/schema/round";
-import type {
-	ChronicleResult,
-	GameState,
-	PartyCharacter,
-	PlayRoundInput,
-	ResolveOutcome,
-	RoundAction,
+import { type RoundClose, round, roundAction } from "@gardiens/db/schema/round";
+import {
+	BudgetExhaustedError,
+	type ChronicleResult,
+	type GameState,
+	type PartyCharacter,
+	type PlayRoundInput,
+	type RerunChronicleInput,
+	type ResolveOutcome,
+	type RollRecord,
+	type RoundAction,
 } from "@gardiens/gm";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { Context } from "./context";
 import {
@@ -25,12 +28,14 @@ import { dbRoundStore } from "./round-store";
 type Db = Context["db"];
 type CharacterRow = typeof character.$inferSelect;
 
-/** The part of the Game Master the Table needs: run one Round. */
+/** The part of the Game Master the Table needs: run one Round, re-run a failed Chronicle. */
 export interface RoundRunner {
 	playRound(input: PlayRoundInput): Promise<{
 		resolved: ResolveOutcome;
 		chronicle?: Promise<ChronicleResult>;
 	}>;
+	/** Absent when no Game Master is configured. */
+	rerunChronicle?(input: RerunChronicleInput): Promise<ChronicleResult>;
 }
 
 export type CoordinatorDeps = {
@@ -49,6 +54,11 @@ export type Table = {
 	timing: Timing;
 	/** The latest Round failed: Players may retry it, nothing else happens. */
 	stuck: { actions: RoundAction[] } | null;
+	/**
+	 * The previous Round's Chronicle failed (or an Author is re-running it): the Round takes
+	 * Actions but its Resolve waits for an Author's exit (issue #22).
+	 */
+	awaitingAuthor: boolean;
 };
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -65,6 +75,8 @@ export class RoundCoordinator {
 	private readonly inflight = new Map<string, Promise<void>>();
 	private readonly narrations = new Map<string, string>();
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+	/** Campaigns whose failed Chronicle an Author is re-running. */
+	private readonly chronicling = new Map<string, Promise<unknown>>();
 
 	constructor(private readonly deps: CoordinatorDeps) {
 		this.now = deps.now ?? Date.now;
@@ -81,8 +93,14 @@ export class RoundCoordinator {
 		return this.narrations.get(campaignId) ?? "";
 	}
 
+	/** True while an Author's re-run of a failed Chronicle is in progress. */
+	isRechronicling(campaignId: string): boolean {
+		return this.chronicling.has(campaignId);
+	}
+
 	/** Resolves once the Round being resolved, if any, has been saved. For tests and shutdown. */
 	async idle(campaignId: string): Promise<void> {
+		await this.chronicling.get(campaignId);
 		await this.inflight.get(campaignId);
 	}
 
@@ -110,6 +128,11 @@ export class RoundCoordinator {
 			orderBy: { number: "desc" },
 			limit: 1,
 		});
+		const [narrated] = await db.query.round.findMany({
+			where: { campaignId, status: "narrated" },
+			orderBy: { number: "desc" },
+			limit: 1,
+		});
 		const seats = characters.map((c): Seat => {
 			const d = drafts.find((x) => x.characterId === c.id);
 			return {
@@ -132,6 +155,9 @@ export class RoundCoordinator {
 				last?.status === "failed"
 					? { actions: last.actions as RoundAction[] }
 					: null,
+			awaitingAuthor:
+				narrated?.chronicleStatus === "failed" ||
+				this.chronicling.has(campaignId),
 		};
 	}
 
@@ -177,6 +203,7 @@ export class RoundCoordinator {
 		if (this.inflight.has(campaignId)) return;
 		const table = await this.table(campaignId);
 		if (!table || table.campaign.status !== "playing" || table.stuck) return;
+		if (table.awaitingAuthor) return; // Actions wait; the Author's exit re-evaluates
 		const now = this.now();
 		if (dueClose(table.timing, table.seats, now)) {
 			void this.close(campaignId, "auto");
@@ -224,8 +251,11 @@ export class RoundCoordinator {
 		if (!table || table.campaign.status !== "playing") return;
 		if (table.characters.length === 0) return;
 		if (reason === "retry" ? !table.stuck : table.stuck) return;
-		if (reason === "auto" && !dueClose(table.timing, table.seats, this.now()))
-			return;
+		if (table.awaitingAuthor) return;
+		const due = dueClose(table.timing, table.seats, this.now());
+		if (reason === "auto" && !due) return;
+		const closedBy: RoundClose | null =
+			reason === "retry" ? null : reason === "manual" ? "manual" : due;
 
 		const head = await this.store.nextRound(campaignId);
 		const actions =
@@ -264,9 +294,13 @@ export class RoundCoordinator {
 				error: message(error),
 				attempts: 0,
 				usage: { inputTokens: 0, outputTokens: 0 },
+				phase: "start",
+				budgetExhausted: error instanceof BudgetExhaustedError,
 			});
+			await this.markClosed(campaignId, head.number, closedBy);
 			throw error;
 		}
+		await this.markClosed(campaignId, head.number, closedBy);
 		// The Narration has streamed to every Player: they have read, Chronicle may start.
 		readDone();
 		outcome.chronicle?.catch((e) => this.deps.onError?.(e));
@@ -279,6 +313,99 @@ export class RoundCoordinator {
 			where: { id: campaignId },
 		});
 		if (fresh) await this.openRound(fresh);
+	}
+
+	/** How the Round closed, on its record: a retry keeps the original close. */
+	private async markClosed(
+		campaignId: string,
+		number: number,
+		closedBy: RoundClose | null,
+	) {
+		if (!closedBy) return;
+		await this.deps.db
+			.update(round)
+			.set({ closedBy })
+			.where(and(eq(round.campaignId, campaignId), eq(round.number, number)));
+	}
+
+	/**
+	 * An Author's escape hatch for a stuck Round: its Actions become drafts again (nobody Ready),
+	 * the Round Timer restarts and the Round keeps its number. False when the Round is not stuck.
+	 */
+	async reopenStuck(campaignId: string): Promise<boolean> {
+		if (this.inflight.has(campaignId)) return false;
+		const table = await this.table(campaignId);
+		if (!table?.stuck || table.campaign.status !== "playing") return false;
+		const { db } = this.deps;
+		await db.delete(roundAction).where(eq(roundAction.campaignId, campaignId));
+		for (const action of table.stuck.actions) {
+			const owner = table.characters.find((c) => c.id === action.characterId);
+			if (!owner || action.kind === "default") continue;
+			await db.insert(roundAction).values({
+				id: crypto.randomUUID(),
+				campaignId,
+				characterId: owner.id,
+				userId: owner.playerId,
+				kind: action.kind,
+				text: action.text,
+				ready: false,
+			});
+		}
+		const [last] = await db.query.round.findMany({
+			where: { campaignId },
+			orderBy: { number: "desc" },
+			limit: 1,
+		});
+		if (last)
+			await db
+				.update(round)
+				.set({ status: "reopened" })
+				.where(
+					and(eq(round.campaignId, campaignId), eq(round.number, last.number)),
+				);
+		await this.openRound(table.campaign);
+		return true;
+	}
+
+	/**
+	 * « Relancer la Chronicle »: run the failed Chronicle of the latest narrated Round again, in
+	 * the background. The next Resolve keeps waiting until it is done; failing again keeps the flag.
+	 */
+	async rechronicle(campaignId: string): Promise<boolean> {
+		const rerun = this.deps.runner.rerunChronicle?.bind(this.deps.runner);
+		if (!rerun || this.chronicling.has(campaignId)) return false;
+		const { db } = this.deps;
+		const found = await db.query.campaign.findFirst({
+			where: { id: campaignId },
+		});
+		const [last] = await db.query.round.findMany({
+			where: { campaignId, status: "narrated" },
+			orderBy: { number: "desc" },
+			limit: 1,
+		});
+		if (!found || last?.chronicleStatus !== "failed") return false;
+		const characters = await db.query.character.findMany({
+			where: { campaignId, validated: true, shelved: false },
+		});
+		const run = rerun({
+			campaignId,
+			worldId: found.worldId,
+			campaignName: found.name,
+			party: characters.map(partyCharacter),
+			round: {
+				number: last.number,
+				actions: last.actions as RoundAction[],
+				narration: last.narration,
+				rolls: last.rolls as RollRecord[],
+			},
+		})
+			.catch((e) => this.deps.onError?.(e))
+			.finally(() => {
+				this.chronicling.delete(campaignId);
+				void this.evaluate(campaignId).catch((e) => this.deps.onError?.(e));
+			});
+		this.chronicling.set(campaignId, run);
+		return true;
 	}
 }
 

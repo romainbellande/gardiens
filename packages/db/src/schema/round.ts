@@ -13,10 +13,28 @@ import { user } from "./auth";
 import { campaign } from "./campaign";
 import { character } from "./character";
 
-export const ROUND_STATUSES = ["narrated", "failed"] as const;
+export const ROUND_STATUSES = [
+	"narrated",
+	/** The Game Master is stuck on it: Players and Authors may retry. */
+	"failed",
+	/** An Author reopened it for submissions: it keeps its number and its Actions are drafts again. */
+	"reopened",
+] as const;
 export type RoundStatus = (typeof ROUND_STATUSES)[number];
-export const CHRONICLE_STATUSES = ["pending", "done", "failed"] as const;
+export const CHRONICLE_STATUSES = [
+	"pending",
+	"done",
+	"failed",
+	/** An Author closed a failed Chronicle without a re-run (see `chronicleExit`). */
+	"dismissed",
+] as const;
 export type ChronicleStatus = (typeof CHRONICLE_STATUSES)[number];
+/** How a Round closed: everyone Ready, the Round Timer ran out, or a Player closed it (Timer off). */
+export const ROUND_CLOSES = ["all-ready", "timer", "manual"] as const;
+export type RoundClose = (typeof ROUND_CLOSES)[number];
+/** How an Author dismissed a failed Chronicle: after fixing the Lore by hand, or as it is. */
+export const CHRONICLE_EXITS = ["hand-fixed", "as-is"] as const;
+export type ChronicleExit = (typeof CHRONICLE_EXITS)[number];
 
 /** The Campaign's game state (HP, conditions, creatures...). Server-owned; the GM changes it only through tools. */
 export const campaignState = pgTable("campaign_state", {
@@ -30,7 +48,7 @@ export const campaignState = pgTable("campaign_state", {
 /**
  * One Round of a Campaign: Actions in, Narration and Choices out, plus the audit trail (every GM
  * tool call, rolls, token usage) and the Lore commit the Round ended on. The GM's thinking is
- * never stored.
+ * never stored. The record is immutable: Authors only acknowledge flags and pick a Chronicle exit.
  */
 export const round = pgTable(
 	"round",
@@ -55,6 +73,11 @@ export const round = pgTable(
 		usage: jsonb("usage").$type<unknown>().notNull(),
 		attempts: integer("attempts").notNull().default(1),
 		error: text("error"),
+		/** Every failed run of the Round (each with its attempts, tokens and diagnosis), oldest first. */
+		failures: jsonb("failures").$type<unknown>().notNull().default([]),
+		closedBy: text("closed_by").$type<RoundClose>(),
+		srdAcknowledgedAt: timestamp("srd_acknowledged_at"),
+		srdAcknowledgedBy: text("srd_acknowledged_by"),
 		chronicleStatus: text("chronicle_status")
 			.$type<ChronicleStatus>()
 			.notNull()
@@ -62,6 +85,9 @@ export const round = pgTable(
 		chronicleUsage: jsonb("chronicle_usage").$type<unknown>(),
 		chronicleToolCalls: jsonb("chronicle_tool_calls").$type<unknown>(),
 		chronicleError: text("chronicle_error"),
+		/** The Round's own GM commit; null when Chronicle wrote no Lore. Revert undoes this one. */
+		chronicleCommit: text("chronicle_commit"),
+		chronicleExit: text("chronicle_exit").$type<ChronicleExit>(),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 	},
 	(t) => [

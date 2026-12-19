@@ -89,7 +89,10 @@ describe("Inheritance", () => {
 		const waiting = await api.promotion.waiting({ campaignId: campaign.id });
 		expect(waiting.count).toBe(1);
 		expect(waiting.byPath).toEqual({ [PATH]: 1 });
-		expect(waiting.items[0]?.world.join("")).toContain("WORLD");
+		const [item] = waiting.items;
+		if (item?.type !== "inheritance-conflict")
+			throw new Error("expected a conflict");
+		expect(item.world.join("")).toContain("WORLD");
 	});
 
 	test("only Authors of the World act on its Campaigns", async () => {
@@ -136,7 +139,9 @@ describe("Inheritance", () => {
 		expect(
 			(await api.promotion.waiting({ campaignId: campaign.id })).count,
 		).toBe(0);
-		const takenText = second?.world.find((l) => l.startsWith("WORLD"));
+		if (second?.type !== "inheritance-conflict")
+			throw new Error("expected a conflict");
+		const takenText = second.world.find((l) => l.startsWith("WORLD"));
 		expect(await bodyOf(campaign.id)).toContain(takenText as string);
 	});
 });

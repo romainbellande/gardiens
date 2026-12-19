@@ -2,11 +2,14 @@ import { campaignState, round } from "@gardiens/db/schema/round";
 import type {
 	ChronicleResult,
 	FailedRound,
+	FailurePhase,
 	GameState,
 	RecentRound,
 	ResolvedRound,
 	RoundHead,
 	RoundStore,
+	ToolCallRecord,
+	Usage,
 } from "@gardiens/gm";
 import { and, eq } from "drizzle-orm";
 
@@ -14,6 +17,20 @@ import type { Context } from "./context";
 
 type Db = Context["db"];
 type Writer = Pick<Db, "query" | "insert" | "update">;
+
+/**
+ * One failed run of a Round, kept on its record even once a retry succeeds: what an Author's
+ * diagnosis shows (phase, attempts, error, last rejected tool call) and the tokens it burned.
+ */
+export type RoundFailure = {
+	at: string;
+	phase: FailurePhase;
+	error: string;
+	attempts: number;
+	usage: Usage;
+	budgetExhausted: boolean;
+	lastRejected: Pick<ToolCallRecord, "name" | "input" | "output"> | null;
+};
 
 /** At least the GM's `recentRounds` window; the GM slices what it needs. */
 const RECENT_ROUNDS = 5;
@@ -46,6 +63,7 @@ export function dbRoundStore(db: Db): RoundStore {
 				actions: [],
 				startCommit: "",
 				usage: {},
+				failures: [],
 				...values,
 			});
 	};
@@ -58,7 +76,7 @@ export function dbRoundStore(db: Db): RoundStore {
 			return row?.state as GameState | undefined;
 		},
 
-		/** A failed Round keeps its number: an Author's retry replaces it. */
+		/** A failed or reopened Round keeps its number: the next run replaces it. */
 		async nextRound(campaignId): Promise<RoundHead> {
 			// Only the newest Rounds matter: the latest (to know if it failed) and the recent narrated ones.
 			const [last] = await db.query.round.findMany({
@@ -76,7 +94,9 @@ export function dbRoundStore(db: Db): RoundStore {
 			const lastDone = narrated.at(-1);
 			return {
 				number:
-					last?.status === "failed" ? last.number : (last?.number ?? 0) + 1,
+					last && last.status !== "narrated"
+						? last.number
+						: (last?.number ?? 0) + 1,
 				previousLoreCommit: lastDone?.loreCommit ?? undefined,
 				recent: narrated.map(
 					(r): RecentRound => ({
@@ -119,7 +139,29 @@ export function dbRoundStore(db: Db): RoundStore {
 		},
 
 		async saveFailed(r: FailedRound) {
+			const existing = await db.query.round.findFirst({
+				where: { campaignId: r.campaignId, number: r.number },
+			});
+			const failure: RoundFailure = {
+				at: new Date().toISOString(),
+				phase: r.phase ?? "start",
+				error: r.error,
+				attempts: r.attempts,
+				usage: r.usage,
+				budgetExhausted: r.budgetExhausted ?? false,
+				lastRejected: r.lastRejected
+					? {
+							name: r.lastRejected.name,
+							input: r.lastRejected.input,
+							output: r.lastRejected.output,
+						}
+					: null,
+			};
 			await upsertRound(db, r.campaignId, r.number, {
+				failures: [
+					...((existing?.failures as RoundFailure[] | undefined) ?? []),
+					failure,
+				],
 				status: "failed",
 				actions: r.actions,
 				startCommit: r.startCommit,
@@ -137,6 +179,7 @@ export function dbRoundStore(db: Db): RoundStore {
 				chronicleUsage: r.usage,
 				chronicleToolCalls: r.toolCalls,
 				chronicleError: r.error ?? null,
+				chronicleCommit: r.roundCommit ?? null,
 			});
 		},
 	};

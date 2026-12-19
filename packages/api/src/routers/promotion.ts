@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import type { Context } from "../context";
 import { protectedProcedure, router } from "../index";
+import { roundItems } from "../round-flags";
 import { assertNotEnded } from "./campaign";
 import { holderOf, loreCall, ownedWorld } from "./world";
 
@@ -21,8 +22,8 @@ const input = z.object({
 });
 const chunkInput = input.extend({ chunkId: z.string().min(1) });
 
-/** Promotion and Inheritance belong to the World's Authors, ended Campaigns included. */
-async function authored(ctx: Authed, campaignId: string) {
+/** Promotion, Inheritance and Round history belong to the World's Authors, ended Campaigns included. */
+export async function authored(ctx: Authed, campaignId: string) {
 	const found = await ctx.db.query.campaign.findFirst({
 		where: { id: campaignId },
 	});
@@ -161,14 +162,15 @@ export const promotionRouter = router({
 
 	/**
 	 * "Waiting for an Author": the Campaign's unresolved items and their count, plus a per-Entry
-	 * count for the badge on the file tree.
+	 * count for the badge on the file tree. Inheritance conflicts first, then flagged Rounds
+	 * (stuck, failed Chronicle, unacknowledged denylist hit).
 	 */
 	waiting: protectedProcedure.input(input).query(async ({ ctx, input: i }) => {
 		await authored(ctx, i.campaignId);
 		const rows = await ctx.db.query.inheritanceConflict.findMany({
 			where: { campaignId: i.campaignId, status: "open" },
 		});
-		const items = rows.map((r) => ({
+		const conflicts = rows.map((r) => ({
 			id: r.id,
 			type: "inheritance-conflict" as const,
 			path: r.path,
@@ -177,7 +179,9 @@ export const promotionRouter = router({
 			campaign: r.campaignText,
 		}));
 		const byPath: Record<string, number> = {};
-		for (const item of items) byPath[item.path] = (byPath[item.path] ?? 0) + 1;
+		for (const item of conflicts)
+			byPath[item.path] = (byPath[item.path] ?? 0) + 1;
+		const items = [...conflicts, ...(await roundItems(ctx.db, i.campaignId))];
 		return { count: items.length, items, byPath };
 	}),
 

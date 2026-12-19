@@ -1,6 +1,7 @@
 import { router } from "../index";
 import { campaignRouter } from "./campaign";
 import { characterRouter } from "./character";
+import { historyRouter } from "./history";
 import { journalRouter } from "./journal";
 import { promotionRouter } from "./promotion";
 import { roundRouter } from "./round";
@@ -10,6 +11,7 @@ import { worldRouter } from "./world";
 export const appRouter = router({
 	campaign: campaignRouter,
 	character: characterRouter,
+	history: historyRouter,
 	journal: journalRouter,
 	promotion: promotionRouter,
 	round: roundRouter,
