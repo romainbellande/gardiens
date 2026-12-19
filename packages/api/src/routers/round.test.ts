@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { campaign, campaignPlayer } from "@gardiens/db/schema/campaign";
 import { character } from "@gardiens/db/schema/character";
-import {
-	emptyState,
-	type PlayRoundInput,
-	type ResolvedRound,
-} from "@gardiens/gm";
+import { emptyState, type PlayRoundInput } from "@gardiens/gm";
 import { recommendedBuild } from "@gardiens/rules";
 import { eq } from "drizzle-orm";
 
@@ -13,6 +9,7 @@ import type { Context } from "../context";
 import { RoundCoordinator, type RoundRunner } from "../round-coordinator";
 import { dbRoundStore } from "../round-store";
 import { fakeDb } from "../test-db";
+import { fakeRoundBase, saveFakeResolved } from "../test-round";
 import { appRouter } from "./index";
 
 type Data = Record<string, Record<string, unknown>[]>;
@@ -28,29 +25,18 @@ let rounds: RoundCoordinator;
 const runner: RoundRunner = {
 	async playRound(input) {
 		calls.push(input);
-		const store = dbRoundStore(db);
-		const head = await store.nextRound(input.campaignId);
+		const base = await fakeRoundBase(db, input);
 		input.events?.narration?.("Le vent ");
-		const base = {
-			campaignId: input.campaignId,
-			number: head.number,
-			actions: input.actions,
-			startCommit: "c0",
-			usage: { inputTokens: 1, outputTokens: 1 },
-			attempts: 1,
-		};
 		if (behaviour === "stuck") {
 			const failed = { ...base, error: "stuck" };
-			await store.saveFailed(failed);
+			await dbRoundStore(db).saveFailed(failed);
 			return { resolved: { ok: false, ...failed } };
 		}
-		const resolved: ResolvedRound = {
-			...base,
+		return saveFakeResolved(db, base, {
 			state: {
 				...emptyState(),
 				combat: { active: behaviour === "combat", round: 1 },
 			},
-			narration: "Le vent se lève.",
 			choices: input.party.map((p) => ({
 				characterId: p.id,
 				choices: ["Je pars.", "Je reste."],
@@ -64,11 +50,7 @@ const runner: RoundRunner = {
 					total: 14,
 				},
 			],
-			toolCalls: [],
-			flags: [],
-		};
-		await store.saveResolved(resolved);
-		return { resolved: { ok: true, ...resolved } };
+		});
 	},
 };
 
