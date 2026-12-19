@@ -33,6 +33,8 @@ const base = (over: Partial<PlayState> = {}): PlayState => ({
 			hp: 9,
 			maxHp: 12,
 			conditions: ["poisoned"],
+			life: "up",
+			deathSaves: null,
 			ready: false,
 			mine: true,
 		},
@@ -43,6 +45,8 @@ const base = (over: Partial<PlayState> = {}): PlayState => ({
 			hp: 6,
 			maxHp: 6,
 			conditions: [],
+			life: "up",
+			deathSaves: null,
 			ready: true,
 			mine: false,
 		},
@@ -336,4 +340,25 @@ test("a Narration arriving on another tab badges « Récit »", async () => {
 	await waitFor(() =>
 		expect(q.queryByRole("img", { name: "nouveau" })).toBeNull(),
 	);
+});
+
+test("Party cards show a dead Character and a dying one's death saving throws", async () => {
+	const [mine, other] = base().party as [
+		PlayState["party"][number],
+		PlayState["party"][number],
+	];
+	state = base({
+		party: [
+			{
+				...mine,
+				hp: 0,
+				life: "dying",
+				deathSaves: { successes: 1, failures: 2 },
+			},
+			{ ...other, hp: 0, life: "dead" },
+		],
+	});
+	const q = renderScreen();
+	expect(await q.findByText("Mourant : 1 succès, 2 échecs")).toBeTruthy();
+	expect(q.getByText("Mort")).toBeTruthy();
 });

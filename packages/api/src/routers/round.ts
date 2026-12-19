@@ -103,6 +103,13 @@ async function offeredTo(ctx: Authed, campaignId: string, characterId: string) {
 	return offered.find((o) => o.characterId === characterId)?.choices ?? [];
 }
 
+/** Where a Character stands under the SRD death rules, for the Party cards. */
+function lifeOf(c: GameState["characters"][number] | undefined) {
+	if (!c || c.hp > 0) return "up" as const;
+	if (c.dead) return "dead" as const;
+	return c.stable ? ("stable" as const) : ("dying" as const);
+}
+
 export const roundRouter = router({
 	/**
 	 * Everything the Table needs, polled. Other Players appear only as Ready or thinking: their
@@ -166,6 +173,8 @@ export const roundRouter = router({
 					hp: live?.hp ?? sheet.hp,
 					maxHp: live?.maxHp ?? sheet.hp,
 					conditions: live?.conditions ?? [],
+					life: lifeOf(live),
+					deathSaves: live?.deathSaves ?? null,
 					ready: seat?.ready ?? false,
 					mine: ch.id === myId,
 				};
