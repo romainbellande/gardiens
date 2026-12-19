@@ -1,18 +1,13 @@
+import type { AppRouter } from "@gardiens/api/routers/index";
 import { Button } from "@gardiens/ui/components/button";
+import type { inferRouterOutputs } from "@trpc/server";
 
 /** One unresolved item, as `promotion.waiting` returns it. */
-export type WaitingItem = {
-	id: string;
-	type: "inheritance-conflict";
-	path: string;
-	before: string[];
-	world: string[];
-	campaign: string[];
-};
+export type WaitingItem =
+	inferRouterOutputs<AppRouter>["promotion"]["waiting"]["items"][number];
 
 type Props = {
 	items: WaitingItem[];
-	count: number;
 	/** An ended Campaign: items are shown but cannot be resolved. */
 	readOnly: boolean;
 	busy: boolean;
@@ -21,7 +16,7 @@ type Props = {
 	onOpen: (path: string) => void;
 };
 
-function Text({ label, lines }: { label: string; lines: string[] }) {
+function ConflictText({ label, lines }: { label: string; lines: string[] }) {
 	return (
 		<div className="grid min-w-0 gap-1">
 			<h4 className="text-muted-foreground text-xs">{label}</h4>
@@ -38,7 +33,6 @@ function Text({ label, lines }: { label: string; lines: string[] }) {
  */
 export function WaitingList({
 	items,
-	count,
 	readOnly,
 	busy,
 	onKeep,
@@ -51,7 +45,8 @@ export function WaitingList({
 			aria-labelledby="waiting-heading"
 		>
 			<h2 id="waiting-heading" className="font-display text-lg">
-				En attente d'un Auteur <span className="text-gold-hi">({count})</span>
+				En attente d'un Auteur{" "}
+				<span className="text-gold-hi">({items.length})</span>
 			</h2>
 			{readOnly && (
 				<p role="status" className="text-muted-foreground text-sm">
@@ -78,8 +73,11 @@ export function WaitingList({
 								</button>
 							</div>
 							<div className="grid grid-cols-2 gap-2">
-								<Text label="Texte de la Campagne" lines={item.campaign} />
-								<Text label="Texte du Monde" lines={item.world} />
+								<ConflictText
+									label="Texte de la Campagne"
+									lines={item.campaign}
+								/>
+								<ConflictText label="Texte du Monde" lines={item.world} />
 							</div>
 							<div className="flex flex-wrap gap-2">
 								<Button

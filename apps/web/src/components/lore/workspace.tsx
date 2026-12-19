@@ -47,10 +47,14 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 		...trpc.promotion.waiting.queryOptions({ campaignId: campaignId ?? "" }),
 		enabled: !!campaignId,
 	});
+	// Every navigation drops a pending edit request.
+	const showTab = (id: Tab) => {
+		setTab(id);
+		setEditRequest(undefined);
+	};
 	const select = (path: string | undefined) => {
 		setSelected(path);
-		setEditRequest(undefined);
-		setTab("edit");
+		showTab("edit");
 	};
 
 	// "Entry changed" push: every commit refreshes the tree, a reader's open Entry reloads,
@@ -131,10 +135,7 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 								aria-selected={tab === id}
 								disabled={!available}
 								title={available ? undefined : "Bientôt disponible"}
-								onClick={() => {
-									setTab(id);
-									setEditRequest(undefined);
-								}}
+								onClick={() => showTab(id)}
 								className={`font-display tracking-wide ${tab === id ? "text-gold-hi border-gold border-b-2 font-semibold" : "text-muted-foreground"}`}
 							>
 								{label}
@@ -173,7 +174,6 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 				{tab === "waiting" ? (
 					<WaitingList
 						items={waiting.data?.items ?? []}
-						count={waiting.data?.count ?? 0}
 						readOnly={readOnly}
 						busy={resolveConflict.isPending}
 						onKeep={(id) => resolve(id, "keep")}

@@ -26,7 +26,6 @@ const items: WaitingItem[] = [
 
 const props = (over = {}) => ({
 	items,
-	count: items.length,
 	readOnly: false,
 	busy: false,
 	onKeep: () => {},
@@ -87,8 +86,6 @@ test("an ended Campaign shows its items but cannot resolve them", () => {
 });
 
 test("an empty list says nothing is waiting", () => {
-	const { getByText } = render(
-		<WaitingList {...props({ items: [], count: 0 })} />,
-	);
+	const { getByText } = render(<WaitingList {...props({ items: [] })} />);
 	expect(getByText("Rien n'attend un Auteur.")).toBeTruthy();
 });
