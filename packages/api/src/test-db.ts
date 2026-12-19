@@ -33,7 +33,7 @@ function matchesSql(table: Table, row: Row, cond: unknown): boolean {
 		.join("");
 	if (op.includes("is null")) return row[key] == null;
 	const param = chunks.find((c) => is(c, Param)) as Param | undefined;
-	if (op.includes("<"))
+	if (op.trim() === "<")
 		return (row[key] as number | Date) < (param?.value as number | Date);
 	return row[key] === param?.value;
 }

@@ -149,6 +149,7 @@ export interface RoundStore {
 	pendingChronicles(campaignId: string): Promise<PendingChronicle[]>;
 }
 
+/** A narrated Round with no recorded Chronicle outcome, and the Lore commit its Round started from. */
 export type PendingChronicle = { number: number; startCommit: string };
 
 /**
@@ -162,8 +163,29 @@ export interface WriterLease {
 	acquire(campaignId: string, holder: string, ttlMs: number): Promise<boolean>;
 	/** Extends the lease if `holder` still has it; false once it lapsed and was taken. */
 	renew(campaignId: string, holder: string, ttlMs: number): Promise<boolean>;
+	/** Frees the lease, only if `holder` still has it: a holder that lost it never frees the new one's. */
 	release(campaignId: string, holder: string): Promise<void>;
 }
+
+/** Another instance took the Writer lease after it lapsed: this holder must stop writing at once. */
+export class WriterLeaseLostError extends Error {
+	constructor() {
+		super("The Writer lease lapsed and another instance took it");
+		this.name = "WriterLeaseLostError";
+	}
+}
+
+/** One holder's hold on the Campaign's single-writer slot. */
+type WriterSlot = {
+	/** Aborts once a renewal finds the lease taken by another instance. */
+	lost: AbortSignal;
+	/** Renews the lease now; throws `WriterLeaseLostError` if another instance has taken it. */
+	confirm(): Promise<void>;
+	release(): Promise<void>;
+};
+
+const INTERRUPTED_CHRONICLE =
+	"The Chronicle's outcome was never recorded: its instance stopped, or its save failed";
 
 /** Edit-lock handoff (#21): the GM takes every lock at Round close and hands it back after Chronicle. */
 export interface LoreHandoff {
@@ -230,9 +252,10 @@ export class GameMaster {
 
 	/**
 	 * Takes the Campaign's single-writer slot: first in this process (queued, in call order), then the
-	 * Writer lease shared with other instances. Resolves once both are held.
+	 * Writer lease shared with other instances. Resolves once both are held and any Chronicle a stopped
+	 * instance left pending is closed.
 	 */
-	private async acquire(id: string): Promise<() => Promise<void>> {
+	private async acquire(id: string): Promise<WriterSlot> {
 		const previous = this.tails.get(id) ?? Promise.resolve();
 		let releaseLocal = () => {};
 		this.tails.set(
@@ -242,52 +265,70 @@ export class GameMaster {
 			}),
 		);
 		await previous;
+		let slot: WriterSlot | undefined;
 		try {
-			const releaseLease = await this.acquireLease(id);
-			return async () => {
-				try {
-					await releaseLease();
-				} finally {
-					releaseLocal();
-				}
+			const held = await this.acquireLease(id);
+			slot = {
+				...held,
+				release: async () => {
+					try {
+						await held.release();
+					} finally {
+						releaseLocal();
+					}
+				},
 			};
+			await this.closeInterruptedChronicles(id);
+			return slot;
 		} catch (error) {
-			releaseLocal();
+			if (slot) await slot.release();
+			else releaseLocal();
 			throw error;
 		}
 	}
 
-	/** Waits for the lease, keeps it alive while held, and closes Chronicles a crash left pending. */
-	private async acquireLease(id: string): Promise<() => Promise<void>> {
+	/** Waits for the Writer lease and renews it while held. Without a lease, this instance always holds it. */
+	private async acquireLease(id: string): Promise<WriterSlot> {
 		const { lease } = this.deps;
+		const lost = new AbortController();
+		if (!lease)
+			return {
+				lost: lost.signal,
+				confirm: async () => {},
+				release: async () => {},
+			};
 		const { leaseTtlMs: ttl, leasePollMs } = this.config;
 		const holder = crypto.randomUUID();
-		let beat: ReturnType<typeof setInterval> | undefined;
-		if (lease) {
-			while (!(await lease.acquire(id, holder, ttl))) await sleep(leasePollMs);
-			// A failed renewal is retried on the next beat; only a lapse longer than the TTL loses it.
-			beat = setInterval(() => {
-				lease.renew(id, holder, ttl).catch(() => {});
-			}, ttl / 3);
-			beat.unref?.();
-		}
-		const release = async () => {
-			clearInterval(beat);
-			// Not released (database down): it lapses after the TTL.
-			await lease?.release(id, holder).catch(() => {});
+		while (!(await lease.acquire(id, holder, ttl))) await sleep(leasePollMs);
+		const renew = async () => {
+			if (lost.signal.aborted) return;
+			if (!(await lease.renew(id, holder, ttl))) {
+				clearInterval(beat);
+				lost.abort(new WriterLeaseLostError());
+			}
 		};
-		try {
-			await this.closeInterruptedChronicles(id);
-		} catch (error) {
-			await release();
-			throw error;
-		}
-		return release;
+		// A renewal that throws is retried on the next beat; only one that finds the lease taken loses it.
+		const beat = setInterval(() => renew().catch(() => {}), ttl / 3);
+		beat.unref?.();
+		return {
+			lost: lost.signal,
+			async confirm() {
+				await renew();
+				lost.signal.throwIfAborted();
+			},
+			async release() {
+				clearInterval(beat);
+				// Not released (database down): it lapses after the TTL.
+				await lease.release(id, holder).catch(() => {});
+			},
+		};
 	}
 
 	/**
-	 * Holding the slot, any pending Chronicle is one nobody runs any more. It is recorded as failed so
-	 * the Campaign moves on. Lore is left as it is: Authors may have edited it since the crash.
+	 * Holding the slot, any pending Chronicle is one nobody runs any more: its instance stopped, or it
+	 * committed Lore but its record was never saved. It is recorded as failed so the Campaign moves on.
+	 * Lore is left as it is, Authors may have edited it since; `loreCommit` stays at the Round start,
+	 * since the commit it may have reached is not known.
 	 */
 	private async closeInterruptedChronicles(campaignId: string) {
 		for (const pending of await this.deps.store.pendingChronicles(campaignId))
@@ -299,7 +340,7 @@ export class GameMaster {
 				toolCalls: [],
 				usage: NO_USAGE,
 				attempts: 0,
-				error: "The Chronicle was interrupted before it finished",
+				error: INTERRUPTED_CHRONICLE,
 			});
 	}
 
@@ -311,7 +352,7 @@ export class GameMaster {
 		campaignId: string,
 		input: Parameters<typeof createCharacterLore>[1] & { worldId: string },
 	): Promise<CreationResult> {
-		const release = await this.acquire(campaignId);
+		const slot = await this.acquire(campaignId);
 		try {
 			const target = { campaignId, worldId: input.worldId };
 			await this.deps.budget?.admit(target);
@@ -335,7 +376,7 @@ export class GameMaster {
 				await this.deps.handoff?.resume(campaignId);
 			}
 		} finally {
-			await release();
+			await slot.release();
 		}
 	}
 
@@ -351,7 +392,7 @@ export class GameMaster {
 		// One attempt in flight per Round: « Réessayer » is refused, not queued, while one runs.
 		if (this.admitting.has(id)) throw new RoundInFlightError();
 		this.admitting.add(id);
-		const release = await this.acquire(id).catch((e) => {
+		const slot = await this.acquire(id).catch((e) => {
 			this.admitting.delete(id);
 			throw e;
 		});
@@ -360,7 +401,7 @@ export class GameMaster {
 			try {
 				await this.deps.handoff?.resume(id);
 			} finally {
-				await release();
+				await slot.release();
 			}
 		};
 		let resolved: ResolveOutcome;
@@ -381,7 +422,9 @@ export class GameMaster {
 			await finish();
 			return { resolved };
 		}
-		const chronicle = this.chronicle(input, resolved, round).finally(finish);
+		const chronicle = this.chronicle(input, resolved, round, slot).finally(
+			finish,
+		);
 		chronicle.catch(() => {}); // the caller sees the failure through the returned promise
 		return { resolved, chronicle };
 	}
@@ -573,6 +616,7 @@ export class GameMaster {
 		input: PlayRoundInput,
 		resolved: ResolvedRound,
 		round: RoundHead,
+		slot: WriterSlot,
 	): Promise<ChronicleResult> {
 		// A rejected playersRead must not leave the Chronicle pending forever: treat it as read.
 		await input.playersRead.catch(() => {});
@@ -586,10 +630,18 @@ export class GameMaster {
 		};
 		for (let attempt = 1; attempt <= attempts; attempt++) {
 			try {
-				const out = await this.attemptChronicle(input, resolved, lore, round);
+				const out = await this.attemptChronicle(
+					input,
+					resolved,
+					lore,
+					round,
+					slot.lost,
+				);
 				usage = addUsage(usage, out.usage);
 				// Admitted work finishes: Chronicle is never refused, only counted.
 				await this.deps.budget?.record(target, "chronicle", out.usage);
+				// Fenced: never commit or record over a Chronicle another instance has closed.
+				await slot.confirm();
 				const loreCommit = await lore.squash(
 					resolved.startCommit,
 					`Round ${resolved.number} — ${input.campaignName}\n\nChronique du Maître du Jeu.`,
@@ -608,6 +660,8 @@ export class GameMaster {
 				return result;
 			} catch (error) {
 				if (error instanceof SaveFailure) throw error.cause;
+				// Lore now belongs to the instance that took the lease: leave it untouched.
+				if (slot.lost.aborted) throw slot.lost.reason;
 				lastError = message(error);
 				if (error instanceof AttemptFailure) {
 					usage = addUsage(usage, error.usage);
@@ -627,6 +681,7 @@ export class GameMaster {
 			attempts,
 			error: lastError,
 		};
+		await slot.confirm();
 		await this.saveChronicle(result);
 		return result;
 	}
@@ -648,13 +703,17 @@ export class GameMaster {
 		resolved: ResolvedRound,
 		lore: CampaignLore,
 		round: RoundHead,
+		lost: AbortSignal,
 	) {
 		const { model } = this.deps;
 		const ctx = this.toolContext(cloneState(resolved.state), lore, input.party);
 		const runner = new ToolRunner(loreTools, ctx, {
 			maxCalls: this.config.maxChronicleToolCalls,
 		});
-		const signal = AbortSignal.timeout(this.config.chronicleTimeoutMs);
+		const signal = AbortSignal.any([
+			AbortSignal.timeout(this.config.chronicleTimeoutMs),
+			lost,
+		]);
 		const meter = new UsageMeter(this.config.maxOutputTokens);
 		try {
 			const context = await buildContext({

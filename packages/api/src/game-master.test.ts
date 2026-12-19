@@ -98,7 +98,11 @@ describe("two server instances on one Campaign", () => {
 		expect(
 			data.round?.map((r) => [r.number, r.chronicleStatus, r.chronicleError]),
 		).toEqual([
-			[1, "failed", "The Chronicle was interrupted before it finished"],
+			[
+				1,
+				"failed",
+				"The Chronicle's outcome was never recorded: its instance stopped, or its save failed",
+			],
 			[2, "done", null],
 		]);
 	});
