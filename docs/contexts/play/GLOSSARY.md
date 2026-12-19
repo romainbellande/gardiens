@@ -63,6 +63,10 @@ _Avoid_: adjudication step
 The last phase of a Round: after Players have read the Narration, the Game Master writes Journal Entries and other Lore and rewrites the Campaign Summary, holding the edit locks. It must finish before the next Resolve.
 _Avoid_: log, recap
 
+**Writer lease**:
+The Campaign's single writer, shared by every server instance: a Round holds it from Resolve to the end of its Chronicle, character creation for its whole run. The holder renews it while it works; a lease nobody renews lapses, and the next holder closes the Chronicle it left pending as failed.
+_Avoid_: lock (edit locks are the Lore's), mutex
+
 **Ready**:
 The state of a Player who has confirmed their Action for the current Round. Any change to that Action makes them not Ready again.
 _Avoid_: done, locked in, validated
