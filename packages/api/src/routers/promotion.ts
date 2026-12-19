@@ -96,6 +96,7 @@ async function promoteChunk(
 			choice,
 			kept,
 			holderOf(ctx, i),
+			ctx.campaignSessions,
 		),
 	);
 }

@@ -517,7 +517,11 @@ export class LoreSessions {
 		return result;
 	}
 
-	/** Promote (or resolve) one chunk of a Campaign into its World; see `LoreSync.promote`. */
+	/**
+	 * Promote (or resolve) one chunk of a Campaign into its World; see `LoreSync.promote`.
+	 * `campaign` holds the Campaign's edit locks (the workspace's Campaign-scoped sessions), so a
+	 * Campaign editor blocks the promotion and "Take the World's text" opens that editor's lock.
+	 */
 	async promote(
 		campaignId: string,
 		worldId: string,
@@ -525,10 +529,11 @@ export class LoreSessions {
 		choice: Choice | undefined,
 		kept: KeptText[],
 		holder: Holder,
+		campaign: LoreSessions = this,
 	) {
 		const path = await this.sync.chunkPath(campaignId, chunkId, kept);
 		await this.guard(worldId, path, holder);
-		await this.guard(campaignId, path, holder);
+		await campaign.guard(campaignId, path, holder);
 		const result = await this.sync.promote(
 			campaignId,
 			worldId,
@@ -537,15 +542,14 @@ export class LoreSessions {
 			kept,
 			holder,
 		);
-		for (const [id, commit] of [
-			[worldId, result.worldCommit],
-			[campaignId, result.campaignCommit],
-		] as const)
-			if (commit) this.announce(id, [path], commit, holder);
+		if (result.worldCommit)
+			this.announce(worldId, [path], result.worldCommit, holder);
+		if (result.campaignCommit)
+			campaign.announce(campaignId, [path], result.campaignCommit, holder);
 		// "Take the World's text" opens the Campaign's Entry in the editor under lock.
 		const session =
 			choice?.type === "world"
-				? await this.open(campaignId, path, holder)
+				? await campaign.open(campaignId, path, holder)
 				: null;
 		return { ...result, session };
 	}

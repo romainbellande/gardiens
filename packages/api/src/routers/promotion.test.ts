@@ -19,12 +19,16 @@ let root: string;
 let data: Data;
 let lore: LoreStore;
 let sessions: LoreSessions;
+let campaignLore: LoreStore;
+let campaignSessions: LoreSessions;
 
 const caller = (userId: string) =>
 	appRouter.createCaller({
 		db: fakeDb(data),
 		lore,
 		sessions,
+		campaignLore,
+		campaignSessions,
 		session: {
 			user: { id: userId, name: `User ${userId}`, email: `${userId}@x.io` },
 		},
@@ -69,6 +73,8 @@ beforeEach(async () => {
 	data = {};
 	lore = new LoreStore(root);
 	sessions = new LoreSessions(lore);
+	campaignLore = new LoreStore(root, { scope: "campaign" });
+	campaignSessions = new LoreSessions(campaignLore);
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -230,6 +236,57 @@ describe("Promotion review", () => {
 			chunkId: chunks[0]?.id as string,
 		});
 		expect(await bodyOf(world.id)).toContain("DEUX");
+	});
+
+	test("'Take the World's text' writes it back and opens the Campaign Entry in the editor's lock", async () => {
+		const { api, world, campaign } = await setup();
+		await swap(world.id, "trois", "WORLD");
+		await swap(campaign.id, "trois", "CAMPAIGN");
+		const [chunk] = await api.promotion.chunks({ campaignId: campaign.id });
+		const result = await api.promotion.resolve({
+			campaignId: campaign.id,
+			chunkId: chunk?.id as string,
+			choice: { type: "world" },
+			sessionId: "tab1",
+		});
+		expect(result.session?.entry.path).toBe(PATH);
+		expect(await bodyOf(campaign.id)).toContain("WORLD");
+		expect(await bodyOf(campaign.id)).not.toContain("CAMPAIGN");
+		// The workspace editor of the Campaign sees the lock and keeps editing under it.
+		expect(campaignSessions.locks(campaign.id).map((l) => l.path)).toEqual([
+			PATH,
+		]);
+		await api.world.saveDraft({
+			worldId: world.id,
+			campaignId: campaign.id,
+			path: PATH,
+			content: result.session?.entry.content as string,
+			sessionId: "tab1",
+		});
+	});
+
+	test("refused while someone else edits the Campaign Entry; nothing changes", async () => {
+		const { api, world, campaign } = await setup();
+		await swap(world.id, "trois", "WORLD");
+		await swap(campaign.id, "trois", "CAMPAIGN");
+		await api.world.openEdit({
+			worldId: world.id,
+			campaignId: campaign.id,
+			path: PATH,
+			sessionId: "tab2",
+		});
+		const [chunk] = await api.promotion.chunks({ campaignId: campaign.id });
+		const refused = await api.promotion
+			.resolve({
+				campaignId: campaign.id,
+				chunkId: chunk?.id as string,
+				choice: { type: "campaign" },
+				sessionId: "tab1",
+			})
+			.catch((e) => e);
+		expect(refused.code).toBe("CONFLICT");
+		expect(refused.message).toBe("User u1 (another tab) is editing");
+		expect(await bodyOf(world.id)).toContain("WORLD");
 	});
 
 	test("other Campaigns keep their text and are flagged at their next Inheritance", async () => {
