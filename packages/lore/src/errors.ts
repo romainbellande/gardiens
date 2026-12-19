@@ -18,13 +18,18 @@ export class LoreNotFoundError extends Error {
 	}
 }
 
-/** Another holder has the Entry's edit lock ("X is editing"); `holder` may name several. */
+/**
+ * Another holder has the Entry's edit lock ("X is editing"); `holder` may name several.
+ * `ownTab`: the holder is the caller in another browser tab ("X (another tab) is editing").
+ */
 export class LoreLockedError extends Error {
 	readonly holder: string;
-	constructor(holder: string) {
-		super(`${holder} is editing`);
+	readonly ownTab: boolean;
+	constructor(holder: string, ownTab = false) {
+		super(`${holder}${ownTab ? " (another tab)" : ""} is editing`);
 		this.name = "LoreLockedError";
 		this.holder = holder;
+		this.ownTab = ownTab;
 	}
 }
 

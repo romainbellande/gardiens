@@ -238,6 +238,28 @@ describe("Promotion review", () => {
 		expect(await bodyOf(world.id)).toContain("DEUX");
 	});
 
+	test("an ended Campaign keeps its text: only the Campaign's text settles a conflict", async () => {
+		const { api, world, campaign } = await setup();
+		await swap(world.id, "trois", "WORLD");
+		await swap(campaign.id, "trois", "CAMPAIGN");
+		await api.campaign.end({ campaignId: campaign.id });
+		const [chunk] = await api.promotion.chunks({ campaignId: campaign.id });
+		const base = { campaignId: campaign.id, chunkId: chunk?.id as string };
+		for (const choice of [
+			{ type: "world" as const },
+			{ type: "custom" as const, text: "MIX" },
+		]) {
+			const refused = await api.promotion
+				.resolve({ ...base, choice })
+				.catch((e) => e);
+			expect(refused.code).toBe("PRECONDITION_FAILED");
+		}
+		expect(await bodyOf(campaign.id)).toContain("CAMPAIGN");
+		expect(campaignSessions.locks(campaign.id)).toEqual([]);
+		await api.promotion.resolve({ ...base, choice: { type: "campaign" } });
+		expect(await bodyOf(world.id)).toContain("CAMPAIGN");
+	});
+
 	test("'Take the World's text' writes it back and opens the Campaign Entry in the editor's lock", async () => {
 		const { api, world, campaign } = await setup();
 		await swap(world.id, "trois", "WORLD");
@@ -286,6 +308,8 @@ describe("Promotion review", () => {
 			.catch((e) => e);
 		expect(refused.code).toBe("CONFLICT");
 		expect(refused.message).toBe("User u1 (another tab) is editing");
+		// The structured holder the error formatter sends as `data.lock`.
+		expect(refused.cause).toMatchObject({ holder: "User u1", ownTab: true });
 		expect(await bodyOf(world.id)).toContain("WORLD");
 	});
 
