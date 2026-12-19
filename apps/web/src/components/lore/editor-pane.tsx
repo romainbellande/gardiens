@@ -14,6 +14,8 @@ type Props = {
 	/** An ended Campaign: no edit, rename or delete. */
 	readOnly?: boolean;
 	path: string;
+	/** Open in edit mode at once: the Author already holds this Entry's lock. */
+	resumeEdit?: boolean;
 	meId: string;
 	locks: LockRow[];
 	existing: Set<string>;
@@ -35,6 +37,7 @@ export function EditorPane({
 	campaignId,
 	readOnly = false,
 	path,
+	resumeEdit = false,
 	meId,
 	locks,
 	existing,
@@ -42,7 +45,11 @@ export function EditorPane({
 	onMoved,
 }: Props) {
 	const s = useEditSession(worldId, campaignId, path);
-	const { markChanged } = s;
+	const { markChanged, startEdit } = s;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: once per mount (the pane is keyed by path)
+	useEffect(() => {
+		if (resumeEdit) startEdit();
+	}, []);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: react to each new signal only
 	useEffect(() => {
 		if (changeSignal > 0) markChanged();
