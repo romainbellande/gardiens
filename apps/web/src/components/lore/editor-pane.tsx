@@ -19,6 +19,8 @@ type Props = {
 	existing: Set<string>;
 	/** Bumps when another user's commit touched this Entry. */
 	changeSignal: number;
+	/** Set (and bumped) to open the editor, e.g. after taking the World's text under the lock. */
+	editRequest?: number;
 	onMoved: (path: string | undefined) => void;
 };
 
@@ -39,14 +41,20 @@ export function EditorPane({
 	locks,
 	existing,
 	changeSignal,
+	editRequest,
 	onMoved,
 }: Props) {
 	const s = useEditSession(worldId, campaignId, path);
-	const { markChanged } = s;
+	const { markChanged, startEdit } = s;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: react to each new signal only
 	useEffect(() => {
 		if (changeSignal > 0) markChanged();
 	}, [changeSignal]);
+	// The lock is already ours: re-opening is idempotent and loads the new text.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: react to each new request only
+	useEffect(() => {
+		if (editRequest !== undefined) startEdit();
+	}, [editRequest]);
 
 	const lock = locks.find((l) => l.path === path);
 	const heldByOther = !!lock && lock.holderId !== meId;

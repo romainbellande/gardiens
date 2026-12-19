@@ -9,15 +9,17 @@ import { trpc } from "@/utils/trpc";
 import { EditorPane } from "./editor-pane";
 import { EntryTree } from "./entry-tree";
 import { IndexTierWarning } from "./index-tier-warning";
-import { invalidateLore } from "./lore-queries";
+import { invalidateLore, TAB_ID } from "./lore-queries";
 import { ScopeSelect } from "./scope-select";
+import { WaitingList } from "./waiting-list";
 
-const TABS = [
-	"Éditer",
-	"Promotion",
-	"En attente d'un Auteur",
-	"Rounds",
-] as const;
+type Tab = "edit" | "promotion" | "waiting" | "rounds";
+const TABS: [Tab, string][] = [
+	["edit", "Éditer"],
+	["promotion", "Promotion"],
+	["waiting", "En attente d'un Auteur"],
+	["rounds", "Rounds"],
+];
 
 type Props = {
 	worldId: string;
@@ -31,6 +33,9 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 	const [selected, setSelected] = useState<string>();
 	const [changeSignal, setChangeSignal] = useState(0);
 	const [campaignId, setCampaignId] = useState<string>();
+	const [tab, setTab] = useState<Tab>("edit");
+	// Open this Entry in the editor once (after "Take the World's text"); cleared on navigation.
+	const [editRequest, setEditRequest] = useState<{ path: string; n: number }>();
 	const campaigns = useQuery(trpc.campaign.forWorld.queryOptions({ worldId }));
 	const campaign = campaigns.data?.find((c) => c.id === campaignId);
 	const readOnly = campaign?.status === "ended";
@@ -38,6 +43,19 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 	const scope = campaignId ? "campaign" : "world";
 	const entries = useQuery(trpc.world.entries.queryOptions(target));
 	const locks = useQuery(trpc.world.locks.queryOptions(target));
+	const waiting = useQuery({
+		...trpc.promotion.waiting.queryOptions({ campaignId: campaignId ?? "" }),
+		enabled: !!campaignId,
+	});
+	// Every navigation drops a pending edit request.
+	const showTab = (id: Tab) => {
+		setTab(id);
+		setEditRequest(undefined);
+	};
+	const select = (path: string | undefined) => {
+		setSelected(path);
+		showTab("edit");
+	};
 
 	// "Entry changed" push: every commit refreshes the tree, a reader's open Entry reloads,
 	// an Author editing that Entry gets the stale banner instead (see EditorPane).
@@ -63,11 +81,32 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 				void queryClient.invalidateQueries({
 					queryKey: trpc.world.entries.queryKey(),
 				});
-				setSelected(vars.path);
+				select(vars.path);
 			},
 			onError: (e) => toast.error(e.message),
 		}),
 	);
+
+	const resolveConflict = useMutation(
+		trpc.promotion.resolveConflict.mutationOptions({
+			onSuccess: (r) => {
+				invalidateLore(queryClient);
+				if (!r.session) return;
+				select(r.path);
+				setEditRequest({ path: r.path, n: Date.now() });
+			},
+			onError: (e) => toast.error(e.message),
+		}),
+	);
+	const resolve = (conflictId: string, action: "keep" | "take") => {
+		if (campaignId)
+			resolveConflict.mutate({
+				campaignId,
+				conflictId,
+				action,
+				sessionId: TAB_ID,
+			});
+	};
 
 	const rows = entries.data ?? [];
 	return (
@@ -80,23 +119,32 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 					value={campaignId}
 					onChange={(id) => {
 						setCampaignId(id);
-						setSelected(undefined);
+						select(undefined);
 					}}
 				/>
 				<div role="tablist" className="flex gap-3">
-					{TABS.map((tab, i) => (
-						<button
-							key={tab}
-							type="button"
-							role="tab"
-							aria-selected={i === 0}
-							disabled={i !== 0}
-							title={i === 0 ? undefined : "Bientôt disponible"}
-							className={`font-display tracking-wide ${i === 0 ? "text-gold-hi border-gold border-b-2 font-semibold" : "text-muted-foreground"}`}
-						>
-							{tab}
-						</button>
-					))}
+					{TABS.map(([id, label]) => {
+						// "Waiting for an Author" is per Campaign; the other tabs are still to come.
+						const available =
+							id === "edit" || (id === "waiting" && !!campaignId);
+						return (
+							<button
+								key={id}
+								type="button"
+								role="tab"
+								aria-selected={tab === id}
+								disabled={!available}
+								title={available ? undefined : "Bientôt disponible"}
+								onClick={() => showTab(id)}
+								className={`font-display tracking-wide ${tab === id ? "text-gold-hi border-gold border-b-2 font-semibold" : "text-muted-foreground"}`}
+							>
+								{label}
+								{id === "waiting" && waiting.data
+									? ` (${waiting.data.count})`
+									: ""}
+							</button>
+						);
+					})}
 				</div>
 			</div>
 			<IndexTierWarning scope={scope} entries={rows} />
@@ -107,9 +155,10 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 						locks={locks.data ?? []}
 						meId={meId}
 						selected={selected}
-						onSelect={setSelected}
+						onSelect={select}
 						scope={scope}
 						readOnly={readOnly}
+						waiting={campaignId ? waiting.data?.byPath : undefined}
 						onCreate={(path) => {
 							const folder = path.split("/")[0] ?? "";
 							create.mutate({
@@ -122,7 +171,16 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 						}}
 					/>
 				</div>
-				{selected ? (
+				{tab === "waiting" ? (
+					<WaitingList
+						items={waiting.data?.items ?? []}
+						readOnly={readOnly}
+						busy={resolveConflict.isPending}
+						onKeep={(id) => resolve(id, "keep")}
+						onTake={(id) => resolve(id, "take")}
+						onOpen={select}
+					/>
+				) : selected ? (
 					<EditorPane
 						key={`${campaignId ?? "world"}:${selected}`}
 						worldId={worldId}
@@ -133,9 +191,12 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 						locks={locks.data ?? []}
 						existing={new Set(rows.map((r) => r.path))}
 						changeSignal={changeSignal}
+						editRequest={
+							editRequest?.path === selected ? editRequest.n : undefined
+						}
 						onMoved={(path) => {
 							invalidateLore(queryClient);
-							setSelected(path);
+							select(path);
 						}}
 					/>
 				) : (

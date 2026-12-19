@@ -90,6 +90,8 @@ const mutation = (name: string) => ({
 });
 
 mock.module("@/utils/trpc", () => ({
+	// Mocks share one module across test files: keep the real export names.
+	trpcClient: {},
 	trpc: {
 		round: {
 			state: {

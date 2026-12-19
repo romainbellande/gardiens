@@ -108,3 +108,26 @@ test("an ended Campaign offers no entry creation", () => {
 	);
 	expect(queryAllByRole("button", { name: /Entrée/ })).toHaveLength(0);
 });
+
+test("Entries waiting for an Author show a badge with their count", () => {
+	const { getByRole, queryAllByRole } = render(
+		<EntryTree
+			entries={campaignEntries}
+			locks={[]}
+			meId="u1"
+			scope="campaign"
+			waiting={{ "npcs/aldric.md": 2, "places/forge.md": 1 }}
+			onSelect={() => {}}
+			onCreate={() => {}}
+		/>,
+	);
+	expect(
+		getByRole("img", { name: "2 éléments en attente d'un Auteur" }).textContent,
+	).toBe("2");
+	expect(
+		getByRole("img", { name: "1 élément en attente d'un Auteur" }).textContent,
+	).toBe("1");
+	expect(
+		queryAllByRole("img", { name: /en attente d'un Auteur/ }),
+	).toHaveLength(2);
+});

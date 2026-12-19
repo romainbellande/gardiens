@@ -24,19 +24,36 @@ type Props = {
 	scope?: "world" | "campaign";
 	/** An ended Campaign: nothing can be created. */
 	readOnly?: boolean;
+	/** Per-Entry count of items waiting for an Author (Campaign scope). */
+	waiting?: Record<string, number>;
 };
+
+const waitingLabel = (n: number) =>
+	`${n} élément${n > 1 ? "s" : ""} en attente d'un Auteur`;
 
 function Badges({
 	entry,
 	lock,
 	meId,
+	waiting = 0,
 }: {
 	entry: EntryRow;
 	lock?: LockRow;
 	meId: string;
+	waiting?: number;
 }) {
 	return (
 		<span className="ml-auto flex shrink-0 items-center gap-1">
+			{waiting > 0 && (
+				<span
+					role="img"
+					aria-label={waitingLabel(waiting)}
+					title={waitingLabel(waiting)}
+					className="bg-gold-hi text-background rounded-full px-1.5 text-xs leading-4 font-semibold"
+				>
+					{waiting}
+				</span>
+			)}
 			{lock && (
 				<span
 					className="text-gold-hi flex items-center gap-0.5 text-xs"
@@ -66,6 +83,7 @@ export function EntryTree({
 	onCreate,
 	scope = "world",
 	readOnly = false,
+	waiting = {},
 }: Props) {
 	const tree = buildTree(entries, scope);
 	const lockOf = (path: string) => locks.find((l) => l.path === path);
@@ -86,7 +104,12 @@ export function EntryTree({
 		>
 			<FileText className="size-3.5 shrink-0" aria-hidden />
 			<span className="truncate">{label}</span>
-			<Badges entry={entry} lock={lockOf(entry.path)} meId={meId} />
+			<Badges
+				entry={entry}
+				lock={lockOf(entry.path)}
+				meId={meId}
+				waiting={waiting[entry.path]}
+			/>
 		</button>
 	);
 
