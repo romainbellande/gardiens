@@ -1,4 +1,4 @@
-import { LoreValidationError } from "@gardiens/lore";
+import { LoreLockedError, LoreValidationError } from "@gardiens/lore";
 import { initTRPC, TRPCError } from "@trpc/server";
 
 import type { Context } from "./context";
@@ -12,6 +12,11 @@ export const t = initTRPC.context<Context>().create({
 				fieldErrors:
 					error.cause instanceof LoreValidationError
 						? error.cause.errors
+						: undefined,
+				/** Who holds the edit lock, so the client words the refusal itself. */
+				lock:
+					error.cause instanceof LoreLockedError
+						? { holder: error.cause.holder, ownTab: error.cause.ownTab }
 						: undefined,
 			},
 		};

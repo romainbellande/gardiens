@@ -63,6 +63,9 @@ async function promoteChunk(
 	choice?: Choice,
 ) {
 	const found = await authored(ctx, i.campaignId);
+	// An ended Campaign is promoted from, but its own text never changes: only choices that
+	// leave it as is (a clean chunk, or the Campaign's text) go through.
+	if (choice && choice.type !== "campaign") assertNotEnded(found);
 	const kept = await keptTexts(ctx, i.campaignId);
 	return loreCall(() =>
 		ctx.sessions.promote(

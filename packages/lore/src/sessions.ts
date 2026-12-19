@@ -26,9 +26,7 @@ const sameHolder = (a: Holder, b: Holder) =>
 
 /** Who to show in "X is editing": the same user from another tab reads "Name (another tab)". */
 const lockedBy = (lease: Holder, caller: Holder) =>
-	new LoreLockedError(
-		lease.id === caller.id ? `${lease.name} (another tab)` : lease.name,
-	);
+	new LoreLockedError(lease.name, lease.id === caller.id);
 
 export type LoreEvent =
 	| {
@@ -533,7 +531,7 @@ export class LoreSessions {
 		choice: Choice | undefined,
 		kept: KeptText[],
 		holder: Holder,
-		campaign: LoreSessions = this,
+		campaign: LoreSessions,
 	) {
 		const path = await this.sync.chunkPath(campaignId, chunkId, kept);
 		await this.guard(worldId, path, holder);
