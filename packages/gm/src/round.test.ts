@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { BudgetExhaustedError, type TokenBudget } from "./budget";
 import { GameMaster, type LoreHandoff, type PlayRoundInput } from "./round";
 import {
 	CLOSE_CALL,
@@ -345,6 +346,51 @@ describe("failure", () => {
 	});
 });
 
+describe("diagnosis of a failed Round", () => {
+	test("records the failed phase and the last rejected tool call", async () => {
+		const bad = {
+			name: "request_check",
+			args: { characterId: "ghost", skill: "athletics", dc: 10 },
+		};
+		const { gm: master } = gm(
+			Array.from({ length: 3 }, () => [
+				{ calls: [bad] },
+				RESOLVED,
+				{ text: "Une Narration sans Choix." },
+				{ text: "Toujours rien." },
+			]).flat(),
+		);
+		const { resolved } = await master.playRound(input());
+		if (resolved.ok) throw new Error("expected a failure");
+		expect(resolved.phase).toBe("narrate");
+		expect(resolved.lastRejected?.name).toBe("request_check");
+		expect(resolved.lastRejected?.output).toContain("Unknown target");
+		expect(resolved.budgetExhausted).toBe(false);
+	});
+
+	test("a daily budget that runs out between attempts is not an Author's problem", async () => {
+		let admitted = 0;
+		const budget = {
+			admit: async () => {
+				if (++admitted > 1)
+					throw new BudgetExhaustedError("campaign", new Date(0));
+			},
+			record: async () => {},
+		} as unknown as TokenBudget;
+		const model = new ScriptedModel([{ fail: "boom" }]);
+		const master = new GameMaster({
+			model,
+			lore: () => fx.lore,
+			store,
+			budget,
+		});
+		const { resolved } = await master.playRound(input());
+		if (resolved.ok) throw new Error("expected a failure");
+		expect(resolved.budgetExhausted).toBe(true);
+		expect(resolved.phase).toBe("resolve");
+	});
+});
+
 describe("Chronicle", () => {
 	test("runs only after Players have read, writing the Journal and the Campaign Summary", async () => {
 		let read!: () => void;
@@ -430,6 +476,70 @@ describe("Chronicle", () => {
 			"journal/places/salle-froide.md",
 		);
 		expect(store.resolved).toHaveLength(1); // game state stays committed
+	});
+
+	test("a Round without Lore changes has no Round commit; one with changes has it", async () => {
+		const { gm: master } = gm([RESOLVED, NARRATE, ...CHRONICLE]);
+		const { chronicle } = await master.playRound(input());
+		const result = await chronicle;
+		expect(result?.roundCommit).toBe(result?.loreCommit as string);
+	});
+
+	test("an Author can re-run a failed Chronicle against the current Lore", async () => {
+		const { gm: master } = gm([
+			RESOLVED,
+			NARRATE,
+			{ fail: "down" },
+			{ fail: "down" },
+			...CHRONICLE,
+		]);
+		const { resolved, chronicle } = await master.playRound(input());
+		expect((await chronicle)?.status).toBe("failed");
+		if (!resolved.ok) throw new Error(resolved.error);
+		const before = await fx.lore.head();
+		const again = await master.rerunChronicle({
+			campaignId: "c1",
+			worldId: "w1",
+			campaignName: "La Brume",
+			party: fx.party,
+			round: {
+				number: resolved.number,
+				actions: resolved.actions,
+				narration: resolved.narration,
+				rolls: resolved.rolls,
+			},
+		});
+		expect(again.status).toBe("done");
+		expect(again.number).toBe(1);
+		expect(again.roundCommit).toBe(await fx.lore.head());
+		expect(again.roundCommit).not.toBe(before);
+		expect(store.chronicles.at(-1)?.status).toBe("done");
+	});
+
+	test("a re-run that fails again keeps the Chronicle failed and the Lore as it was", async () => {
+		const { gm: master } = gm([
+			RESOLVED,
+			NARRATE,
+			{ fail: "down" },
+			{ fail: "down" },
+			{ fail: "still down" },
+			{ fail: "still down" },
+		]);
+		const { resolved, chronicle } = await master.playRound(input());
+		await chronicle;
+		if (!resolved.ok) throw new Error(resolved.error);
+		const before = await fx.lore.head();
+		const again = await master.rerunChronicle({
+			campaignId: "c1",
+			worldId: "w1",
+			campaignName: "La Brume",
+			party: fx.party,
+			round: { ...resolved },
+		});
+		expect(again.status).toBe("failed");
+		expect(again.error).toContain("still down");
+		expect(again.roundCommit).toBeUndefined();
+		expect(await fx.lore.head()).toBe(before);
 	});
 
 	test("the GM must rewrite the Summary and fix broken links before the commit", async () => {

@@ -100,6 +100,9 @@ export type ResolvedRound = {
 	attempts: number;
 };
 
+/** Where a failed Round stopped: before the GM started, while resolving, or while narrating. */
+export type FailurePhase = "start" | "resolve" | "narrate";
+
 export type FailedRound = {
 	campaignId: string;
 	number: number;
@@ -108,6 +111,12 @@ export type FailedRound = {
 	error: string;
 	attempts: number;
 	usage: Usage;
+	/** The phase the last attempt failed in. */
+	phase?: FailurePhase;
+	/** Stopped by a daily token budget: Players wait for the reset, no Author is flagged. */
+	budgetExhausted?: boolean;
+	/** The last tool call the server rejected, across attempts: part of an Author's diagnosis. */
+	lastRejected?: ToolCallRecord;
 };
 
 export type ChronicleResult = {
@@ -116,6 +125,8 @@ export type ChronicleResult = {
 	status: "done" | "failed";
 	/** The Round's single GM commit; the Round-start commit when there are no Lore changes. */
 	loreCommit: string;
+	/** Set only when Chronicle committed Lore: the commit a revert undoes. */
+	roundCommit?: string;
 	toolCalls: ToolCallRecord[];
 	usage: Usage;
 	attempts: number;
@@ -163,6 +174,20 @@ export type PlayRoundInput = {
 	/** Resolves once every Player has read the Narration: Chronicle never starts before it. */
 	playersRead: Promise<void>;
 	events?: RoundEvents;
+};
+
+export type RerunChronicleInput = {
+	campaignId: string;
+	worldId: string;
+	campaignName: string;
+	party: PartyCharacter[];
+	/** The narrated Round whose Chronicle is run again. */
+	round: {
+		number: number;
+		actions: RoundAction[];
+		narration: string;
+		rolls: RollRecord[];
+	};
 };
 
 export type ResolveOutcome =
@@ -298,6 +323,55 @@ export class GameMaster {
 		return { resolved, chronicle };
 	}
 
+	/**
+	 * « Relancer la Chronicle » (issue #22): the Chronicle phase alone, for a Round whose
+	 * Chronicle failed, from its committed Narration and the current game state against the
+	 * current Lore. Takes the single-writer slot like a Round; admitted against the daily budgets.
+	 */
+	async rerunChronicle(input: RerunChronicleInput): Promise<ChronicleResult> {
+		const id = input.campaignId;
+		const release = await this.acquire(id);
+		try {
+			await this.deps.budget?.admit({ campaignId: id, worldId: input.worldId });
+			await this.deps.handoff?.takeOver(id);
+			try {
+				const lore = this.deps.lore(id);
+				const head = await this.deps.store.nextRound(id);
+				const resolved: ResolvedRound = {
+					campaignId: id,
+					number: input.round.number,
+					state: (await this.deps.store.loadState(id)) ?? emptyState(),
+					actions: input.round.actions,
+					narration: input.round.narration,
+					choices: [],
+					rolls: input.round.rolls,
+					toolCalls: [],
+					flags: [],
+					startCommit: await lore.head(),
+					usage: NO_USAGE,
+					attempts: 1,
+				};
+				return await this.chronicle(
+					{
+						...input,
+						actions: input.round.actions,
+						playersRead: Promise.resolve(),
+					},
+					resolved,
+					{
+						...head,
+						number: input.round.number,
+						recent: head.recent.filter((r) => r.number < input.round.number),
+					},
+				);
+			} finally {
+				await this.deps.handoff?.resume(id);
+			}
+		} finally {
+			release();
+		}
+	}
+
 	private async resolve(
 		input: PlayRoundInput,
 		round: RoundHead,
@@ -313,6 +387,9 @@ export class GameMaster {
 
 		let usage = NO_USAGE;
 		let lastError = "";
+		let phase: FailurePhase = "resolve";
+		let budgetExhausted = false;
+		let lastRejected: ToolCallRecord | undefined;
 		const attempts = 1 + this.config.resolveRetries;
 		const target: BudgetTarget = { campaignId, worldId: input.worldId };
 		let attemptsMade = 0;
@@ -324,6 +401,7 @@ export class GameMaster {
 				} catch (error) {
 					if (!(error instanceof BudgetExhaustedError)) throw error;
 					lastError = refusalMessage(error, "player");
+					budgetExhausted = true;
 					break;
 				}
 			attemptsMade = attempt;
@@ -356,6 +434,9 @@ export class GameMaster {
 				lastError = message(error);
 				if (error instanceof AttemptFailure) {
 					usage = addUsage(usage, error.usage);
+					phase = error.phase;
+					lastRejected =
+						error.records.findLast((r) => r.rejected) ?? lastRejected;
 					await this.deps.budget?.record(target, "resolve", error.usage);
 				}
 				// Back to the Round-start commit: state was only ever a copy, Lore is reset here.
@@ -371,6 +452,9 @@ export class GameMaster {
 			error: lastError,
 			attempts: Math.max(1, attemptsMade),
 			usage,
+			phase,
+			budgetExhausted,
+			lastRejected,
 		};
 		await this.deps.store.saveFailed(failed);
 		return { ok: false, ...failed };
@@ -409,6 +493,7 @@ export class GameMaster {
 		);
 		const signal = AbortSignal.timeout(this.config.resolveTimeoutMs);
 		const meter = new UsageMeter(this.config.maxOutputTokens);
+		let phase: "resolve" | "narrate" = "resolve";
 		try {
 			const context = await buildContext({
 				lore: a.lore,
@@ -439,6 +524,7 @@ export class GameMaster {
 			await runToolLoop(loop("resolve"));
 
 			// Narrate: the first text streams to Players as it is written.
+			phase = "narrate";
 			messages.push({ role: "user", content: NARRATE_PROMPT });
 			let narration = "";
 			let nudged = false;
@@ -477,7 +563,7 @@ export class GameMaster {
 				usage: meter.usage,
 			};
 		} catch (error) {
-			throw new AttemptFailure(error, meter.usage);
+			throw new AttemptFailure(error, meter.usage, phase, runner.records);
 		}
 	}
 
@@ -511,6 +597,8 @@ export class GameMaster {
 					number: resolved.number,
 					status: "done",
 					loreCommit,
+					roundCommit:
+						loreCommit === resolved.startCommit ? undefined : loreCommit,
 					toolCalls: out.toolCalls,
 					usage: out.usage,
 					attempts: attempt,
@@ -643,6 +731,8 @@ class AttemptFailure extends Error {
 	constructor(
 		cause: unknown,
 		readonly usage: Usage,
+		readonly phase: "resolve" | "narrate" = "resolve",
+		readonly records: readonly ToolCallRecord[] = [],
 	) {
 		super(message(cause), { cause });
 		this.name = "AttemptFailure";
