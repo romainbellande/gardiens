@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { campaign } from "@gardiens/db/schema/campaign";
 import { character } from "@gardiens/db/schema/character";
-import { emptyState, type ResolvedRound } from "@gardiens/gm";
 import { LoreLockedError, LoreSessions, LoreStore } from "@gardiens/lore";
 import { recommendedBuild } from "@gardiens/rules";
 import { eq } from "drizzle-orm";
@@ -13,9 +12,9 @@ import { eq } from "drizzle-orm";
 import type { Context } from "./context";
 import { inheritCampaign } from "./inheritance";
 import { RoundCoordinator, type RoundRunner } from "./round-coordinator";
-import { dbRoundStore } from "./round-store";
 import { appRouter } from "./routers/index";
 import { fakeDb } from "./test-db";
+import { fakeRoundBase, saveFakeResolved } from "./test-round";
 
 const PATH = "npcs/aldric.md";
 const fm = { title: "Aldric", summary: "Forgeron" };
@@ -47,24 +46,7 @@ const runner = (campaignId: () => string): RoundRunner => ({
 	async playRound(input) {
 		seenDuringRound.push(await bodyOf(campaignId()));
 		await duringRound();
-		const store = dbRoundStore(db);
-		const head = await store.nextRound(input.campaignId);
-		const resolved: ResolvedRound = {
-			campaignId: input.campaignId,
-			number: head.number,
-			actions: input.actions,
-			startCommit: "c0",
-			usage: { inputTokens: 1, outputTokens: 1 },
-			attempts: 1,
-			state: emptyState(),
-			narration: "Le vent se lève.",
-			choices: [],
-			rolls: [],
-			toolCalls: [],
-			flags: [],
-		};
-		await store.saveResolved(resolved);
-		return { resolved: { ok: true, ...resolved } };
+		return saveFakeResolved(db, await fakeRoundBase(db, input));
 	},
 });
 
@@ -154,6 +136,41 @@ describe("Inheritance between Rounds", () => {
 		expect(flagged[0]?.status).toBe("open");
 		expect(flagged[0]?.world.join("")).toContain("WORLD");
 		expect(flagged[0]?.campaignText.join("")).toContain("CAMPAIGN");
+	});
+
+	test("a conflict that fails to store is flagged again at the following point", async () => {
+		const { world, campaign: c } = await setup();
+		await swap(world.id, "deux", "WORLD");
+		await swap(c.id, "deux", "CAMPAIGN");
+		let storeDown = true;
+		const flaky = {
+			...db,
+			transaction: async (fn: Parameters<typeof db.transaction>[0]) => {
+				if (storeDown) throw new Error("database unavailable");
+				return db.transaction(fn);
+			},
+		} as typeof db;
+		rounds = new RoundCoordinator({
+			db,
+			runner: runner(() => c.id),
+			onError: (e) => errors.push(e),
+			inherit: (id) => inheritCampaign({ db: flaky, sessions }, id),
+		});
+
+		await rounds.close(c.id, "manual");
+
+		expect(errors).toHaveLength(1);
+		expect(await conflicts(c.id)).toEqual([]);
+		expect(await bodyOf(c.id)).toContain("CAMPAIGN");
+
+		storeDown = false;
+		await rounds.close(c.id, "manual");
+
+		expect(errors).toHaveLength(1);
+		const flagged = await conflicts(c.id);
+		expect(flagged).toHaveLength(1);
+		expect(flagged[0]?.world.join("")).toContain("WORLD");
+		expect(await bodyOf(c.id)).toContain("CAMPAIGN");
 	});
 
 	test("a failure is reported, the next Round still opens, and the following point retries", async () => {
