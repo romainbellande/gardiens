@@ -112,24 +112,16 @@ test("kept Campaign text is shown as a conflict, never as clean", () => {
 	expect(only.queryByRole("button", { name: "Appliquer au Monde" })).toBeNull();
 });
 
-test("an ended Campaign can still promote, but not take the World's text into it", () => {
+test("an ended Campaign can still promote, but only keep its own text on a conflict", () => {
 	const { getByRole } = render(<PromotionReview {...props({ ended: true })} />);
+	const disabled = (c: ReturnType<typeof chunk>, name: string) =>
+		(c.getByRole("button", { name }) as HTMLButtonElement).disabled;
 	const first = chunk(getByRole, "npcs/aldric.md");
-	expect(
-		(
-			first.getByRole("button", {
-				name: "Appliquer au Monde",
-			}) as HTMLButtonElement
-		).disabled,
-	).toBe(false);
+	expect(disabled(first, "Appliquer au Monde")).toBe(false);
 	const second = chunk(getByRole, "places/forge.md");
-	expect(
-		(
-			second.getByRole("button", {
-				name: "Prendre le texte du Monde",
-			}) as HTMLButtonElement
-		).disabled,
-	).toBe(true);
+	expect(disabled(second, "Garder le texte de la Campagne")).toBe(false);
+	expect(disabled(second, "Prendre le texte du Monde")).toBe(true);
+	expect(disabled(second, "Écrire mon texte")).toBe(true);
 });
 
 test("shows the refusal on its chunk, and an empty review says so", () => {
@@ -145,21 +137,42 @@ test("shows the refusal on its chunk, and an empty review says so", () => {
 	expect(getByText(/Rien à promouvoir/)).toBeTruthy();
 });
 
-test("explains a lock refusal and text that is no longer found", () => {
-	expect(promotionNotice("CONFLICT", "Bob is editing")).toBe(
-		"Bob modifie cette entrée : réessayez quand il aura terminé.",
-	);
-	expect(promotionNotice("CONFLICT", "Ann (another tab) is editing")).toBe(
-		"Ann (autre onglet) modifie cette entrée : réessayez quand il aura terminé.",
+test("explains a refusal in French from the error's structured data", () => {
+	expect(
+		promotionNotice({
+			code: "CONFLICT",
+			lock: { holder: "Bob", ownTab: false },
+		}),
+	).toBe(
+		"Bob modifie cette entrée : réessayez une fois la modification terminée.",
 	);
 	expect(
-		promotionNotice(
-			"BAD_REQUEST",
-			"path: npcs/a.md changed since: reload and retry",
-		),
-	).toBe("Ce texte n'est plus trouvé : la revue a été rechargée.");
-	expect(promotionNotice("NOT_FOUND", "Chunk not found")).toBe(
-		"Ce texte n'est plus trouvé : la revue a été rechargée.",
+		promotionNotice({
+			code: "CONFLICT",
+			lock: { holder: "Ann", ownTab: true },
+		}),
+	).toBe(
+		"Vous modifiez cette entrée dans un autre onglet : terminez-y la modification, puis réessayez.",
 	);
-	expect(promotionNotice("INTERNAL_SERVER_ERROR", "boom")).toBe("boom");
+	const stale = "Ce texte n'est plus trouvé : la revue a été rechargée.";
+	expect(
+		promotionNotice({
+			code: "BAD_REQUEST",
+			fieldErrors: [{ field: "path", message: "anything" }],
+		}),
+	).toBe(stale);
+	expect(promotionNotice({ code: "NOT_FOUND" })).toBe(stale);
+	expect(promotionNotice({ code: "PRECONDITION_FAILED" })).toBe(
+		"Campagne terminée : son texte ne change plus.",
+	);
+	const generic = "La promotion a échoué : rechargez la revue puis réessayez.";
+	expect(
+		promotionNotice({
+			code: "BAD_REQUEST",
+			fieldErrors: [
+				{ field: "choice", message: "a conflict needs an explicit choice" },
+			],
+		}),
+	).toBe(generic);
+	expect(promotionNotice(undefined)).toBe(generic);
 });

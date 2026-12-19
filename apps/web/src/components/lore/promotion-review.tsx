@@ -1,27 +1,25 @@
+import type { AppRouter } from "@gardiens/api/routers/index";
 import { Button } from "@gardiens/ui/components/button";
 import { Label } from "@gardiens/ui/components/label";
 import { Textarea } from "@gardiens/ui/components/textarea";
+import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
 import { useState } from "react";
 
-export type ConflictReason = "world-changed" | "kept-text" | "entry-exists";
+import type { ErrorData } from "./trpc-error";
 
 /** One chunk as `promotion.chunks` returns it. */
-export type PromotionChunkView = {
-	id: string;
-	path: string;
-	kind: "change" | "new";
-	before: string[];
-	after: string[];
-	conflict: { reason: ConflictReason; world: string[] } | null;
-};
-
+export type PromotionChunkView =
+	inferRouterOutputs<AppRouter>["promotion"]["chunks"][number];
+export type ConflictReason = NonNullable<
+	PromotionChunkView["conflict"]
+>["reason"];
 export type PromotionChoice =
-	{ type: "campaign" } | { type: "world" } | { type: "custom"; text: string };
+	inferRouterInputs<AppRouter>["promotion"]["resolve"]["choice"];
 
 type Props = {
 	chunks: PromotionChunkView[];
 	isLoading?: boolean;
-	/** An ended Campaign: its text cannot be replaced or opened for editing. */
+	/** An ended Campaign: its text never changes, so only the Campaign's text settles a conflict. */
 	ended: boolean;
 	/** A choice is being applied: every chunk waits, the next ones may shift. */
 	busy?: boolean;
@@ -39,20 +37,25 @@ const REASONS: Record<ConflictReason, string> = {
 };
 
 const STALE = "Ce texte n'est plus trouvé : la revue a été rechargée.";
+const ENDED = "Campagne terminée : son texte ne change plus.";
 
 /**
- * French text for a refused promotion: someone else holds the edit lock, or the chunk's text
- * moved since the review was loaded. Anything else keeps the server's message.
+ * French text for a refused promotion, from the error's code and structured data (never its
+ * English message): someone holds the edit lock, the chunk's text moved since the review was
+ * loaded, or the Campaign has ended. Anything else gets a generic French message.
  */
-export function promotionNotice(code: string | undefined, message: string) {
-	if (code === "CONFLICT") {
-		const holder = message
-			.replace(/ is editing$/, "")
-			.replace("(another tab)", "(autre onglet)");
-		return `${holder} modifie cette entrée : réessayez quand il aura terminé.`;
-	}
-	if (code === "NOT_FOUND" || / changed since/.test(message)) return STALE;
-	return message;
+export function promotionNotice(data: ErrorData | undefined) {
+	if (data?.lock)
+		return data.lock.ownTab
+			? "Vous modifiez cette entrée dans un autre onglet : terminez-y la modification, puis réessayez."
+			: `${data.lock.holder} modifie cette entrée : réessayez une fois la modification terminée.`;
+	if (
+		data?.code === "NOT_FOUND" ||
+		data?.fieldErrors?.some((e) => e.field === "path")
+	)
+		return STALE;
+	if (data?.code === "PRECONDITION_FAILED") return ENDED;
+	return "La promotion a échoué : rechargez la revue puis réessayez.";
 }
 
 function Lines({
@@ -199,7 +202,7 @@ function Chunk({
 							disabled={busy || ended}
 							title={
 								ended
-									? "Campagne terminée : son texte ne change plus."
+									? ENDED
 									: "Remplace ce texte dans la Campagne et ouvre l'entrée dans l'éditeur."
 							}
 							onClick={() => onResolve(chunk.id, { type: "world" })}
@@ -210,7 +213,12 @@ function Chunk({
 							<Button
 								size="sm"
 								variant="outline"
-								disabled={busy}
+								disabled={busy || ended}
+								title={
+									ended
+										? ENDED
+										: "Écrit votre texte dans le Monde et dans la Campagne."
+								}
 								onClick={() => setWriting(true)}
 							>
 								Écrire mon texte
