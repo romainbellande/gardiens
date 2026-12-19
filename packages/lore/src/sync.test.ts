@@ -88,6 +88,24 @@ describe("Inheritance", () => {
 		expect(text).not.toContain("WORLD");
 	});
 
+	test("conflicts that fail to record are reported again by the next Inheritance", async () => {
+		await swap("w", "trois", "WORLD");
+		await swap("c", "trois", "CAMPAIGN");
+		const failing = async () => {
+			throw new Error("store down");
+		};
+		await expect(sync.inherit("c", author, failing)).rejects.toThrow(
+			"store down",
+		);
+		const recorded: unknown[] = [];
+		const { conflicts } = await sync.inherit("c", author, async (c) => {
+			recorded.push(...c);
+		});
+		expect(conflicts).toHaveLength(1);
+		expect(recorded).toEqual(conflicts);
+		expect(await body("c")).toContain("CAMPAIGN");
+	});
+
 	test("neighbouring lines conflict, lines further apart do not", async () => {
 		await edit("w", PATH, "a\nb\nc\nd\ne\nf\n");
 		await sync.inherit("c", author); // clean: same base afterwards
