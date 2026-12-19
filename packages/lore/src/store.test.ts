@@ -305,3 +305,102 @@ describe("cloneWorld", () => {
 		);
 	});
 });
+
+describe("revertKeeping", () => {
+	const fm = { title: "Aldric", summary: "Forgeron" };
+	const PATH = "npcs/aldric.md";
+	/** Ten paragraphs, far enough apart that changes to two of them never touch. */
+	const body = (over: Record<number, string> = {}) =>
+		Array.from({ length: 10 }, (_, i) => over[i] ?? `ligne ${i}`).join(
+			"\n\n\n\n",
+		);
+	const write = (b: string) =>
+		store.writeEntry("w1", PATH, { frontmatter: fm, body: b }, author);
+	const bodyNow = async () => (await store.readEntry("w1", PATH)).body.trim();
+
+	beforeEach(async () => {
+		await store.createWorld("w1", "Eldoria", author);
+		await write(body());
+	});
+
+	test("reverts every hunk when nothing built on the commit", async () => {
+		const { commitId } = await write(body({ 1: "UN", 8: "HUIT" }));
+		const result = await store.revertKeeping("w1", commitId, "revert", author);
+		expect(result.commitId).toMatch(/^[0-9a-f]{40}$/);
+		expect(result.reverted).toEqual([PATH]);
+		expect(result.kept).toEqual([]);
+		expect(await bodyNow()).toBe(body());
+	});
+
+	test("keeps and lists the hunks later work changed, reverts the clean ones", async () => {
+		const { commitId } = await write(body({ 1: "UN", 8: "HUIT" }));
+		await write(body({ 1: "UN", 8: "HUIT et plus" }));
+		const result = await store.revertKeeping("w1", commitId, "revert", author);
+		expect(result.reverted).toEqual([PATH]);
+		expect(result.kept).toHaveLength(1);
+		expect(result.kept[0]).toMatchObject({ path: PATH, whole: false });
+		expect(result.kept[0]?.lines.join("\n")).toContain("HUIT et plus");
+		expect(await bodyNow()).toBe(body({ 8: "HUIT et plus" }));
+	});
+
+	test("an Entry the commit created and later work edited stays whole", async () => {
+		const created = await store.createEntry(
+			"w1",
+			"npcs/bree.md",
+			{ frontmatter: { title: "Bree", summary: "" }, body: "Nouvelle." },
+			author,
+		);
+		await store.writeEntry(
+			"w1",
+			"npcs/bree.md",
+			{ frontmatter: { title: "Bree", summary: "" }, body: "Nouvelle, revue." },
+			author,
+		);
+		const result = await store.revertKeeping(
+			"w1",
+			created.commitId,
+			"revert",
+			author,
+		);
+		expect(result.commitId).toBeNull();
+		expect(result.kept).toEqual([
+			{ path: "npcs/bree.md", whole: true, at: 0, lines: [] },
+		]);
+		expect((await store.readEntry("w1", "npcs/bree.md")).body).toContain(
+			"revue",
+		);
+	});
+
+	test("an Entry the commit created and nothing touched since is removed", async () => {
+		const created = await store.createEntry(
+			"w1",
+			"npcs/bree.md",
+			{ frontmatter: { title: "Bree", summary: "" }, body: "Nouvelle." },
+			author,
+		);
+		const result = await store.revertKeeping(
+			"w1",
+			created.commitId,
+			"revert",
+			author,
+		);
+		expect(result.reverted).toEqual(["npcs/bree.md"]);
+		await expect(store.readEntry("w1", "npcs/bree.md")).rejects.toBeInstanceOf(
+			LoreNotFoundError,
+		);
+	});
+
+	test("a second revert finds nothing left to undo", async () => {
+		const { commitId } = await write(body({ 1: "UN" }));
+		await store.revertKeeping("w1", commitId, "revert", author);
+		const again = await store.revertKeeping("w1", commitId, "revert", author);
+		expect(again).toEqual({ commitId: null, reverted: [], kept: [] });
+	});
+
+	test("the commit's diff lists its changed lines", async () => {
+		const { commitId } = await write(body({ 1: "UN" }));
+		const diff = await store.commitDiff("w1", commitId);
+		expect(diff).toContain("+UN");
+		expect(diff).toContain("-ligne 1");
+	});
+});

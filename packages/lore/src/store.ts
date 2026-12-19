@@ -21,6 +21,7 @@ import {
 	OVERVIEW_PATH,
 } from "./kinds";
 import { extractLinks, rewriteLinks } from "./links";
+import { fromLines, isConflict, merge3, oursWins, toLines } from "./merge";
 
 export type Author = { name: string; email: string };
 
@@ -40,6 +41,26 @@ export type Entry = {
 	content: string;
 };
 export type WriteResult = { commitId: string; warnings: LoreWarning[] };
+
+/**
+ * Text a partial revert left as it is because later work built on it. `whole` means the full
+ * Entry was kept (it was created, deleted or recreated around the reverted commit); otherwise
+ * `lines` are the kept lines, starting at line index `at` of the Entry after the revert.
+ */
+export type KeptHunk = {
+	path: string;
+	whole: boolean;
+	at: number;
+	lines: string[];
+};
+
+export type PartialRevert = {
+	/** The new commit, or null when nothing was left to revert. */
+	commitId: string | null;
+	/** Entries the revert changed. */
+	reverted: string[];
+	kept: KeptHunk[];
+};
 export type StoreOptions = {
 	/** Terms that raise a soft (never blocking) warning when found in an Entry. */
 	denylist?: string[];
@@ -547,6 +568,115 @@ export class LoreStore {
 				]);
 			}
 			return this.commit(dir, message, author);
+		});
+	}
+
+	/**
+	 * Undo one commit with a new commit, hunk by hunk: what later commits left alone reverts,
+	 * what later work changed (same or neighbouring lines, git's rule) stays and is listed in
+	 * `kept`. Never refused for overlap, never writes conflict markers.
+	 */
+	async revertKeeping(
+		id: string,
+		commit: string,
+		message: string,
+		author: Author,
+	): Promise<PartialRevert> {
+		const dir = this.repoDir(id);
+		const show = (rev: string, path: string) =>
+			this.gitRaw(dir, ["show", `${rev}:${path}`]).catch(() => undefined);
+		return this.locked(id, async () => {
+			const parent = await this.git(dir, [
+				"rev-parse",
+				"--verify",
+				"-q",
+				`${commit}^`,
+			]).catch(() => {
+				throw new LoreNotFoundError(`Commit ${commit}`);
+			});
+			const changed = (
+				await this.git(dir, [
+					"diff",
+					"--name-only",
+					"--no-renames",
+					parent,
+					commit,
+					"--",
+					"*.md",
+				])
+			)
+				.split("\n")
+				.filter(Boolean);
+			const reverted: string[] = [];
+			const kept: KeptHunk[] = [];
+			const keepWhole = (path: string) =>
+				kept.push({ path, whole: true, at: 0, lines: [] });
+			for (const path of changed) {
+				const before = await show(parent, path);
+				const after = await show(commit, path);
+				const now = await show("HEAD", path);
+				if (now === before) continue; // already back to how it was
+				let next: string | undefined;
+				if (now === after) next = before;
+				else if (
+					now === undefined ||
+					before === undefined ||
+					after === undefined
+				) {
+					keepWhole(path);
+					continue;
+				} else {
+					const segments = await merge3(
+						toLines(now),
+						toLines(after),
+						toLines(before),
+					);
+					next = fromLines(oursWins(segments));
+					const conflicts = segments.filter(isConflict);
+					try {
+						this.parseSource(path, next);
+					} catch {
+						keepWhole(path); // a half-reverted Entry would not be valid Lore
+						continue;
+					}
+					for (const c of conflicts)
+						kept.push({ path, whole: false, at: c.at, lines: c.ours });
+					if (next === now) continue;
+				}
+				const file = join(dir, path);
+				if (next === undefined)
+					await this.git(dir, ["rm", "-q", "-f", "--", path]);
+				else {
+					await mkdir(dirname(file), { recursive: true });
+					await Bun.write(file, next);
+					await this.git(dir, ["add", "--", path]);
+				}
+				reverted.push(path);
+			}
+			if (
+				reverted.length === 0 ||
+				!(await this.git(dir, ["diff", "--cached", "--name-only"]))
+			)
+				return { commitId: null, reverted: [], kept };
+			return {
+				commitId: await this.commit(dir, message, author),
+				reverted,
+				kept,
+			};
+		});
+	}
+
+	/** The unified diff of `*.md` files one commit made, against its parent. */
+	async commitDiff(id: string, commit: string): Promise<string> {
+		return this.gitRaw(this.repoDir(id), [
+			"show",
+			"--no-color",
+			"--format=",
+			commit,
+			"--",
+			"*.md",
+		]).catch(() => {
+			throw new LoreNotFoundError(`Commit ${commit}`);
 		});
 	}
 

@@ -6,7 +6,13 @@ import {
 	LoreValidationError,
 	type LoreWarning,
 } from "./errors";
-import type { Author, Entry, LoreStore, WriteResult } from "./store";
+import type {
+	Author,
+	Entry,
+	LoreStore,
+	PartialRevert,
+	WriteResult,
+} from "./store";
 import {
 	type Choice,
 	type InheritanceConflict,
@@ -320,6 +326,30 @@ export class LoreSessions {
 		);
 		this.announce(worldId, paths, commitId, holder);
 		return { commitId };
+	}
+
+	/**
+	 * Revert one commit hunk by hunk (see `LoreStore.revertKeeping`): what later work built on
+	 * stays and is listed. Refused while another Author edits one of its Entries.
+	 */
+	async revertKeeping(
+		worldId: string,
+		commit: string,
+		message: string,
+		holder: Holder,
+	): Promise<PartialRevert> {
+		this.assertNotTaken(worldId);
+		const paths = await this.store.pathsOfCommit(worldId, commit);
+		for (const path of paths) await this.guard(worldId, path, holder);
+		const result = await this.store.revertKeeping(
+			worldId,
+			commit,
+			message,
+			holder,
+		);
+		if (result.commitId)
+			this.announce(worldId, result.reverted, result.commitId, holder);
+		return result;
 	}
 
 	/** Active locks of a World (for the tree badges). */
