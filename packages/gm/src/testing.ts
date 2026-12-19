@@ -18,6 +18,7 @@ import type {
 	ResolvedRound,
 	RoundHead,
 	RoundStore,
+	WriterLease,
 } from "./round";
 import type { GameState, PartyCharacter } from "./state";
 
@@ -123,6 +124,42 @@ export class MemoryRoundStore implements RoundStore {
 
 	async saveChronicle(result: ChronicleResult) {
 		this.chronicles.push(result);
+	}
+
+	async pendingChronicles(campaignId: string) {
+		return this.resolved
+			.filter(
+				(r) =>
+					r.campaignId === campaignId &&
+					!this.chronicles.some(
+						(c) => c.campaignId === campaignId && c.number === r.number,
+					),
+			)
+			.map((r) => ({ number: r.number, startCommit: r.startCommit }));
+	}
+}
+
+/** One Writer lease table shared by every GameMaster built on it, as two server instances share Postgres. */
+export class MemoryWriterLease implements WriterLease {
+	leases = new Map<string, { holder: string; expiresAt: number }>();
+
+	async acquire(campaignId: string, holder: string, ttlMs: number) {
+		const held = this.leases.get(campaignId);
+		if (held && held.expiresAt > Date.now()) return false;
+		this.leases.set(campaignId, { holder, expiresAt: Date.now() + ttlMs });
+		return true;
+	}
+
+	async renew(campaignId: string, holder: string, ttlMs: number) {
+		const held = this.leases.get(campaignId);
+		if (held?.holder !== holder) return false;
+		held.expiresAt = Date.now() + ttlMs;
+		return true;
+	}
+
+	async release(campaignId: string, holder: string) {
+		if (this.leases.get(campaignId)?.holder === holder)
+			this.leases.delete(campaignId);
 	}
 }
 

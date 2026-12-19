@@ -80,4 +80,28 @@ describe("dbRoundStore", () => {
 		expect(data.round).toHaveLength(2);
 		expect(data.round?.[1]?.status).toBe("narrated");
 	});
+
+	test("lists narrated Rounds whose Chronicle has no outcome yet, never failed Rounds", async () => {
+		const store = dbRoundStore(fakeDb({}));
+		await store.saveResolved(resolved(1));
+		await store.saveResolved(resolved(2));
+		await store.saveFailed({ ...failed, number: 3 });
+		expect(await store.pendingChronicles("c1")).toEqual([
+			{ number: 1, startCommit: "start-1" },
+			{ number: 2, startCommit: "start-2" },
+		]);
+		await store.saveChronicle({
+			campaignId: "c1",
+			number: 1,
+			status: "failed",
+			loreCommit: "start-1",
+			toolCalls: [],
+			usage: { inputTokens: 0, outputTokens: 0 },
+			attempts: 0,
+		});
+		expect(await store.pendingChronicles("c1")).toEqual([
+			{ number: 2, startCommit: "start-2" },
+		]);
+		expect(await store.pendingChronicles("c2")).toEqual([]);
+	});
 });

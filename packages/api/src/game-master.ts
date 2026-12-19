@@ -8,6 +8,7 @@ import {
 	type RoundConfig,
 	type RoundStore,
 	storeLore,
+	type WriterLease,
 } from "@gardiens/gm";
 import type { LoreSessions, LoreStore } from "@gardiens/lore";
 
@@ -15,6 +16,8 @@ import type { LoreSessions, LoreStore } from "@gardiens/lore";
 export type GameMasterOptions = {
 	model: GmModel;
 	store: RoundStore;
+	/** Shared by every server instance (`dbWriterLease`): one writer per Campaign across them all. */
+	lease?: WriterLease;
 	/** A campaign-scoped LoreStore: the Game Master writes Campaign Lore (journal/, characters/). */
 	lore: LoreStore;
 	sessions: LoreSessions;
@@ -89,6 +92,7 @@ export function createGameMasterEngine(
 		master: new GameMaster({
 			model: options.model,
 			store: options.store,
+			lease: options.lease,
 			lore: (campaignId) => storeLore(options.lore, campaignId),
 			handoff: sessionsHandoff(options.sessions),
 			rng: options.rng,

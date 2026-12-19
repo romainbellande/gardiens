@@ -38,7 +38,7 @@ This project uses PostgreSQL with Drizzle ORM.
 bun run db:push
 ```
 
-Re-run it after pulling: the Round tables (`round`, `campaign_state`) are new and queries on them fail until they are pushed.
+Re-run it after pulling: the Round tables (`round`, `campaign_state`, `gm_writer_lease`) are new and queries on them fail until they are pushed.
 
 Then, run the development server:
 
