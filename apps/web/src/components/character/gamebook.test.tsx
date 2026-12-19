@@ -14,6 +14,8 @@ const calls: { create: unknown[]; adopt: unknown[] } = {
 };
 
 mock.module("@/utils/trpc", () => ({
+	// Mocks share one module across test files: keep the real export names.
+	trpcClient: {},
 	trpc: {
 		character: {
 			create: {

@@ -15,6 +15,8 @@ const campaigns = [
 ];
 
 mock.module("@/utils/trpc", () => ({
+	// Mocks share one module across test files: keep the real export names.
+	trpcClient: {},
 	trpc: {
 		campaign: {
 			list: {
