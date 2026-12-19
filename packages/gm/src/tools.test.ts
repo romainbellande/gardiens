@@ -147,11 +147,13 @@ describe("game tools", () => {
 	test("damage drops a Character to 0 hp and unconscious; healing brings them back", async () => {
 		const s = state();
 		const { call } = runner(s);
+		// 1d4 rolls 3 at rng 0.5: exactly Lorien's hit points, no massive damage.
 		await call("roll_effect", {
 			targetId: "lorien",
 			effect: "damage",
-			count: 10,
-			sides: 12,
+			count: 1,
+			sides: 4,
+			bonus: (s.characters[1]?.hp ?? 0) - 3,
 		});
 		expect(s.characters[1]?.hp).toBe(0);
 		expect(s.characters[1]?.conditions).toContain("unconscious");
@@ -248,6 +250,7 @@ describe("game tools", () => {
 			await call("start_combat", {});
 			const who = s.combat.order?.[0] as string;
 			const foe = who === "brann" ? "goblin-warrior-1" : "brann";
+			await call("set_range_band", { a: who, b: foe, band: "engaged" });
 			const r = await call("take_turn", { creatureId: who, targetId: foe });
 			expect(r.ok).toBe(true);
 			expect(r.result?.action).toBe("attack");

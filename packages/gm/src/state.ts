@@ -6,6 +6,9 @@ import {
 	deriveSheet,
 	type RangeBand,
 	type SkillId,
+	SPELLCASTING,
+	type SpellcasterClassId,
+	spellcastingAt,
 } from "@gardiens/rules";
 
 /** SRD 5.2.1 conditions the GM may apply (exhaustion is left to a later slice). */
@@ -40,6 +43,18 @@ export type CharacterState = {
 	items: string[];
 	currency: number;
 	inspiration: boolean;
+	/** Class id, for spell slots. Missing on states stored before spells were tracked. */
+	classId?: string;
+	/** Cantrips and prepared spells, refreshed from the build every Round. */
+	spells?: string[];
+	/** Spell slots left by spell level: index 0 is level 1. */
+	slotsLeft?: number[];
+	/** Death saving throws while at 0 hit points (SRD 5.2.1). */
+	deathSaves?: { successes: number; failures: number };
+	/** At 0 hit points but no longer making death saving throws. */
+	stable?: boolean;
+	/** Real death: no healing brings the Character back in the SRD subset. */
+	dead?: boolean;
 };
 
 export type CreatureState = {
@@ -62,6 +77,12 @@ export type CombatState = {
 	round: number;
 	order?: string[];
 	turn?: number;
+	/** Creatures that took the Dodge action, until the start of their next turn. */
+	dodging?: string[];
+	/** Creatures that took the Disengage action, until the start of their next turn. */
+	disengaged?: string[];
+	/** Creatures that used their reaction since the start of their last turn. */
+	reacted?: string[];
 };
 
 export const IDLE_COMBAT: CombatState = {
@@ -99,6 +120,12 @@ export const cloneState = (state: GameState): GameState =>
 
 export const bandKey = (a: string, b: string) => [a, b].sort().join("|");
 
+/** Two creatures with no Range Band set between them are near each other. */
+export const DEFAULT_BAND: RangeBand = "near";
+
+export const bandBetween = (state: GameState, a: string, b: string) =>
+	a === b ? "engaged" : (state.bands[bandKey(a, b)] ?? DEFAULT_BAND);
+
 /** A validated Character as the Round loop sees it (a `character` row's relevant columns). */
 export type PartyCharacter = {
 	id: string;
@@ -130,7 +157,22 @@ export function characterState(c: PartyCharacter): CharacterState {
 		items: sheet.items,
 		currency: 0,
 		inspiration: false,
+		classId: klass,
+		spells: spellsOf(c.build),
+		slotsLeft: spellSlots(klass, sheet.level),
 	};
+}
+
+const spellsOf = (build: CharacterBuild) => [
+	...build.cantrips,
+	...build.prepared,
+];
+
+/** Full spell slots for a class at a level: empty for a class that casts no spells. */
+export function spellSlots(classId: string, level: number): number[] {
+	return classId in SPELLCASTING
+		? [...spellcastingAt(classId as SpellcasterClassId, level).slots]
+		: [];
 }
 
 function saveProficienciesOf(classId: string): Ability[] {
@@ -144,8 +186,16 @@ export function syncParty(
 ): GameState {
 	const next = cloneState(state);
 	for (const c of party) {
-		if (c.shelved || next.characters.some((x) => x.id === c.id)) continue;
-		next.characters.push(characterState(c));
+		if (c.shelved) continue;
+		const known = next.characters.find((x) => x.id === c.id);
+		if (!known) {
+			next.characters.push(characterState(c));
+			continue;
+		}
+		// Prepared spells may change after the start; older states lack the spell fields.
+		known.classId ??= c.build.classIds[0] as string;
+		known.spells = spellsOf(c.build);
+		known.slotsLeft ??= spellSlots(known.classId, known.stats.level);
 	}
 	return next;
 }

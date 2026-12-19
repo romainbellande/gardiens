@@ -154,12 +154,12 @@ export function cantripDice(base: number, level: number): number {
 	return level >= 5 ? base + 1 : base;
 }
 
-export function spellDamage(
+/** A damaging spell's dice at a caster level and slot level: cantrip scaling and upcasting applied. */
+export function spellDice(
 	spell: Spell,
 	casterLevel: number,
 	slotLevel: number = spell.level,
-	rng: Rng = secureRng,
-): DamageResult | undefined {
+): Pick<Damage, "count" | "sides" | "bonus"> | undefined {
 	const e = spell.effect;
 	if (!("damage" in e) || !e.damage) return undefined;
 	if (slotLevel < spell.level) throw new Error("Slot level below spell level");
@@ -170,7 +170,17 @@ export function spellDamage(
 		count += spell.upcast.count * extra;
 		bonus += (spell.upcast.bonus ?? 0) * extra;
 	}
-	return rollDamage({ count, sides: e.damage.sides, bonus }, false, rng);
+	return { count, sides: e.damage.sides, bonus };
+}
+
+export function spellDamage(
+	spell: Spell,
+	casterLevel: number,
+	slotLevel: number = spell.level,
+	rng: Rng = secureRng,
+): DamageResult | undefined {
+	const dice = spellDice(spell, casterLevel, slotLevel);
+	return dice && rollDamage(dice, false, rng);
 }
 
 export function spellHealing(

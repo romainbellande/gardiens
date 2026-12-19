@@ -402,6 +402,11 @@ export class GameMaster {
 		const { model } = this.deps;
 		const state = cloneState(a.base);
 		const ctx = this.toolContext(state, a.lore, a.input.party);
+		ctx.idleIds = new Set(
+			a.input.actions
+				.filter((x) => x.kind === "default")
+				.map((x) => x.characterId),
+		);
 		const runner = new ToolRunner(
 			[...gameTools, ...loreTools, closeNarration],
 			ctx,

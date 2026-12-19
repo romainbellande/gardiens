@@ -76,8 +76,16 @@ The time limit for submitting Actions in a Round. A Campaign setting the Host ca
 _Avoid_: countdown, turn timer
 
 **Range Band**:
-How far one creature is from another in combat: engaged, near or far. Stands in for a grid.
+How far one creature is from another in combat: engaged, near or far. Stands in for a grid. A melee attack needs its target engaged; a pair with no Range Band set is near.
 _Avoid_: zone, square, distance
+
+**Turn Cursor**:
+The server-held initiative order of a combat and the creature whose turn it is. The Game Master plays each creature's turn in that order; a call for any other creature is refused.
+_Avoid_: turn order, queue
+
+**Death**:
+What happens to a Character who fails three death saving throws, or takes damage at 0 hit points equal to their hit point maximum. Real death: nothing in the SRD subset brings the Character back, and they get no more Choices.
+_Avoid_: knocked out, retired
 
 ## French voice
 

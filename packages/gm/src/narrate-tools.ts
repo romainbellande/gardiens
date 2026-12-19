@@ -32,6 +32,10 @@ export const closeNarration = defineTool({
 				throw new ToolError(
 					`'${entry.characterId}' is not a Character of the Party`,
 				);
+			if (ctx.state.characters.find((c) => c.id === entry.characterId)?.dead)
+				throw new ToolError(
+					`'${entry.characterId}' is dead and has no Choices`,
+				);
 			if (seen.has(entry.characterId))
 				throw new ToolError(`Choices for '${entry.characterId}' appear twice`);
 			seen.add(entry.characterId);

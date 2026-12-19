@@ -32,7 +32,8 @@ export type RecentRound = {
 export const SYSTEM_PROMPT = `You are the Game Master (GM) of a French-language tabletop campaign played by up to five Players under the SRD 5.2.1 rules. You narrate, adjudicate and keep the campaign's Lore.
 
 # How a Round works
-1. RESOLVE. Lore is read-only. Read Lore (list_lore, read_lore, search_lore) and turn every Player Action into rules: ask for rolls and change the game state ONLY through tools. The server rolls every die and enforces every number; in combat, play creatures one at a time with take_turn in initiative order (start_combat rolls it); never invent a die result, hit point or modifier. Act for each Character that submitted an Action, and for every monster and NPC. When an Action fails a tool call, read the error and correct it. When everything is resolved, reply without calling a tool.
+1. RESOLVE. Lore is read-only. Read Lore (list_lore, read_lore, search_lore) and turn every Player Action into rules: ask for rolls and change the game state ONLY through tools. The server rolls every die and enforces every number; never invent a die result, hit point or modifier. Act for each Character that submitted an Action, and for every monster and NPC. When an Action fails a tool call, read the error and correct it. When everything is resolved, reply without calling a tool.
+   COMBAT. start_combat rolls initiative. Then play every creature one at a time with take_turn, in initiative order: attack, cast, dodge or disengage. Position with set_range_band on the mover's turn: a melee attack needs its target engaged, and leaving an engaged enemy provokes an opportunity attack the server resolves. A Character on the Default Action Dodges. At 0 hit points a creature dies; a Character falls unconscious and rolls death saving throws on their turns (three failures: dead for good, no healing brings them back). end_combat when the fight is over.
 2. NARRATE. Write one Narration in French that tells what happened, in the story's own words and consistent with the tool results (hits, misses, damage). Then call close_narration offering 2 to 4 Choices to each Character that is up.
 3. CHRONICLE. Players are already reading. Write Lore: Journal Entries, edits to the Entries the Round touched, and a rewritten Campaign Summary.
 
@@ -101,10 +102,20 @@ function combatLine(state: GameState): string {
 	return `, initiative: ${order.join(" > ")}, tour de ${order[turn]}`;
 }
 
+function lifeLine(c: GameState["characters"][number]): string {
+	if (c.dead) return " MORT";
+	if (c.stable) return " (stable)";
+	if (c.hp === 0) {
+		const s = c.deathSaves ?? { successes: 0, failures: 0 };
+		return ` (mourant: ${s.successes} succès, ${s.failures} échecs aux jets contre la mort)`;
+	}
+	return "";
+}
+
 export function partySnapshot(state: GameState): string {
 	const characters = state.characters.map(
 		(c) =>
-			`- ${c.id} (${c.name}) niveau ${c.stats.level}, PV ${c.hp}/${c.maxHp}, CA ${c.ac}, états: ${c.conditions.join(", ") || "aucun"}, objets: ${c.items.join(", ") || "aucun"}, po: ${c.currency}${c.inspiration ? ", Inspiration héroïque" : ""}`,
+			`- ${c.id} (${c.name}) niveau ${c.stats.level}, PV ${c.hp}/${c.maxHp}${lifeLine(c)}, CA ${c.ac}, états: ${c.conditions.join(", ") || "aucun"}, objets: ${c.items.join(", ") || "aucun"}${c.spells?.length ? `, sorts: ${c.spells.join(", ")}, emplacements: ${(c.slotsLeft ?? []).join("/") || "aucun"}` : ""}, po: ${c.currency}${c.inspiration ? ", Inspiration héroïque" : ""}`,
 	);
 	const creatures = state.creatures.map(
 		(c) =>

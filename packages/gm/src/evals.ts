@@ -93,11 +93,12 @@ export const EVAL_CASES: EvalCase[] = [
 							reskinName: "Gobelin des marais",
 						},
 					},
-					{ name: "start_combat", args: {} },
+					// The charge lands before initiative: in combat, attacks go through take_turn.
 					{
 						name: "request_attack",
 						args: { attackerId: "brann", targetId: "goblin-warrior-1" },
 					},
+					{ name: "start_combat", args: {} },
 				],
 			},
 			resolveEnd,

@@ -3,7 +3,9 @@ import {
 	type Ability,
 	abilityModifier,
 	attackRoll,
+	CLASSES,
 	DAMAGE_TYPES,
+	halfDamage,
 	ITEMS,
 	items,
 	MONSTERS,
@@ -22,15 +24,36 @@ import {
 	type SkillId,
 	savingThrow,
 	skillCheck,
+	spellDice,
+	spells,
 } from "@gardiens/rules";
 import { z } from "zod";
 
 import {
+	addMark,
+	applyDamage,
+	applyHealing,
+	attackMode,
+	cannotAct,
+	combineModes,
+	type DeathSaveOutcome,
+	type Downed,
+	deathSave,
+	hasMark,
+	isDying,
+	type Reach,
+	stabilize,
+	startTurn,
+	type Target,
+} from "./combat";
+import {
+	bandBetween,
 	bandKey,
 	type CharacterState,
 	CONDITIONS,
 	type CreatureState,
 	IDLE_COMBAT,
+	spellSlots,
 	ToolError,
 } from "./state";
 import { defineTool, type Phase, type ToolContext } from "./tools";
@@ -39,10 +62,6 @@ const ROLL: Phase[] = ["resolve"];
 const id = z.string().min(1).max(64);
 const mode = z.enum(["normal", "advantage", "disadvantage"]).default("normal");
 const dc = z.number().int().min(5).max(30);
-
-type Target =
-	| { kind: "character"; c: CharacterState }
-	| { kind: "creature"; c: CreatureState };
 
 function target(ctx: ToolContext, targetId: string): Target {
 	const c = ctx.state.characters.find((x) => x.id === targetId);
@@ -61,20 +80,10 @@ function character(ctx: ToolContext, characterId: string): CharacterState {
 	return found.c;
 }
 
-function hurt(t: Target, amount: number) {
-	t.c.hp = Math.max(0, t.c.hp - amount);
-	if (
-		t.c.hp === 0 &&
-		t.kind === "character" &&
-		!t.c.conditions.includes("unconscious")
-	)
-		t.c.conditions.push("unconscious");
-}
-
-function heal(t: Target, amount: number) {
-	t.c.hp = Math.min(t.c.maxHp, t.c.hp + amount);
-	if (t.c.hp > 0)
-		t.c.conditions = t.c.conditions.filter((x) => x !== "unconscious");
+/** The dead cannot be targeted; a dying Character can (each hit is a failed death save). */
+function assertTargetable(t: Target) {
+	if (t.kind === "character" ? t.c.dead : t.c.hp === 0)
+		throw new ToolError(`${t.c.id} is dead`);
 }
 
 function creatureSave(
@@ -91,6 +100,35 @@ function creatureSave(
 	return { roll, modifier, total, success: total >= dc };
 }
 
+/**
+ * One saving throw. Paralyzed, stunned, petrified and unconscious creatures fail Strength and
+ * Dexterity saves; a Dodging creature has advantage on Dexterity saves.
+ */
+function saveFor(
+	ctx: ToolContext,
+	t: Target,
+	ability: Ability,
+	dc: number,
+	requested: RollMode,
+) {
+	const autoFail =
+		(ability === "str" || ability === "dex") &&
+		t.c.conditions.some((x) =>
+			["paralyzed", "petrified", "stunned", "unconscious"].includes(x),
+		);
+	const dodging =
+		ability === "dex" && hasMark(ctx.state.combat, "dodging", t.c.id);
+	const opts = {
+		mode: combineModes([requested, dodging ? "advantage" : "normal"]),
+		rng: ctx.rng,
+	};
+	const r =
+		t.kind === "character"
+			? savingThrow(t.c.stats, ability, dc, opts)
+			: creatureSave(t.c, ability, dc, opts);
+	return { ...r, success: !autoFail && !!r.success };
+}
+
 const damageTypes = z.enum(DAMAGE_TYPES);
 
 type AttackArgs = {
@@ -98,7 +136,68 @@ type AttackArgs = {
 	targetId: string;
 	attack?: string;
 	mode: RollMode;
+	/** The tool the roll is shown under. */
+	tool?: string;
 };
+
+type AttackProfile = {
+	toHit: number;
+	dice: { count: number; sides: number; bonus: number; type: string };
+	label: string;
+	reach: Reach;
+};
+
+function characterAttack(c: CharacterState, attack?: string): AttackProfile {
+	const own = c.items
+		.map((i) => ITEMS.find((x) => x.id === i))
+		.filter((i) => i?.kind === "weapon");
+	const weapon = attack ? own.find((w) => w?.id === attack) : own[0];
+	if (attack && attack !== "unarmed" && !weapon)
+		throw new ToolError(`'${attack}' is not a weapon ${c.id} carries`);
+	const armed = attack === "unarmed" ? undefined : weapon;
+	const str = abilityModifier(c.stats.abilities.str);
+	const dex = abilityModifier(c.stats.abilities.dex);
+	const mod = !armed
+		? str
+		: armed.reach === "ranged"
+			? dex
+			: armed.properties.includes("finesse")
+				? Math.max(str, dex)
+				: str;
+	return {
+		toHit: mod + (armed ? proficiencyBonus(c.stats.level) : 0),
+		dice: armed
+			? { ...armed.damage, bonus: mod }
+			: {
+					count: 0,
+					sides: 4,
+					bonus: Math.max(1, 1 + str),
+					type: "bludgeoning",
+				},
+		label: armed?.id ?? "unarmed",
+		reach: armed?.reach ?? "melee",
+	};
+}
+
+function creatureAttack(c: CreatureState, attack?: string): AttackProfile {
+	const m = MONSTERS.find((x) => x.id === c.statBlock);
+	const atk = attack ? m?.attacks.find((x) => x.id === attack) : m?.attacks[0];
+	if (!atk)
+		throw new ToolError(
+			`Unknown attack '${attack}'. ${c.statBlock} attacks: ${m?.attacks.map((x) => x.id).join(", ")}`,
+		);
+	return {
+		toHit: atk.toHit,
+		dice: {
+			count: atk.damage.count,
+			sides: atk.damage.sides,
+			bonus: atk.damage.bonus ?? 0,
+			type: atk.damage.type,
+		},
+		label: atk.id,
+		reach: atk.reach,
+	};
+}
 
 function resolveAttack(ctx: ToolContext, a: AttackArgs) {
 	if (a.attackerId === a.targetId)
@@ -107,98 +206,283 @@ function resolveAttack(ctx: ToolContext, a: AttackArgs) {
 	const victim = target(ctx, a.targetId);
 	if (attacker.c.hp <= 0)
 		throw new ToolError(`${attacker.c.id} is down and cannot attack`);
-	let toHit: number;
-	let dice: { count: number; sides: number; bonus: number; type: string };
-	let label: string;
-	if (attacker.kind === "character") {
-		const own = attacker.c.items
-			.map((i) => ITEMS.find((x) => x.id === i))
-			.filter((i) => i?.kind === "weapon");
-		const weapon = a.attack ? own.find((w) => w?.id === a.attack) : own[0];
-		if (a.attack && !weapon)
-			throw new ToolError(
-				`'${a.attack}' is not a weapon ${attacker.c.id} carries`,
-			);
-		const abilities = attacker.c.stats.abilities;
-		const str = abilityModifier(abilities.str);
-		const dex = abilityModifier(abilities.dex);
-		const mod = !weapon
-			? str
-			: weapon.reach === "ranged"
-				? dex
-				: weapon.properties.includes("finesse")
-					? Math.max(str, dex)
-					: str;
-		toHit = mod + (weapon ? proficiencyBonus(attacker.c.stats.level) : 0);
-		dice = weapon
-			? { ...weapon.damage, bonus: mod }
-			: {
-					count: 0,
-					sides: 4,
-					bonus: Math.max(1, 1 + str),
-					type: "bludgeoning",
-				};
-		label = weapon?.id ?? "unarmed";
-	} else {
-		const m = MONSTERS.find((x) => x.id === attacker.c.statBlock);
-		const atk = a.attack
-			? m?.attacks.find((x) => x.id === a.attack)
-			: m?.attacks[0];
-		if (!atk)
-			throw new ToolError(
-				`Unknown attack '${a.attack}'. ${attacker.c.statBlock} attacks: ${m?.attacks.map((x) => x.id).join(", ")}`,
-			);
-		toHit = atk.toHit;
-		dice = {
-			count: atk.damage.count,
-			sides: atk.damage.sides,
-			bonus: atk.damage.bonus ?? 0,
-			type: atk.damage.type,
-		};
-		label = atk.id;
-	}
-	const r = attackRoll(toHit, victim.c.ac, { mode: a.mode, rng: ctx.rng });
+	if (cannotAct(attacker.c))
+		throw new ToolError(
+			`${attacker.c.id} is ${attacker.c.conditions.join(", ")} and cannot attack`,
+		);
+	assertTargetable(victim);
+	const p =
+		attacker.kind === "character"
+			? characterAttack(attacker.c, a.attack)
+			: creatureAttack(attacker.c, a.attack);
+	const { mode, autoCrit } = attackMode(
+		ctx.state,
+		attacker,
+		victim,
+		p.reach,
+		a.mode,
+	);
+	const r = attackRoll(p.toHit, victim.c.ac, { mode, rng: ctx.rng });
+	const crit = r.hit && (r.crit || autoCrit);
 	let damage = 0;
 	let damageRolls: number[] = [];
+	let downed: Downed;
 	if (r.hit) {
-		const d = rollDamage(dice, r.crit, ctx.rng);
+		const d = rollDamage(p.dice, crit, ctx.rng);
 		damage = d.total;
 		damageRolls = d.rolls;
-		hurt(victim, damage);
+		downed = applyDamage(victim, damage, crit);
 	}
 	ctx.rolls.push({
-		tool: "request_attack",
+		tool: a.tool ?? "request_attack",
 		actor: attacker.c.id,
-		label,
+		label: p.label,
 		rolls: [...r.roll.rolls, ...damageRolls],
 		total: r.total,
 		dc: victim.c.ac,
 		success: r.hit,
-		detail: r.hit ? `${damage} ${dice.type}` : undefined,
+		detail: r.hit ? `${damage} ${p.dice.type}` : undefined,
 	});
 	return {
+		attacker: attacker.c.id,
+		target: victim.c.id,
 		natural: r.roll.natural,
+		mode,
 		total: r.total,
 		ac: victim.c.ac,
 		hit: r.hit,
-		crit: r.crit,
+		crit,
 		damage,
-		damageType: dice.type,
+		damageType: p.dice.type,
 		targetHp: victim.c.hp,
+		...(downed ? { targetDown: downed } : {}),
+	};
+}
+
+/** Spells that only reach an engaged target in combat (touch, or a cone or cube from the caster). */
+const CLOSE_SPELLS = new Set([
+	"shocking-grasp",
+	"cure-wounds",
+	"burning-hands",
+	"thunderwave",
+]);
+
+type CastArgs = {
+	casterId: string;
+	spellId: string;
+	targetIds: string[];
+	slotLevel?: number;
+	mode: RollMode;
+};
+
+/**
+ * Cast a curated SRD spell: the caster must have it prepared and a slot to spend; the server
+ * rolls the spell attack, the saves and the dice, and applies damage and healing.
+ */
+function castSpell(ctx: ToolContext, a: CastArgs) {
+	const caster = character(ctx, a.casterId);
+	if (caster.hp <= 0) throw new ToolError(`${caster.id} is down`);
+	if (cannotAct(caster))
+		throw new ToolError(
+			`${caster.id} is ${caster.conditions.join(", ")} and cannot cast`,
+		);
+	const spell = spells.get(a.spellId);
+	if (!spell || !(caster.spells ?? []).includes(a.spellId))
+		throw new ToolError(
+			`${caster.id} has not prepared '${a.spellId}'. Prepared: ${(caster.spells ?? []).join(", ") || "none"}`,
+		);
+	const klass = CLASSES.find((k) => k.id === caster.classId);
+	const ability = klass?.spellcastingAbility;
+	if (!ability) throw new ToolError(`${caster.id} casts no spells`);
+	const slot = spell.level === 0 ? 0 : (a.slotLevel ?? spell.level);
+	if (slot !== 0) {
+		if (slot < spell.level)
+			throw new ToolError(
+				`${spell.id} needs a level ${spell.level} slot or higher`,
+			);
+		const left = caster.slotsLeft?.[slot - 1] ?? 0;
+		if (left <= 0)
+			throw new ToolError(
+				`${caster.id} has no level ${slot} spell slot left. Slots left: ${(caster.slotsLeft ?? []).join(", ") || "none"}`,
+			);
+	}
+	const e = spell.effect;
+	const targets = a.targetIds.map((t) => target(ctx, t));
+	const single = e.kind === "attack" || e.kind === "auto" || e.kind === "heal";
+	if (single && targets.length !== 1)
+		throw new ToolError(`${spell.id} takes exactly one target`);
+	if (spell.id === "spare-the-dying" && targets.length !== 1)
+		throw new ToolError("spare-the-dying takes exactly one target");
+	if (ctx.state.combat.active && CLOSE_SPELLS.has(spell.id))
+		for (const t of targets) {
+			const band = bandBetween(ctx.state, caster.id, t.c.id);
+			if (band !== "engaged")
+				throw new ToolError(
+					`${spell.id} reaches only an engaged target; ${t.c.id} is ${band}`,
+				);
+		}
+	if (slot !== 0 && caster.slotsLeft)
+		caster.slotsLeft[slot - 1] = (caster.slotsLeft[slot - 1] ?? 1) - 1;
+
+	const level = caster.stats.level;
+	const casting = abilityModifier(caster.stats.abilities[ability]);
+	const pb = proficiencyBonus(level);
+	const effects: Record<string, unknown>[] = [];
+	const self: Target = { kind: "character", c: caster };
+
+	if (e.kind === "attack") {
+		const victim = targets[0] as Target;
+		assertTargetable(victim);
+		const dice = spellDice(spell, level, slot || spell.level);
+		for (let ray = 0; ray < (e.rays ?? 1); ray++) {
+			if (victim.c.hp === 0 && victim.kind === "creature") break;
+			const { mode, autoCrit } = attackMode(
+				ctx.state,
+				self,
+				victim,
+				CLOSE_SPELLS.has(spell.id) ? "melee" : "ranged",
+				a.mode,
+			);
+			const r = attackRoll(pb + casting, victim.c.ac, {
+				mode,
+				rng: ctx.rng,
+			});
+			const crit = r.hit && (r.crit || autoCrit);
+			const d = r.hit && dice ? rollDamage(dice, crit, ctx.rng) : undefined;
+			const downed = d ? applyDamage(victim, d.total, crit) : undefined;
+			ctx.rolls.push({
+				tool: "cast_spell",
+				actor: caster.id,
+				label: spell.id,
+				rolls: [...r.roll.rolls, ...(d?.rolls ?? [])],
+				total: r.total,
+				dc: victim.c.ac,
+				success: r.hit,
+				detail: d ? `${d.total} ${e.damage.type}` : undefined,
+			});
+			effects.push({
+				target: victim.c.id,
+				hit: r.hit,
+				crit,
+				damage: d?.total ?? 0,
+				targetHp: victim.c.hp,
+				...(downed ? { targetDown: downed } : {}),
+			});
+		}
+	} else if (e.kind === "save") {
+		const dc = 8 + pb + casting;
+		const dice = spellDice(spell, level, slot || spell.level);
+		const rolled = dice ? rollDamage(dice, false, ctx.rng) : undefined;
+		for (const t of targets) {
+			assertTargetable(t);
+			const r = saveFor(ctx, t, e.save, dc, "normal");
+			const damage = !rolled
+				? 0
+				: r.success
+					? e.halfOnSave
+						? halfDamage(rolled.total)
+						: 0
+					: rolled.total;
+			const downed = damage > 0 ? applyDamage(t, damage) : undefined;
+			ctx.rolls.push({
+				tool: "cast_spell",
+				actor: t.c.id,
+				label: `${spell.id} (${e.save})`,
+				rolls: [...r.roll.rolls, ...(rolled?.rolls ?? [])],
+				total: r.total,
+				dc,
+				success: r.success,
+				detail: damage ? `${damage} ${e.damage?.type}` : undefined,
+			});
+			effects.push({
+				target: t.c.id,
+				saved: r.success,
+				damage,
+				targetHp: t.c.hp,
+				...(downed ? { targetDown: downed } : {}),
+			});
+		}
+	} else if (e.kind === "auto") {
+		const victim = targets[0] as Target;
+		assertTargetable(victim);
+		const d = rollDamage(
+			spellDice(spell, level, slot) ?? e.damage,
+			false,
+			ctx.rng,
+		);
+		const downed = applyDamage(victim, d.total);
+		ctx.rolls.push({
+			tool: "cast_spell",
+			actor: caster.id,
+			label: spell.id,
+			rolls: d.rolls,
+			total: d.total,
+			detail: `${d.total} ${e.damage.type}`,
+		});
+		effects.push({
+			target: victim.c.id,
+			damage: d.total,
+			targetHp: victim.c.hp,
+			...(downed ? { targetDown: downed } : {}),
+		});
+	} else if (e.kind === "heal") {
+		const t = targets[0] as Target;
+		const extra = slot - spell.level;
+		const r = rollDice(
+			{
+				count: e.dice.count + (spell.upcast?.count ?? 0) * extra,
+				sides: e.dice.sides,
+				bonus: casting,
+			},
+			ctx.rng,
+		);
+		const total = Math.max(0, r.total);
+		applyHealing(t, total);
+		ctx.rolls.push({
+			tool: "cast_spell",
+			actor: caster.id,
+			label: spell.id,
+			rolls: r.rolls,
+			total,
+		});
+		effects.push({ target: t.c.id, healing: total, targetHp: t.c.hp });
+	} else if (spell.id === "spare-the-dying") {
+		const t = targets[0] as Target;
+		if (t.kind !== "character") throw new ToolError(`${t.c.id} is not dying`);
+		stabilize(t.c);
+		effects.push({ target: t.c.id, stable: true });
+	} else {
+		// Utility spells change no number: the GM applies any condition with apply_condition.
+		effects.push({ utility: true });
+	}
+	return {
+		caster: caster.id,
+		spell: spell.id,
+		slotLevel: slot,
+		slotsLeft: caster.slotsLeft ?? [],
+		effects,
 	};
 }
 
 const combatOrder = (ctx: ToolContext) => ctx.state.combat.order ?? [];
 
+const findAny = (ctx: ToolContext, id: string) =>
+	ctx.state.characters.find((x) => x.id === id) ??
+	ctx.state.creatures.find((x) => x.id === id);
+
 /** Whoever is not down; downed creatures lose their turn. */
 const isUp = (ctx: ToolContext, id: string) => {
-	const c =
-		ctx.state.characters.find((x) => x.id === id) ??
-		ctx.state.creatures.find((x) => x.id === id);
+	const c = findAny(ctx, id);
 	return !!c && c.hp > 0;
 };
 
-/** Move the cursor to the next creature that is up, counting a new combat round on wrap. */
+/** Up, or a Character who is dying and rolls a death saving throw on their turn. */
+const hasTurn = (ctx: ToolContext, id: string) => {
+	const c = ctx.state.characters.find((x) => x.id === id);
+	return isUp(ctx, id) || (!!c && isDying(c));
+};
+
+/** Move the cursor to the next creature that has a turn, counting a new combat round on wrap. */
 function advanceTurn(ctx: ToolContext) {
 	const order = combatOrder(ctx);
 	const combat = ctx.state.combat;
@@ -208,7 +492,7 @@ function advanceTurn(ctx: ToolContext) {
 			combat.turn = 0;
 			combat.round += 1;
 		} else combat.turn = next;
-		if (isUp(ctx, order[combat.turn ?? 0] as string)) return;
+		if (hasTurn(ctx, order[combat.turn ?? 0] as string)) return;
 	}
 }
 
@@ -221,6 +505,76 @@ const initiativeOf = (ctx: ToolContext, id: string) => {
 			)?.abilities.dex ?? 10);
 	return rollD20("normal", ctx.rng).natural + abilityModifier(dex);
 };
+
+/** A melee attack the reacting creature can make: its first melee weapon or stat block attack. */
+function meleeAttackOf(t: Target): string | undefined {
+	if (t.kind === "character") {
+		const weapon = t.c.items
+			.map((i) => ITEMS.find((x) => x.id === i))
+			.find((i) => i?.kind === "weapon" && i.reach === "melee");
+		return weapon?.id ?? "unarmed";
+	}
+	return monsters.get(t.c.statBlock)?.attacks.find((x) => x.reach === "melee")
+		?.id;
+}
+
+/**
+ * Opportunity attack (SRD 5.2.1): `mover` leaves `reactor`'s reach. The reactor strikes once with
+ * a melee attack if it is up, can act, still has its reaction, and the mover did not Disengage.
+ */
+function opportunityAttack(ctx: ToolContext, mover: Target, reactor: Target) {
+	const combat = ctx.state.combat;
+	if (
+		reactor.c.hp <= 0 ||
+		cannotAct(reactor.c) ||
+		hasMark(combat, "reacted", reactor.c.id) ||
+		hasMark(combat, "disengaged", mover.c.id)
+	)
+		return undefined;
+	const attack = meleeAttackOf(reactor);
+	if (!attack) return undefined;
+	addMark(combat, "reacted", reactor.c.id);
+	return resolveAttack(ctx, {
+		attackerId: reactor.c.id,
+		targetId: mover.c.id,
+		attack,
+		mode: "normal",
+		tool: "opportunity_attack",
+	});
+}
+
+/** End of combat: nobody is left to help, so each dying Character rolls until stable or dead. */
+function settleDying(ctx: ToolContext) {
+	const settled: Record<string, DeathSaveOutcome> = {};
+	for (const c of ctx.state.characters) {
+		while (isDying(c)) {
+			const r = deathSave(c, ctx.rng);
+			pushDeathSave(ctx, c, r);
+			if (r.outcome !== "success" && r.outcome !== "failure")
+				settled[c.id] = r.outcome;
+		}
+	}
+	return settled;
+}
+
+function pushDeathSave(
+	ctx: ToolContext,
+	c: CharacterState,
+	r: ReturnType<typeof deathSave>,
+) {
+	ctx.rolls.push({
+		tool: "death_save",
+		actor: c.id,
+		label: "death-save",
+		rolls: r.roll.rolls,
+		total: r.roll.natural,
+		dc: 10,
+		success: r.roll.natural >= 10,
+		detail: r.outcome,
+	});
+}
+
+const TURN_ACTIONS = ["attack", "cast", "dodge", "disengage"] as const;
 
 export const gameTools = [
 	defineTool({
@@ -271,11 +625,7 @@ export const gameTools = [
 		}),
 		run(ctx, a) {
 			const t = target(ctx, a.targetId);
-			const opts = { mode: a.mode, rng: ctx.rng };
-			const r =
-				t.kind === "character"
-					? savingThrow(t.c.stats, a.ability, a.dc, opts)
-					: creatureSave(t.c, a.ability, a.dc, opts);
+			const r = saveFor(ctx, t, a.ability, a.dc, a.mode);
 			ctx.rolls.push({
 				tool: "request_save",
 				actor: t.c.id,
@@ -297,7 +647,7 @@ export const gameTools = [
 	defineTool({
 		name: "request_attack",
 		description:
-			"Resolve one attack. The server rolls to hit against the target's AC and, on a hit, rolls damage and applies it. Characters attack with a weapon they carry (default: the first one, else unarmed); creatures use one of their stat block attacks.",
+			"Resolve one attack outside combat (in combat, attack with take_turn). The server rolls to hit against the target's AC and, on a hit, rolls damage and applies it. Characters attack with a weapon they carry (default: the first one, else unarmed); creatures use one of their stat block attacks.",
 		phases: ROLL,
 		schema: z.object({
 			attackerId: id,
@@ -305,7 +655,33 @@ export const gameTools = [
 			attack: z.string().min(1).max(64).optional(),
 			mode,
 		}),
-		run: (ctx, a) => resolveAttack(ctx, a),
+		run(ctx, a) {
+			if (ctx.state.combat.active)
+				throw new ToolError(
+					"In combat, attack with take_turn on the attacker's turn",
+				);
+			return resolveAttack(ctx, a);
+		},
+	}),
+	defineTool({
+		name: "cast_spell",
+		description:
+			"Cast a prepared SRD spell outside combat (in combat, cast with take_turn). The server spends the slot, rolls the spell attack, saves and dice, and applies damage or healing. `targetIds` lists the targets (one for attack, healing and single-target spells). Utility spells change no number.",
+		phases: ROLL,
+		schema: z.object({
+			casterId: id,
+			spellId: z.string().min(1).max(64),
+			targetIds: z.array(id).max(6).default([]),
+			slotLevel: z.number().int().min(1).max(3).optional(),
+			mode,
+		}),
+		run(ctx, a) {
+			if (ctx.state.combat.active)
+				throw new ToolError(
+					"In combat, cast with take_turn on the caster's turn",
+				);
+			return castSpell(ctx, a);
+		},
 	}),
 	defineTool({
 		name: "roll_effect",
@@ -328,13 +704,14 @@ export const gameTools = [
 		}),
 		run(ctx, a) {
 			const t = target(ctx, a.targetId);
+			if (a.effect === "damage") assertTargetable(t);
 			const r = rollDice(
 				{ count: a.count, sides: a.sides, bonus: a.bonus },
 				ctx.rng,
 			);
 			const total = Math.max(0, r.total);
-			if (a.effect === "damage") hurt(t, total);
-			else heal(t, total);
+			if (a.effect === "damage") applyDamage(t, total);
+			else applyHealing(t, total);
 			ctx.rolls.push({
 				tool: "roll_effect",
 				actor: t.c.id,
@@ -342,7 +719,12 @@ export const gameTools = [
 				rolls: r.rolls,
 				total,
 			});
-			return { total, rolls: r.rolls, targetHp: t.c.hp };
+			return {
+				total,
+				rolls: r.rolls,
+				targetHp: t.c.hp,
+				...(t.kind === "character" && t.c.dead ? { dead: true } : {}),
+			};
 		},
 	}),
 	defineTool({
@@ -373,15 +755,37 @@ export const gameTools = [
 	defineTool({
 		name: "set_range_band",
 		description:
-			"Set how far two creatures are from each other: engaged, near or far. There is no grid and no feet.",
+			"Set how far two creatures are from each other: engaged, near or far. There is no grid and no feet. Melee attacks need the target engaged; unset pairs are near. In combat, `a` is the creature that moves and must be the one whose turn it is; leaving an engaged enemy provokes its opportunity attack, which the server resolves (unless `a` Disengaged).",
 		phases: ROLL,
 		schema: z.object({ a: id, b: id, band: z.enum(RANGE_BANDS) }),
 		run(ctx, x) {
 			if (x.a === x.b) throw new ToolError("Pick two different creatures");
-			target(ctx, x.a);
-			target(ctx, x.b);
+			const mover = target(ctx, x.a);
+			const other = target(ctx, x.b);
+			const combat = ctx.state.combat;
+			let opportunity: ReturnType<typeof opportunityAttack>;
+			if (combat.active) {
+				const current = combatOrder(ctx)[combat.turn ?? 0];
+				if (x.a !== current)
+					throw new ToolError(
+						`Only the creature whose turn it is can move: it is ${current}'s turn, not ${x.a}'s`,
+					);
+				if (mover.c.hp <= 0 || cannotAct(mover.c))
+					throw new ToolError(`${x.a} cannot move`);
+				const from = bandBetween(ctx.state, x.a, x.b);
+				if (from === "engaged" && x.band !== "engaged")
+					opportunity = opportunityAttack(ctx, mover, other);
+				// Dropped by the opportunity attack: the move does not happen.
+				if (mover.c.hp <= 0)
+					return { a: x.a, b: x.b, band: from, moved: false, opportunity };
+			}
 			ctx.state.bands[bandKey(x.a, x.b)] = x.band;
-			return { a: x.a, b: x.b, band: x.band };
+			return {
+				a: x.a,
+				b: x.b,
+				band: x.band,
+				...(opportunity ? { opportunity } : {}),
+			};
 		},
 	}),
 	defineTool({
@@ -421,12 +825,16 @@ export const gameTools = [
 	defineTool({
 		name: "take_turn",
 		description:
-			"Play the current creature's turn in combat and move the cursor to the next one. `creatureId` must be the creature whose turn it is (see start_combat or the game state). Give `targetId` to attack (optionally `attack` and `mode`), or omit it to pass. Out-of-order or invalid calls are refused and change nothing.",
+			"Play the current creature's turn in combat and move the cursor to the next one. `creatureId` must be the creature whose turn it is (see start_combat or the game state). `action`: attack (needs `targetId`, optional `attack` and `mode`), cast (needs `spellId` and `targetIds`, optional `slotLevel`), dodge or disengage. Omitted, it attacks when `targetId` is given and otherwise Dodges. A Character on the Default Action Dodges; a dying Character rolls a death saving throw (call with `creatureId` only). Out-of-order or invalid calls are refused and change nothing.",
 		phases: ROLL,
 		schema: z.object({
 			creatureId: id,
+			action: z.enum(TURN_ACTIONS).optional(),
 			targetId: id.optional(),
 			attack: z.string().min(1).max(64).optional(),
+			spellId: z.string().min(1).max(64).optional(),
+			targetIds: z.array(id).max(6).optional(),
+			slotLevel: z.number().int().min(1).max(3).optional(),
 			mode,
 		}),
 		run(ctx, a) {
@@ -443,32 +851,71 @@ export const gameTools = [
 				throw new ToolError(
 					`It is ${current}'s turn, not ${a.creatureId}'s. Initiative order: ${order.join(", ")}`,
 				);
-			if (!isUp(ctx, current)) {
-				// Downed mid-turn: lose the turn instead of blocking the cursor.
+			const who = target(ctx, current);
+			const chosen = a.action ?? (a.targetId ? "attack" : undefined);
+			const done = (result: Record<string, unknown>) => {
 				advanceTurn(ctx);
 				return {
 					turn: current,
-					action: "skip",
+					...result,
 					round: combat.round,
 					next: combatOrder(ctx)[combat.turn ?? 0],
 				};
-			}
-			const outcome = a.targetId
-				? resolveAttack(ctx, {
-						attackerId: current,
-						targetId: a.targetId,
-						attack: a.attack,
-						mode: a.mode,
-					})
-				: undefined;
-			advanceTurn(ctx);
-			return {
-				turn: current,
-				action: outcome ? "attack" : "pass",
-				outcome,
-				round: combat.round,
-				next: combatOrder(ctx)[combat.turn ?? 0],
 			};
+			startTurn(combat, current);
+			if (who.kind === "character" && isDying(who.c)) {
+				if (chosen)
+					throw new ToolError(
+						`${current} is dying: call take_turn with only creatureId to roll the death saving throw`,
+					);
+				const r = deathSave(who.c, ctx.rng);
+				pushDeathSave(ctx, who.c, r);
+				return done({
+					action: "death_save",
+					natural: r.roll.natural,
+					outcome: r.outcome,
+					deathSaves: who.c.deathSaves ?? null,
+				});
+			}
+			// Downed mid-turn: lose the turn instead of blocking the cursor.
+			if (!isUp(ctx, current)) return done({ action: "skip" });
+			if (cannotAct(who.c)) {
+				if (chosen)
+					throw new ToolError(
+						`${current} is ${who.c.conditions.join(", ")} and loses the turn: call take_turn with only creatureId`,
+					);
+				return done({ action: "skip" });
+			}
+			const idle = who.kind === "character" && !!ctx.idleIds?.has(current);
+			if (idle && chosen && chosen !== "dodge")
+				throw new ToolError(
+					`${current} took the Default Action this Round: they Dodge. Call take_turn with only creatureId`,
+				);
+			const action = chosen ?? "dodge";
+			if (action === "attack") {
+				if (!a.targetId) throw new ToolError("An attack needs a targetId");
+				const outcome = resolveAttack(ctx, {
+					attackerId: current,
+					targetId: a.targetId,
+					attack: a.attack,
+					mode: a.mode,
+					tool: "take_turn",
+				});
+				return done({ action, outcome });
+			}
+			if (action === "cast") {
+				if (!a.spellId) throw new ToolError("Casting needs a spellId");
+				const outcome = castSpell(ctx, {
+					casterId: current,
+					spellId: a.spellId,
+					targetIds: a.targetIds ?? (a.targetId ? [a.targetId] : []),
+					slotLevel: a.slotLevel,
+					mode: a.mode,
+				});
+				return done({ action, outcome });
+			}
+			addMark(combat, action === "dodge" ? "dodging" : "disengaged", current);
+			return done({ action });
 		},
 	}),
 	defineTool({
@@ -481,8 +928,8 @@ export const gameTools = [
 			if (ctx.state.combat.active)
 				throw new ToolError("Combat has already started");
 			const ids = [...ctx.state.characters, ...ctx.state.creatures]
-				.filter((c) => c.hp > 0)
-				.map((c) => c.id);
+				.map((c) => c.id)
+				.filter((i) => hasTurn(ctx, i));
 			if (ids.length < 2)
 				throw new ToolError("Combat needs at least two creatures that are up");
 			const initiative = Object.fromEntries(
@@ -492,13 +939,18 @@ export const gameTools = [
 				(x, y) => (initiative[y] as number) - (initiative[x] as number),
 			);
 			ctx.state.combat = { active: true, round: 1, order, turn: 0 };
-			return { ...ctx.state.combat, initiative, current: order[0] };
+			return {
+				...ctx.state.combat,
+				initiative,
+				current: order[0],
+				note: "Every pair of creatures starts near: set_range_band engaged before a melee attack",
+			};
 		},
 	}),
 	defineTool({
 		name: "end_combat",
 		description:
-			"End combat: clear the turn cursor, the initiative order and the Range Bands.",
+			"End combat: clear the turn cursor, the initiative order and the Range Bands. Each dying Character keeps rolling death saving throws until stable or dead.",
 		phases: ROLL,
 		schema: z.object({}),
 		run(ctx) {
@@ -506,7 +958,11 @@ export const gameTools = [
 				throw new ToolError("There is no combat to end");
 			ctx.state.combat = { ...IDLE_COMBAT, order: [] };
 			ctx.state.bands = {};
-			return ctx.state.combat;
+			const deathSaves = settleDying(ctx);
+			return {
+				...ctx.state.combat,
+				...(Object.keys(deathSaves).length ? { deathSaves } : {}),
+			};
 		},
 	}),
 	defineTool({
@@ -569,11 +1025,18 @@ export const gameTools = [
 			ctx.state.partyLevel = next;
 			ctx.state.milestones += 1;
 			for (const c of ctx.state.characters) {
+				if (c.dead) continue;
 				c.stats.level = next;
 				const max = maxHitPoints(c.hitDie, c.stats.abilities.con, next);
-				c.hp += max - c.maxHp;
+				if (c.hp > 0) c.hp += max - c.maxHp;
 				c.maxHp = max;
 				c.hitDiceLeft += 1;
+				if (c.classId && c.slotsLeft) {
+					const before = spellSlots(c.classId, next - 1);
+					c.slotsLeft = spellSlots(c.classId, next).map(
+						(n, i) => (c.slotsLeft?.[i] ?? 0) + n - (before[i] ?? 0),
+					);
+				}
 			}
 			return { partyLevel: next };
 		},
@@ -602,11 +1065,13 @@ export const gameTools = [
 				throw new ToolError("Nobody can rest during combat");
 			const healed: Record<string, number> = {};
 			for (const c of ctx.state.characters) {
+				if (c.dead) continue;
 				if (a.kind === "long") {
 					healed[c.id] = c.maxHp - c.hp;
-					c.hp = c.maxHp;
+					applyHealing({ kind: "character", c }, c.maxHp);
 					c.hitDiceLeft = c.stats.level;
 					c.conditions = [];
+					if (c.classId) c.slotsLeft = spellSlots(c.classId, c.stats.level);
 				} else if (c.hp > 0 && c.hitDiceLeft > 0 && c.hp < c.maxHp) {
 					const before = c.hp;
 					const roll = rollDie(c.hitDie, ctx.rng);

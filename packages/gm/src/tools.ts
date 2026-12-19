@@ -30,6 +30,8 @@ export type ToolContext = {
 	scan: (text: string) => { term: string }[];
 	/** Characters that act this Round: the ones close_narration must offer Choices to. */
 	activeIds: ReadonlySet<string>;
+	/** Characters on the Default Action this Round: in combat they Dodge. */
+	idleIds?: ReadonlySet<string>;
 	rolls: RollRecord[];
 	/** Lore paths the GM wrote this attempt. */
 	touched: Set<string>;
@@ -130,6 +132,16 @@ export class ToolRunner {
 					.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
 					.join("; ")}`,
 			);
+		// A refused call changes nothing: game state and rolls go back to how they were.
+		const before = structuredClone(this.ctx.state);
+		const rollCount = this.ctx.rolls.length;
+		const undo = (message: string) => {
+			const state = this.ctx.state as Record<string, unknown>;
+			for (const key of Object.keys(state)) delete state[key];
+			Object.assign(state, before);
+			this.ctx.rolls.length = rollCount;
+			return reject(message);
+		};
 		try {
 			const result = await tool.run(this.ctx, parsed.data);
 			const output = JSON.stringify({ ok: true, result: result ?? null });
@@ -142,12 +154,12 @@ export class ToolRunner {
 			});
 			return output;
 		} catch (error) {
-			if (error instanceof ToolError) return reject(error.message);
+			if (error instanceof ToolError) return undo(error.message);
 			if (error instanceof LoreValidationError)
-				return reject(
+				return undo(
 					error.errors.map((e) => `${e.field}: ${e.message}`).join("; "),
 				);
-			if (error instanceof LoreNotFoundError) return reject(error.message);
+			if (error instanceof LoreNotFoundError) return undo(error.message);
 			throw error; // infrastructure failure: the attempt fails
 		}
 	}
