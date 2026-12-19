@@ -125,6 +125,10 @@ describe("Inheritance", () => {
 			conflictId: first?.id as string,
 			action: "keep",
 		});
+		const kept = await bodyOf(campaign.id);
+		const keptText = first?.campaign.find((l) => l.startsWith("CAMPAIGN"));
+		expect(kept).toContain(keptText as string);
+		expect(sessions.locks(campaign.id)).toEqual([]);
 		const taken = await api.promotion.resolveConflict({
 			campaignId: campaign.id,
 			conflictId: second?.id as string,
@@ -138,6 +142,32 @@ describe("Inheritance", () => {
 		).toBe(0);
 		const takenText = second?.world.find((l) => l.startsWith("WORLD"));
 		expect(await bodyOf(campaign.id)).toContain(takenText as string);
+	});
+
+	test("an ended Campaign shows its items but cannot resolve them", async () => {
+		const { api, world, campaign } = await setup();
+		await swap(world.id, "trois", "WORLD");
+		await swap(campaign.id, "trois", "CAMPAIGN");
+		await api.promotion.inherit({ campaignId: campaign.id });
+		await api.campaign.end({ campaignId: campaign.id });
+
+		const { count, items } = await api.promotion.waiting({
+			campaignId: campaign.id,
+		});
+		expect(count).toBe(1);
+		for (const action of ["keep", "take"] as const) {
+			const err = await api.promotion
+				.resolveConflict({
+					campaignId: campaign.id,
+					conflictId: items[0]?.id as string,
+					action,
+				})
+				.catch((e) => e);
+			expect(err.code).toBe("PRECONDITION_FAILED");
+		}
+		expect(
+			(await api.promotion.waiting({ campaignId: campaign.id })).count,
+		).toBe(1);
 	});
 });
 
