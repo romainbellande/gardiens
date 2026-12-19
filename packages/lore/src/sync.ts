@@ -156,8 +156,14 @@ export class LoreSync {
 	 * Bring the World's changes made since the last Inheritance into the Campaign, one commit.
 	 * A World change that touches the same or neighbouring lines as a Campaign change never
 	 * overwrites it: the Campaign's text stays and the conflict is returned for flagging.
+	 * `record` stores the conflicts before the inherited ref moves: if it throws, the ref stays put
+	 * and the next Inheritance reports the same conflicts again, so none is lost.
 	 */
-	async inherit(campaignId: string, author: Author): Promise<InheritResult> {
+	async inherit(
+		campaignId: string,
+		author: Author,
+		record?: (conflicts: InheritanceConflict[]) => Promise<void>,
+	): Promise<InheritResult> {
 		const dir = this.store.repoDir(campaignId);
 		return this.store.locked(campaignId, async () => {
 			const head = await this.fetchWorld(dir);
@@ -217,6 +223,7 @@ export class LoreSync {
 						author,
 					);
 			}
+			if (record && conflicts.length > 0) await record(conflicts);
 			await this.store.git(dir, ["update-ref", INHERITED_REF, head]);
 			return { commitId, merged: merged.sort(), conflicts };
 		});

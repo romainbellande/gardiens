@@ -506,12 +506,16 @@ export class LoreSessions {
 
 	/**
 	 * Inheritance into a Campaign. Refused while someone else edits an Entry the World changed,
-	 * so their draft is never overwritten.
+	 * so their draft is never overwritten. `record` stores the conflicts; see `LoreSync.inherit`.
 	 */
-	async inherit(campaignId: string, holder: Holder): Promise<InheritResult> {
+	async inherit(
+		campaignId: string,
+		holder: Holder,
+		record?: (conflicts: InheritanceConflict[]) => Promise<void>,
+	): Promise<InheritResult> {
 		for (const path of await this.sync.pendingPaths(campaignId))
 			await this.guard(campaignId, path, holder);
-		const result = await this.sync.inherit(campaignId, holder);
+		const result = await this.sync.inherit(campaignId, holder, record);
 		if (result.commitId)
 			this.announce(campaignId, result.merged, result.commitId, holder);
 		return result;
