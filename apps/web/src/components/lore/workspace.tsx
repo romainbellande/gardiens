@@ -10,6 +10,7 @@ import { EditorPane } from "./editor-pane";
 import { EntryTree } from "./entry-tree";
 import { IndexTierWarning } from "./index-tier-warning";
 import { invalidateLore } from "./lore-queries";
+import { RoundHistory } from "./round-history";
 import { ScopeSelect } from "./scope-select";
 
 const TABS = [
@@ -18,6 +19,7 @@ const TABS = [
 	"En attente d'un Auteur",
 	"Rounds",
 ] as const;
+type Tab = (typeof TABS)[number];
 
 type Props = {
 	worldId: string;
@@ -31,6 +33,10 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 	const [selected, setSelected] = useState<string>();
 	const [changeSignal, setChangeSignal] = useState(0);
 	const [campaignId, setCampaignId] = useState<string>();
+	const [tab, setTab] = useState<Tab>("Éditer");
+	/** Rounds belong to a Campaign; the other tabs are still to come. */
+	const available = (t: Tab) =>
+		t === "Éditer" || (t === "Rounds" && campaignId !== undefined);
 	const campaigns = useQuery(trpc.campaign.forWorld.queryOptions({ worldId }));
 	const campaign = campaigns.data?.find((c) => c.id === campaignId);
 	const readOnly = campaign?.status === "ended";
@@ -81,69 +87,85 @@ export function Workspace({ worldId, worldName, meId }: Props) {
 					onChange={(id) => {
 						setCampaignId(id);
 						setSelected(undefined);
+						if (!id) setTab("Éditer");
 					}}
 				/>
 				<div role="tablist" className="flex gap-3">
-					{TABS.map((tab, i) => (
+					{TABS.map((t) => (
 						<button
-							key={tab}
+							key={t}
 							type="button"
 							role="tab"
-							aria-selected={i === 0}
-							disabled={i !== 0}
-							title={i === 0 ? undefined : "Bientôt disponible"}
-							className={`font-display tracking-wide ${i === 0 ? "text-gold-hi border-gold border-b-2 font-semibold" : "text-muted-foreground"}`}
+							aria-selected={t === tab}
+							disabled={!available(t)}
+							title={
+								available(t)
+									? undefined
+									: t === "Rounds"
+										? "Choisissez une Campagne"
+										: "Bientôt disponible"
+							}
+							onClick={() => setTab(t)}
+							className={`font-display tracking-wide ${t === tab ? "text-gold-hi border-gold border-b-2 font-semibold" : "text-muted-foreground"}`}
 						>
-							{tab}
+							{t}
 						</button>
 					))}
 				</div>
 			</div>
 			<IndexTierWarning scope={scope} entries={rows} />
-			<div className="grid min-h-0 grid-cols-[16rem_1fr]">
-				<div className="min-h-0 overflow-y-auto border-r">
-					<EntryTree
-						entries={rows}
-						locks={locks.data ?? []}
-						meId={meId}
-						selected={selected}
-						onSelect={setSelected}
-						scope={scope}
-						readOnly={readOnly}
-						onCreate={(path) => {
-							const folder = path.split("/")[0] ?? "";
-							create.mutate({
-								worldId,
-								campaignId,
-								path,
-								frontmatter: { title: titleFromPath(path), summary: "" },
-								body: templateFor(folder),
-							});
-						}}
-					/>
+			{tab === "Rounds" && campaignId ? (
+				<RoundHistory
+					key={campaignId}
+					campaignId={campaignId}
+					readOnly={readOnly}
+				/>
+			) : (
+				<div className="grid min-h-0 grid-cols-[16rem_1fr]">
+					<div className="min-h-0 overflow-y-auto border-r">
+						<EntryTree
+							entries={rows}
+							locks={locks.data ?? []}
+							meId={meId}
+							selected={selected}
+							onSelect={setSelected}
+							scope={scope}
+							readOnly={readOnly}
+							onCreate={(path) => {
+								const folder = path.split("/")[0] ?? "";
+								create.mutate({
+									worldId,
+									campaignId,
+									path,
+									frontmatter: { title: titleFromPath(path), summary: "" },
+									body: templateFor(folder),
+								});
+							}}
+						/>
+					</div>
+					{selected ? (
+						<EditorPane
+							key={`${campaignId ?? "world"}:${selected}`}
+							worldId={worldId}
+							campaignId={campaignId}
+							readOnly={readOnly}
+							path={selected}
+							meId={meId}
+							locks={locks.data ?? []}
+							existing={new Set(rows.map((r) => r.path))}
+							changeSignal={changeSignal}
+							onMoved={(path) => {
+								invalidateLore(queryClient);
+								setSelected(path);
+							}}
+						/>
+					) : (
+						<p className="text-muted-foreground p-6 text-sm">
+							Choisissez une entrée dans l'arborescence.
+						</p>
+					)}
 				</div>
-				{selected ? (
-					<EditorPane
-						key={`${campaignId ?? "world"}:${selected}`}
-						worldId={worldId}
-						campaignId={campaignId}
-						readOnly={readOnly}
-						path={selected}
-						meId={meId}
-						locks={locks.data ?? []}
-						existing={new Set(rows.map((r) => r.path))}
-						changeSignal={changeSignal}
-						onMoved={(path) => {
-							invalidateLore(queryClient);
-							setSelected(path);
-						}}
-					/>
-				) : (
-					<p className="text-muted-foreground p-6 text-sm">
-						Choisissez une entrée dans l'arborescence.
-					</p>
-				)}
-			</div>
+			)}
 		</div>
 	);
 }

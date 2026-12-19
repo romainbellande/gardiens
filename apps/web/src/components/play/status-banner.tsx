@@ -9,7 +9,10 @@ import type { PlayState } from "./types";
 /** After this long with nothing streamed, the wait gets an honest word. */
 const SLOW_AFTER_MS = 5_000;
 
-/** What is going on when the Table is not open for Actions: resolving, stuck, paused, ended. */
+/**
+ * What is going on when the Table is not simply open for Actions: resolving, stuck, paused, ended,
+ * or open while the Game Master waits for an Author.
+ */
 export function StatusBanner({ state }: { state: PlayState }) {
 	const queryClient = useQueryClient();
 	const retry = useMutation(
@@ -51,6 +54,13 @@ export function StatusBanner({ state }: { state: PlayState }) {
 					</Button>
 				</div>
 			);
+		case "open":
+			return state.awaitingAuthor ? (
+				<p role="status" className="p-2 text-sm italic">
+					Le Maître du jeu attend qu'un Auteur règle la Chronique du Round
+					précédent. Vous pouvez préparer vos Actions.
+				</p>
+			) : null;
 		case "paused":
 			return (
 				<p role="status" className="p-2 text-sm">

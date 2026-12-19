@@ -19,6 +19,7 @@ const base = (over: Partial<PlayState> = {}): PlayState => ({
 	phase: "open",
 	isHost: true,
 	roundNumber: 2,
+	awaitingAuthor: false,
 	timer: {
 		on: true,
 		combat: false,
@@ -336,4 +337,13 @@ test("a Narration arriving on another tab badges « Récit »", async () => {
 	await waitFor(() =>
 		expect(q.queryByRole("img", { name: "nouveau" })).toBeNull(),
 	);
+});
+
+test("a Round held for an Author's Chronicle exit stays open and says why", async () => {
+	state = base({ awaitingAuthor: true });
+	const q = renderScreen();
+	expect(
+		await q.findByText(/attend qu'un Auteur règle la Chronique/),
+	).toBeTruthy();
+	expect(q.getByRole("button", { name: "Je suis prête" })).toBeTruthy();
 });
