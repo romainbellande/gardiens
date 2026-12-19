@@ -1,20 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { TRPCClientError } from "@trpc/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { trpc, trpcClient } from "@/utils/trpc";
 
 import { invalidateLore, TAB_ID } from "./lore-queries";
+import { errorData } from "./trpc-error";
 
 type Warning = { field: string; message: string };
 const AUTOSAVE_MS = 700;
 const HEARTBEAT_MS = 60_000;
-
-type ErrorData = { code?: string; fieldErrors?: Warning[] };
-const errorData = (error: unknown): ErrorData | undefined =>
-	error instanceof TRPCClientError
-		? (error.data as ErrorData | undefined)
-		: undefined;
 
 /** Read/edit state of one Entry: edit lock, autosave, heartbeat and stale detection. */
 export function useEditSession(

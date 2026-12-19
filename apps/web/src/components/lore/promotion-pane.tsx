@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { TRPCClientError } from "@trpc/client";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -7,6 +6,7 @@ import { trpc } from "@/utils/trpc";
 
 import { invalidateLore, TAB_ID } from "./lore-queries";
 import { PromotionReview, promotionNotice } from "./promotion-review";
+import { errorData } from "./trpc-error";
 
 type Props = {
 	campaignId: string;
@@ -14,11 +14,6 @@ type Props = {
 	/** "Take the World's text" succeeded: the Entry is open under the Author's lock. */
 	onOpenEntry: (path: string) => void;
 };
-
-const codeOf = (error: unknown) =>
-	error instanceof TRPCClientError
-		? (error.data as { code?: string } | undefined)?.code
-		: undefined;
 
 /** Connects the Promotion review to the `promotion` router; each choice refreshes the review. */
 export function PromotionPane({ campaignId, ended, onOpenEntry }: Props) {
@@ -32,10 +27,7 @@ export function PromotionPane({ campaignId, ended, onOpenEntry }: Props) {
 		onSettled: () => invalidateLore(queryClient),
 		// On the chunk while it is listed; the toast still tells when the reload drops it.
 		onError: (error: unknown, vars: { chunkId: string }) => {
-			const text = promotionNotice(
-				codeOf(error),
-				error instanceof Error ? error.message : String(error),
-			);
+			const text = promotionNotice(errorData(error));
 			setNotice({ chunkId: vars.chunkId, text });
 			toast.error(text);
 		},
