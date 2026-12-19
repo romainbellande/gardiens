@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import type { Context } from "../context";
 import { protectedProcedure, router } from "../index";
+import { inheritCampaign } from "../inheritance";
 import { assertNotEnded } from "./campaign";
 import { holderOf, loreCall, ownedWorld } from "./world";
 
@@ -54,31 +55,6 @@ async function offeredChunks(ctx: Authed, campaignId: string) {
 	]);
 	const hidden = new Set(dismissed.map((d) => d.chunkId));
 	return chunks.filter((c) => !hidden.has(c.id));
-}
-
-/**
- * Bring the World's new commits into a Campaign, flagging every conflict. Meant to run between
- * Rounds; the Round loop calls this, and an Author may trigger it by hand.
- */
-export async function inheritWorld(
-	ctx: Authed,
-	campaignId: string,
-	sessionId?: string,
-) {
-	const result = await loreCall(() =>
-		ctx.sessions.inherit(campaignId, holderOf(ctx, { sessionId })),
-	);
-	for (const c of result.conflicts)
-		await ctx.db.insert(inheritanceConflict).values({
-			id: crypto.randomUUID(),
-			campaignId,
-			path: c.path,
-			before: c.before,
-			world: c.world,
-			campaignText: c.campaign,
-			at: c.at,
-		});
-	return result;
 }
 
 async function promoteChunk(
@@ -151,10 +127,8 @@ export const promotionRouter = router({
 		.input(input)
 		.mutation(async ({ ctx, input: i }) => {
 			assertNotEnded(await authored(ctx, i.campaignId));
-			const { merged, conflicts, commitId } = await inheritWorld(
-				ctx,
-				i.campaignId,
-				i.sessionId,
+			const { merged, conflicts, commitId } = await loreCall(() =>
+				inheritCampaign(ctx, i.campaignId, holderOf(ctx, i)),
 			);
 			return { commitId, merged, conflicts: conflicts.length };
 		}),

@@ -2,6 +2,7 @@ import {
 	createGameMasterEngine,
 	modelFromSettings,
 } from "@gardiens/api/game-master";
+import { inheritCampaign } from "@gardiens/api/inheritance";
 import {
 	RoundCoordinator,
 	type RoundRunner,
@@ -70,6 +71,8 @@ export const rounds = new RoundCoordinator({
 	db,
 	runner,
 	onError: (error) => console.error("round loop failed", error),
+	// World changes reach the Campaign at every between-Rounds point, with no Author action.
+	inherit: (campaignId) => inheritCampaign({ db, sessions }, campaignId),
 });
 
 // No lease survives a restart: commit autosaved work that was never committed.

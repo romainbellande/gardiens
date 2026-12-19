@@ -39,6 +39,11 @@ export type CoordinatorDeps = {
 	now?: () => number;
 	/** Reports what the Table could not handle (a Chronicle that failed to save, for instance). */
 	onError?: (error: unknown) => void;
+	/**
+	 * Inheritance into the Campaign, run at every between-Rounds point (never during a Round, never
+	 * into an ended Campaign). A failure is reported and retried at the next point.
+	 */
+	inherit?: (campaignId: string) => Promise<unknown>;
 };
 
 /** Everything the Table shows about the open Round, read in one go. */
@@ -56,8 +61,9 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /**
  * Runs the synchronous Round loop for every Campaign: collects Actions and Ready states, closes
  * the Round when everyone is Ready or the Round Timer runs out, hands the Actions to the Game
- * Master and opens the next Round once the Narration has ended. State lives in Postgres, so a
- * restart only loses the Round being resolved; the Timer is checked on every read and by a timer.
+ * Master, runs Inheritance and opens the next Round once the Narration has ended. State lives in
+ * Postgres, so a restart only loses the Round being resolved; the Timer is checked on every read
+ * and by a timer.
  */
 export class RoundCoordinator {
 	private readonly now: () => number;
@@ -278,7 +284,20 @@ export class RoundCoordinator {
 		const fresh = await this.deps.db.query.campaign.findFirst({
 			where: { id: campaignId },
 		});
-		if (fresh) await this.openRound(fresh);
+		if (!fresh) return;
+		await this.inheritBetweenRounds(fresh);
+		await this.openRound(fresh);
+	}
+
+	/** Between Rounds: World changes flow in. Never blocks the next Round. */
+	private async inheritBetweenRounds(c: typeof campaign.$inferSelect) {
+		const { inherit, onError } = this.deps;
+		if (!inherit || c.status === "ended") return;
+		try {
+			await inherit(c.id);
+		} catch (error) {
+			onError?.(error);
+		}
 	}
 }
 
