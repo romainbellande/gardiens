@@ -54,6 +54,8 @@ async function mySeat(ctx: Authed, campaignId: string) {
 	const { table, mine } = await seated(ctx, campaignId);
 	if (!mine)
 		throw fail("PRECONDITION_FAILED", "You have no Character in this Campaign");
+	if (!table.seats.some((s) => s.characterId === mine.id))
+		throw fail("PRECONDITION_FAILED", "Your Character is dead");
 	assertOpen(ctx, table);
 	return { table, mine };
 }

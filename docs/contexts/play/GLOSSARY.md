@@ -84,7 +84,7 @@ The server-held initiative order of a combat and the creature whose turn it is. 
 _Avoid_: turn order, queue
 
 **Death**:
-What happens to a Character who fails three death saving throws, or takes damage at 0 hit points equal to their hit point maximum. Real death: nothing in the SRD subset brings the Character back, and they get no more Choices.
+What happens to a Character who fails three death saving throws, or takes damage at 0 hit points equal to their hit point maximum. Real death: nothing in the SRD subset brings the Character back. They lose their seat at the Table: no Choices, no Actions, no Default Action, and the Round no longer waits for them to be Ready. A dying Character can still be saved by an ally's first aid (DC 10 Medicine), spare-the-dying or healing.
 _Avoid_: knocked out, retired
 
 ## French voice

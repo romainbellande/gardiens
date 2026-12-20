@@ -110,14 +110,22 @@ export class RoundCoordinator {
 			orderBy: { number: "desc" },
 			limit: 1,
 		});
-		const seats = characters.map((c): Seat => {
-			const d = drafts.find((x) => x.characterId === c.id);
-			return {
-				characterId: c.id,
-				ready: d?.ready ?? false,
-				draft: d?.kind ? { kind: d.kind, text: d.text } : null,
-			};
-		});
+		// A dead Character has no seat: no Actions, no Default Action, not waited on for Ready.
+		const dead = new Set(
+			(state as GameState | undefined)?.characters
+				.filter((c) => c.dead)
+				.map((c) => c.id),
+		);
+		const seats = characters
+			.filter((c) => !dead.has(c.id))
+			.map((c): Seat => {
+				const d = drafts.find((x) => x.characterId === c.id);
+				return {
+					characterId: c.id,
+					ready: d?.ready ?? false,
+					draft: d?.kind ? { kind: d.kind, text: d.text } : null,
+				};
+			});
 		return {
 			campaign: found,
 			characters,

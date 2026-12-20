@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { campaign, campaignPlayer } from "@gardiens/db/schema/campaign";
 import { character } from "@gardiens/db/schema/character";
+import { campaignState } from "@gardiens/db/schema/round";
 import {
 	emptyState,
 	type PlayRoundInput,
@@ -383,5 +384,63 @@ describe("streaming", () => {
 		release();
 		await rounds.idle("c1");
 		expect((await api("p1").round.state(input)).streaming).toBeNull();
+	});
+});
+
+describe("death on the Party cards", () => {
+	/** Game state where ch1 has the given life fields at 0 hit points and ch2 is up. */
+	async function downed(ch1: Record<string, unknown>) {
+		const live = (id: string, hp: number, extra = {}) => ({
+			id,
+			hp,
+			maxHp: 12,
+			conditions: hp ? [] : ["unconscious"],
+			...extra,
+		});
+		await db.insert(campaignState).values({
+			campaignId: "c1",
+			state: {
+				...emptyState(),
+				characters: [live("ch1", 0, ch1), live("ch2", 7)],
+			},
+		});
+	}
+
+	test("each card says whether the Character is up, dying, stable or dead", async () => {
+		const life = async () =>
+			(await api("p2").round.state(input)).party.map((p) => [
+				p.characterId,
+				p.life,
+				p.deathSaves,
+			]);
+		expect(await life()).toEqual([
+			["ch1", "up", null],
+			["ch2", "up", null],
+		]);
+		await downed({ deathSaves: { successes: 1, failures: 2 } });
+		expect(await life()).toEqual([
+			["ch1", "dying", { successes: 1, failures: 2 }],
+			["ch2", "up", null],
+		]);
+		await db.delete(campaignState).where(eq(campaignState.campaignId, "c1"));
+		await downed({ stable: true });
+		expect((await life())[0]).toEqual(["ch1", "stable", null]);
+		await db.delete(campaignState).where(eq(campaignState.campaignId, "c1"));
+		await downed({ dead: true });
+		expect((await life())[0]).toEqual(["ch1", "dead", null]);
+	});
+
+	test("a dead Character has no seat: no Actions, and the Round closes without them", async () => {
+		await downed({ dead: true });
+		await expect(
+			api("p1").round.setAction(written("Je me relève.")),
+		).rejects.toThrow("dead");
+		await expect(
+			api("p1").round.setReady({ ...input, ready: true }),
+		).rejects.toThrow("dead");
+		await api("p2").round.setReady({ ...input, ready: true });
+		await rounds.idle("c1");
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.actions.map((a) => a.characterId)).toEqual(["ch2"]);
 	});
 });
