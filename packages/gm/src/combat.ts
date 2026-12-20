@@ -27,8 +27,21 @@ const INCAPACITATING = [
 	"unconscious",
 ];
 
+/** True when a condition stops the creature from taking actions or reactions. */
 export const cannotAct = (c: { conditions: string[] }) =>
 	c.conditions.some((x) => INCAPACITATING.includes(x));
+
+/** Conditions that make a creature fail Strength and Dexterity saving throws. */
+const FAILS_STR_DEX = ["paralyzed", "petrified", "stunned", "unconscious"];
+
+/** True when the creature fails this saving throw outright because of a condition. */
+export const failsSave = (c: { conditions: string[] }, ability: string) =>
+	(ability === "str" || ability === "dex") &&
+	c.conditions.some((x) => FAILS_STR_DEX.includes(x));
+
+/** Real death: a Character marked dead, or a creature at 0 hit points. */
+export const isDead = (t: Target) =>
+	t.kind === "character" ? !!t.c.dead : t.c.hp === 0;
 
 /** Advantage and disadvantage cancel out, however many of each apply. */
 export function combineModes(modes: RollMode[]): RollMode {
@@ -40,9 +53,11 @@ export function combineModes(modes: RollMode[]): RollMode {
 /** Which combat set lists a creature: Dodge, Disengage or a spent reaction. */
 type Marks = "dodging" | "disengaged" | "reacted";
 
+/** True while combat runs and `id` carries the mark (Dodge, Disengage or a spent reaction). */
 export const hasMark = (combat: CombatState, mark: Marks, id: string) =>
 	combat.active && (combat[mark] ?? []).includes(id);
 
+/** Give `id` the mark until the start of its next turn; marking twice is a no-op. */
 export function addMark(combat: CombatState, mark: Marks, id: string) {
 	const list = combat[mark] ?? [];
 	if (!list.includes(id)) combat[mark] = [...list, id];
@@ -61,14 +76,7 @@ const ATTACKER_DISADVANTAGE = [
 	"prone",
 	"restrained",
 ];
-const TARGET_ADVANTAGE = [
-	"blinded",
-	"paralyzed",
-	"petrified",
-	"restrained",
-	"stunned",
-	"unconscious",
-];
+const TARGET_ADVANTAGE = [...FAILS_STR_DEX, "blinded", "restrained"];
 
 export type Reach = "melee" | "ranged";
 

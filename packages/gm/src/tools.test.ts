@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { READY_MADE } from "@gardiens/rules";
-
+import { applyDamage } from "./combat";
 import { denylistScanner, scanDenylist } from "./denylist";
 import { gameTools } from "./game-tools";
-import { characterState, emptyState, type GameState } from "./state";
+import {
+	type CreatureState,
+	characterState,
+	emptyState,
+	type GameState,
+} from "./state";
 import { type ToolContext, ToolRunner } from "./tools";
 
 const state = (): GameState => ({
@@ -21,6 +26,20 @@ const state = (): GameState => ({
 		}),
 	],
 });
+
+/** Drop a Character or creature from outside the turn order (roll_effect is refused in combat). */
+function fell(s: GameState, id: string) {
+	const c = s.characters.find((x) => x.id === id);
+	applyDamage(
+		c
+			? { kind: "character", c }
+			: {
+					kind: "creature",
+					c: s.creatures.find((x) => x.id === id) as CreatureState,
+				},
+		999,
+	);
+}
 
 const runner = (s = state(), rng = () => 0.5) => {
 	const ctx = {
@@ -280,13 +299,7 @@ describe("game tools", () => {
 			await call("start_combat", {});
 			const order = s.combat.order as string[];
 			const down = order[1] as string;
-			await call("roll_effect", {
-				targetId: down,
-				effect: "damage",
-				count: 10,
-				sides: 12,
-				bonus: 20,
-			});
+			fell(s, down);
 			await call("take_turn", { creatureId: order[0] });
 			expect(s.combat.order?.[s.combat.turn ?? 0]).toBe(order[2]);
 		});
@@ -295,13 +308,7 @@ describe("game tools", () => {
 			const { s, call } = await goblinFight();
 			await call("start_combat", {});
 			const order = s.combat.order as string[];
-			await call("roll_effect", {
-				targetId: order[0],
-				effect: "damage",
-				count: 10,
-				sides: 12,
-				bonus: 20,
-			});
+			fell(s, order[0] as string);
 			const r = await call("take_turn", { creatureId: order[0] });
 			expect(r.ok).toBe(true);
 			expect(r.result?.action).toBe("skip");

@@ -194,6 +194,8 @@ export type SpellEffect =
 	| { kind: "save"; save: Ability; damage?: Damage; halfOnSave?: boolean }
 	| { kind: "auto"; damage: Damage }
 	| { kind: "heal"; dice: { count: number; sides: number }; addsModifier: true }
+	/** Stabilizes one dying creature at 0 hit points. */
+	| { kind: "stabilize" }
 	| { kind: "utility" };
 
 export interface Spell {
@@ -203,6 +205,8 @@ export interface Spell {
 	effect: SpellEffect;
 	/** Extra dice per slot level above the spell's level. */
 	upcast?: { count: number; sides: number; bonus?: number };
+	/** Touch, or a cone or cube from the caster: in combat it reaches only an engaged target. */
+	reach?: "engaged";
 }
 
 const W = ["wizard"] as const;
@@ -234,6 +238,7 @@ export const SPELLS: readonly Spell[] = [
 		id: "shocking-grasp",
 		level: 0,
 		classes: W,
+		reach: "engaged",
 		effect: { kind: "attack", damage: d(1, 8, "lightning") },
 	},
 	{
@@ -248,7 +253,12 @@ export const SPELLS: readonly Spell[] = [
 	{ id: "minor-illusion", level: 0, classes: W, effect: util },
 	{ id: "prestidigitation", level: 0, classes: W, effect: util },
 	{ id: "thaumaturgy", level: 0, classes: C, effect: util },
-	{ id: "spare-the-dying", level: 0, classes: C, effect: util },
+	{
+		id: "spare-the-dying",
+		level: 0,
+		classes: C,
+		effect: { kind: "stabilize" },
+	},
 	// Level 1
 	{
 		id: "magic-missile",
@@ -261,6 +271,7 @@ export const SPELLS: readonly Spell[] = [
 		id: "burning-hands",
 		level: 1,
 		classes: W,
+		reach: "engaged",
 		effect: {
 			kind: "save",
 			save: "dex",
@@ -273,6 +284,7 @@ export const SPELLS: readonly Spell[] = [
 		id: "thunderwave",
 		level: 1,
 		classes: W,
+		reach: "engaged",
 		effect: {
 			kind: "save",
 			save: "con",
@@ -292,6 +304,7 @@ export const SPELLS: readonly Spell[] = [
 		id: "cure-wounds",
 		level: 1,
 		classes: C,
+		reach: "engaged",
 		effect: { kind: "heal", dice: { count: 2, sides: 8 }, addsModifier: true },
 		upcast: { count: 2, sides: 8 },
 	},

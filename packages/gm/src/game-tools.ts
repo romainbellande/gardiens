@@ -39,7 +39,9 @@ import {
 	type DeathSaveOutcome,
 	type Downed,
 	deathSave,
+	failsSave,
 	hasMark,
+	isDead,
 	isDying,
 	type Reach,
 	stabilize,
@@ -82,9 +84,15 @@ function character(ctx: ToolContext, characterId: string): CharacterState {
 
 /** The dead cannot be targeted; a dying Character can (each hit is a failed death save). */
 function assertTargetable(t: Target) {
-	if (t.kind === "character" ? t.c.dead : t.c.hp === 0)
-		throw new ToolError(`${t.c.id} is dead`);
+	if (isDead(t)) throw new ToolError(`${t.c.id} is dead`);
 }
+
+/** Where a hit left its target, for a tool result. */
+const struck = (t: Target, downed: Downed) => ({
+	target: t.c.id,
+	targetHp: t.c.hp,
+	...(downed ? { targetDown: downed } : {}),
+});
 
 function creatureSave(
 	c: CreatureState,
@@ -111,11 +119,7 @@ function saveFor(
 	dc: number,
 	requested: RollMode,
 ) {
-	const autoFail =
-		(ability === "str" || ability === "dex") &&
-		t.c.conditions.some((x) =>
-			["paralyzed", "petrified", "stunned", "unconscious"].includes(x),
-		);
+	const autoFail = failsSave(t.c, ability);
 	const dodging =
 		ability === "dex" && hasMark(ctx.state.combat, "dodging", t.c.id);
 	const opts = {
@@ -245,7 +249,6 @@ function resolveAttack(ctx: ToolContext, a: AttackArgs) {
 	});
 	return {
 		attacker: attacker.c.id,
-		target: victim.c.id,
 		natural: r.roll.natural,
 		mode,
 		total: r.total,
@@ -254,18 +257,9 @@ function resolveAttack(ctx: ToolContext, a: AttackArgs) {
 		crit,
 		damage,
 		damageType: p.dice.type,
-		targetHp: victim.c.hp,
-		...(downed ? { targetDown: downed } : {}),
+		...struck(victim, downed),
 	};
 }
-
-/** Spells that only reach an engaged target in combat (touch, or a cone or cube from the caster). */
-const CLOSE_SPELLS = new Set([
-	"shocking-grasp",
-	"cure-wounds",
-	"burning-hands",
-	"thunderwave",
-]);
 
 type CastArgs = {
 	casterId: string;
@@ -308,12 +302,10 @@ function castSpell(ctx: ToolContext, a: CastArgs) {
 	}
 	const e = spell.effect;
 	const targets = a.targetIds.map((t) => target(ctx, t));
-	const single = e.kind === "attack" || e.kind === "auto" || e.kind === "heal";
+	const single = e.kind !== "save" && e.kind !== "utility";
 	if (single && targets.length !== 1)
 		throw new ToolError(`${spell.id} takes exactly one target`);
-	if (spell.id === "spare-the-dying" && targets.length !== 1)
-		throw new ToolError("spare-the-dying takes exactly one target");
-	if (ctx.state.combat.active && CLOSE_SPELLS.has(spell.id))
+	if (ctx.state.combat.active && spell.reach === "engaged")
 		for (const t of targets) {
 			const band = bandBetween(ctx.state, caster.id, t.c.id);
 			if (band !== "engaged")
@@ -335,12 +327,12 @@ function castSpell(ctx: ToolContext, a: CastArgs) {
 		assertTargetable(victim);
 		const dice = spellDice(spell, level, slot || spell.level);
 		for (let ray = 0; ray < (e.rays ?? 1); ray++) {
-			if (victim.c.hp === 0 && victim.kind === "creature") break;
+			if (isDead(victim)) break;
 			const { mode, autoCrit } = attackMode(
 				ctx.state,
 				self,
 				victim,
-				CLOSE_SPELLS.has(spell.id) ? "melee" : "ranged",
+				spell.reach === "engaged" ? "melee" : "ranged",
 				a.mode,
 			);
 			const r = attackRoll(pb + casting, victim.c.ac, {
@@ -361,12 +353,10 @@ function castSpell(ctx: ToolContext, a: CastArgs) {
 				detail: d ? `${d.total} ${e.damage.type}` : undefined,
 			});
 			effects.push({
-				target: victim.c.id,
 				hit: r.hit,
 				crit,
 				damage: d?.total ?? 0,
-				targetHp: victim.c.hp,
-				...(downed ? { targetDown: downed } : {}),
+				...struck(victim, downed),
 			});
 		}
 	} else if (e.kind === "save") {
@@ -394,13 +384,7 @@ function castSpell(ctx: ToolContext, a: CastArgs) {
 				success: r.success,
 				detail: damage ? `${damage} ${e.damage?.type}` : undefined,
 			});
-			effects.push({
-				target: t.c.id,
-				saved: r.success,
-				damage,
-				targetHp: t.c.hp,
-				...(downed ? { targetDown: downed } : {}),
-			});
+			effects.push({ saved: r.success, damage, ...struck(t, downed) });
 		}
 	} else if (e.kind === "auto") {
 		const victim = targets[0] as Target;
@@ -419,12 +403,7 @@ function castSpell(ctx: ToolContext, a: CastArgs) {
 			total: d.total,
 			detail: `${d.total} ${e.damage.type}`,
 		});
-		effects.push({
-			target: victim.c.id,
-			damage: d.total,
-			targetHp: victim.c.hp,
-			...(downed ? { targetDown: downed } : {}),
-		});
+		effects.push({ damage: d.total, ...struck(victim, downed) });
 	} else if (e.kind === "heal") {
 		const t = targets[0] as Target;
 		const extra = slot - spell.level;
@@ -446,7 +425,7 @@ function castSpell(ctx: ToolContext, a: CastArgs) {
 			total,
 		});
 		effects.push({ target: t.c.id, healing: total, targetHp: t.c.hp });
-	} else if (spell.id === "spare-the-dying") {
+	} else if (e.kind === "stabilize") {
 		const t = targets[0] as Target;
 		if (t.kind !== "character") throw new ToolError(`${t.c.id} is not dying`);
 		stabilize(t.c);
@@ -543,9 +522,59 @@ function opportunityAttack(ctx: ToolContext, mover: Target, reactor: Target) {
 	});
 }
 
-/** End of combat: nobody is left to help, so each dying Character rolls until stable or dead. */
+/**
+ * First aid (SRD 5.2.1): a Character who is up and can act makes a DC 10 Wisdom (Medicine) check
+ * to stabilize a dying Character. In combat the two must be engaged.
+ */
+function firstAid(
+	ctx: ToolContext,
+	a: { helperId: string; targetId: string; mode: RollMode; tool: string },
+) {
+	const helper = character(ctx, a.helperId);
+	const patient = character(ctx, a.targetId);
+	if (helper.id === patient.id)
+		throw new ToolError("A Character cannot give themselves first aid");
+	if (helper.hp <= 0 || cannotAct(helper))
+		throw new ToolError(`${helper.id} cannot give first aid`);
+	if (!isDying(patient)) throw new ToolError(`${patient.id} is not dying`);
+	const band = bandBetween(ctx.state, helper.id, patient.id);
+	if (ctx.state.combat.active && band !== "engaged")
+		throw new ToolError(
+			`${patient.id} is ${band}: set_range_band engaged before first aid`,
+		);
+	const r = skillCheck(helper.stats, "medicine", 10, {
+		mode: a.mode,
+		rng: ctx.rng,
+	});
+	if (r.success) stabilize(patient);
+	ctx.rolls.push({
+		tool: a.tool,
+		actor: helper.id,
+		label: "medicine",
+		rolls: r.roll.rolls,
+		total: r.total,
+		dc: 10,
+		success: r.success,
+		detail: r.success ? `${patient.id} stable` : undefined,
+	});
+	return {
+		helper: helper.id,
+		target: patient.id,
+		natural: r.roll.natural,
+		total: r.total,
+		dc: 10,
+		success: r.success,
+		stable: !!patient.stable,
+	};
+}
+
+/**
+ * End of combat. While a Character is up, the dying wait for first aid, spare-the-dying or
+ * healing; with nobody up to help, each dying Character rolls until stable or dead.
+ */
 function settleDying(ctx: ToolContext) {
 	const settled: Record<string, DeathSaveOutcome> = {};
+	if (ctx.state.characters.some((c) => c.hp > 0)) return settled;
 	for (const c of ctx.state.characters) {
 		while (isDying(c)) {
 			const r = deathSave(c, ctx.rng);
@@ -574,7 +603,13 @@ function pushDeathSave(
 	});
 }
 
-const TURN_ACTIONS = ["attack", "cast", "dodge", "disengage"] as const;
+const TURN_ACTIONS = [
+	"attack",
+	"cast",
+	"dodge",
+	"disengage",
+	"stabilize",
+] as const;
 
 export const gameTools = [
 	defineTool({
@@ -686,7 +721,7 @@ export const gameTools = [
 	defineTool({
 		name: "roll_effect",
 		description:
-			"Roll damage or healing outside combat (a trap, a fall, a potion) from SRD dice, and apply it to the target.",
+			"Roll damage or healing outside combat (a trap, a fall, a potion) from SRD dice, and apply it to the target. Refused in combat: every combat number comes from take_turn.",
 		phases: ROLL,
 		schema: z.object({
 			targetId: id,
@@ -703,6 +738,10 @@ export const gameTools = [
 			damageType: damageTypes.optional(),
 		}),
 		run(ctx, a) {
+			if (ctx.state.combat.active)
+				throw new ToolError(
+					"In combat, damage and healing come from take_turn (attack or cast)",
+				);
 			const t = target(ctx, a.targetId);
 			if (a.effect === "damage") assertTargetable(t);
 			const r = rollDice(
@@ -723,7 +762,7 @@ export const gameTools = [
 				total,
 				rolls: r.rolls,
 				targetHp: t.c.hp,
-				...(t.kind === "character" && t.c.dead ? { dead: true } : {}),
+				...(isDead(t) ? { dead: true } : {}),
 			};
 		},
 	}),
@@ -825,7 +864,7 @@ export const gameTools = [
 	defineTool({
 		name: "take_turn",
 		description:
-			"Play the current creature's turn in combat and move the cursor to the next one. `creatureId` must be the creature whose turn it is (see start_combat or the game state). `action`: attack (needs `targetId`, optional `attack` and `mode`), cast (needs `spellId` and `targetIds`, optional `slotLevel`), dodge or disengage. Omitted, it attacks when `targetId` is given and otherwise Dodges. A Character on the Default Action Dodges; a dying Character rolls a death saving throw (call with `creatureId` only). Out-of-order or invalid calls are refused and change nothing.",
+			"Play the current creature's turn in combat and move the cursor to the next one. `creatureId` must be the creature whose turn it is (see start_combat or the game state). `action`: attack (needs `targetId`, optional `attack` and `mode`), cast (needs `spellId` and `targetIds`, optional `slotLevel`), dodge, disengage, or stabilize (first aid on an engaged dying Character, needs `targetId`). Omitted, it attacks when `targetId` is given and otherwise Dodges. A Character on the Default Action Dodges; a dying Character rolls a death saving throw (call with `creatureId` only). Out-of-order or invalid calls are refused and change nothing.",
 		phases: ROLL,
 		schema: z.object({
 			creatureId: id,
@@ -914,8 +953,32 @@ export const gameTools = [
 				});
 				return done({ action, outcome });
 			}
+			if (action === "stabilize") {
+				if (!a.targetId) throw new ToolError("First aid needs a targetId");
+				const outcome = firstAid(ctx, {
+					helperId: current,
+					targetId: a.targetId,
+					mode: a.mode,
+					tool: "take_turn",
+				});
+				return done({ action, outcome });
+			}
 			addMark(combat, action === "dodge" ? "dodging" : "disengaged", current);
 			return done({ action });
+		},
+	}),
+	defineTool({
+		name: "first_aid",
+		description:
+			"Outside combat (in combat, use take_turn with action stabilize), a Character who is up tries to stabilize a dying Character: the server rolls a DC 10 Wisdom (Medicine) check.",
+		phases: ROLL,
+		schema: z.object({ helperId: id, targetId: id, mode }),
+		run(ctx, a) {
+			if (ctx.state.combat.active)
+				throw new ToolError(
+					"In combat, give first aid with take_turn (action stabilize) on the helper's turn",
+				);
+			return firstAid(ctx, { ...a, tool: "first_aid" });
 		},
 	}),
 	defineTool({
@@ -950,7 +1013,7 @@ export const gameTools = [
 	defineTool({
 		name: "end_combat",
 		description:
-			"End combat: clear the turn cursor, the initiative order and the Range Bands. Each dying Character keeps rolling death saving throws until stable or dead.",
+			"End combat: clear the turn cursor, the initiative order and the Range Bands. Dying Characters stay dying until first_aid, spare-the-dying or healing; if no Character is up, each one rolls death saving throws until stable or dead.",
 		phases: ROLL,
 		schema: z.object({}),
 		run(ctx) {
@@ -959,9 +1022,11 @@ export const gameTools = [
 			ctx.state.combat = { ...IDLE_COMBAT, order: [] };
 			ctx.state.bands = {};
 			const deathSaves = settleDying(ctx);
+			const dying = ctx.state.characters.filter(isDying).map((c) => c.id);
 			return {
 				...ctx.state.combat,
 				...(Object.keys(deathSaves).length ? { deathSaves } : {}),
+				...(dying.length ? { dying } : {}),
 			};
 		},
 	}),
@@ -1063,6 +1128,11 @@ export const gameTools = [
 		run(ctx, a) {
 			if (ctx.state.combat.active)
 				throw new ToolError("Nobody can rest during combat");
+			const dying = ctx.state.characters.filter(isDying).map((c) => c.id);
+			if (dying.length)
+				throw new ToolError(
+					`Still dying: ${dying.join(", ")}. Stabilize them first (first_aid, spare-the-dying or healing)`,
+				);
 			const healed: Record<string, number> = {};
 			for (const c of ctx.state.characters) {
 				if (c.dead) continue;
