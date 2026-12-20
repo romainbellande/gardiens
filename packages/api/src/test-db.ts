@@ -75,6 +75,7 @@ const DEFAULTS: Record<string, Row> = {
 		chronicleUsage: null,
 		chronicleToolCalls: null,
 		chronicleError: null,
+		chronicleFailures: [],
 		closedBy: null,
 		srdAcknowledgedAt: null,
 		srdAcknowledgedBy: null,

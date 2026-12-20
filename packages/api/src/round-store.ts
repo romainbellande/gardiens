@@ -32,6 +32,43 @@ export type RoundFailure = {
 	lastRejected: Pick<ToolCallRecord, "name" | "input" | "output"> | null;
 };
 
+/**
+ * One failed run of a Round's Chronicle, kept on its record even once a re-run or an exit
+ * closes it: the error, the attempts, the tokens it burned and its tool log.
+ */
+export type ChronicleFailure = {
+	at: string;
+	error: string;
+	attempts: number;
+	usage: Usage;
+	toolCalls: ToolCallRecord[];
+};
+
+/**
+ * The number of the Round open for Actions, given the Campaign's latest Round: a failed or
+ * reopened Round keeps its number (the next run replaces it), a narrated one is followed by the next.
+ */
+export function currentRoundNumber(
+	last: Pick<typeof round.$inferSelect, "number" | "status"> | undefined,
+): number {
+	return last && last.status !== "narrated"
+		? last.number
+		: (last?.number ?? 0) + 1;
+}
+
+/** The Campaign's latest narrated Round: the one whose Chronicle the next Resolve waits on. */
+export async function latestNarrated(
+	db: Pick<Db, "query">,
+	campaignId: string,
+) {
+	const [latest] = await db.query.round.findMany({
+		where: { campaignId, status: "narrated" },
+		orderBy: { number: "desc" },
+		limit: 1,
+	});
+	return latest;
+}
+
 /** At least the GM's `recentRounds` window; the GM slices what it needs. */
 const RECENT_ROUNDS = 5;
 
@@ -64,6 +101,7 @@ export function dbRoundStore(db: Db): RoundStore {
 				startCommit: "",
 				usage: {},
 				failures: [],
+				chronicleFailures: [],
 				...values,
 			});
 	};
@@ -93,10 +131,7 @@ export function dbRoundStore(db: Db): RoundStore {
 			).reverse();
 			const lastDone = narrated.at(-1);
 			return {
-				number:
-					last && last.status !== "narrated"
-						? last.number
-						: (last?.number ?? 0) + 1,
+				number: currentRoundNumber(last),
 				previousLoreCommit: lastDone?.loreCommit ?? undefined,
 				recent: narrated.map(
 					(r): RecentRound => ({
@@ -172,8 +207,23 @@ export function dbRoundStore(db: Db): RoundStore {
 			});
 		},
 
+		/** A failed run is also appended to `chronicleFailures`, so a re-run never erases it. */
 		async saveChronicle(r: ChronicleResult) {
+			const existing = await db.query.round.findFirst({
+				where: { campaignId: r.campaignId, number: r.number },
+			});
+			const earlier =
+				(existing?.chronicleFailures as ChronicleFailure[] | undefined) ?? [];
+			const failure: ChronicleFailure = {
+				at: new Date().toISOString(),
+				error: r.error ?? "",
+				attempts: r.attempts,
+				usage: r.usage,
+				toolCalls: r.toolCalls,
+			};
 			await upsertRound(db, r.campaignId, r.number, {
+				chronicleFailures:
+					r.status === "failed" ? [...earlier, failure] : earlier,
 				loreCommit: r.loreCommit,
 				chronicleStatus: r.status,
 				chronicleUsage: r.usage,

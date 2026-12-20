@@ -8,6 +8,7 @@ import {
 	type ToolCallRecord,
 	type Usage,
 } from "@gardiens/gm";
+import { LoreNotFoundError } from "@gardiens/lore";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -15,7 +16,11 @@ import type { Context } from "../context";
 import { fail } from "../errors";
 import { protectedProcedure, router } from "../index";
 import { diagnosisOf, roundFlags } from "../round-flags";
-import type { RoundFailure } from "../round-store";
+import {
+	type ChronicleFailure,
+	latestNarrated,
+	type RoundFailure,
+} from "../round-store";
 import { assertNotEnded } from "./campaign";
 import { authored } from "./promotion";
 import { holderOf, loreCall } from "./world";
@@ -72,24 +77,16 @@ export const historyRouter = router({
 			where: { campaignId: i.campaignId },
 			orderBy: { number: "desc" },
 		});
-		return rows.map((r) => {
-			const flags = roundFlags(r);
-			return {
-				number: r.number,
-				status: r.status,
-				closedBy: r.closedBy,
-				defaultActions: actionsOf(r).filter((a) => a.kind === "default").length,
-				actions: actionsOf(r).length,
-				chronicleStatus: r.chronicleStatus,
-				flags: {
-					stuck: flags.stuck,
-					budgetExhausted: flags.budgetExhausted,
-					chronicleFailed: flags.chronicleFailed,
-					srd: flags.srd ? { acknowledged: flags.srd.acknowledged } : null,
-				},
-				createdAt: r.createdAt,
-			};
-		});
+		return rows.map((r) => ({
+			number: r.number,
+			status: r.status,
+			closedBy: r.closedBy,
+			defaultActions: actionsOf(r).filter((a) => a.kind === "default").length,
+			actions: actionsOf(r).length,
+			chronicleStatus: r.chronicleStatus,
+			flags: roundFlags(r),
+			createdAt: r.createdAt,
+		}));
 	}),
 
 	/** The full audit record of one Round. Failed runs are summarised, never dropped. */
@@ -104,14 +101,24 @@ export const historyRouter = router({
 			const nameOf = (id: string) =>
 				characters.find((c) => c.id === id)?.name ?? id;
 			const toolCalls = r.toolCalls as ToolCallRecord[];
-			const chronicleCalls = (r.chronicleToolCalls ?? []) as ToolCallRecord[];
+			const chronicleFailures = r.chronicleFailures as ChronicleFailure[];
+			// A failed run's tool log is on its failure entry; only a finished run's is current.
+			const chronicleCalls =
+				r.chronicleStatus === "done"
+					? ((r.chronicleToolCalls ?? []) as ToolCallRecord[])
+					: [];
 			const commit = r.chronicleCommit;
+			// A commit no longer in the Campaign's Lore shows no diff; any other Lore error surfaces.
 			const diff = commit
 				? await loreCall(() =>
-						ctx.campaignLore.commitDiff(i.campaignId, commit),
-					).catch(() => null)
+						ctx.campaignLore
+							.commitDiff(i.campaignId, commit)
+							.catch((e: unknown) => {
+								if (e instanceof LoreNotFoundError) return null;
+								throw e;
+							}),
+					)
 				: null;
-			const flags = roundFlags(r);
 			return {
 				number: r.number,
 				status: r.status,
@@ -129,7 +136,11 @@ export const historyRouter = router({
 				stateChanges: toolCalls.filter(
 					(c) => !c.rejected && STATE_TOOLS.has(c.name),
 				),
-				toolCalls: [...toolCalls, ...chronicleCalls],
+				toolCalls: [
+					...toolCalls,
+					...chronicleFailures.flatMap((f) => f.toolCalls),
+					...chronicleCalls,
+				],
 				lore: {
 					startCommit: r.startCommit || null,
 					commit,
@@ -138,8 +149,14 @@ export const historyRouter = router({
 				usage: {
 					round: r.status === "narrated" ? (r.usage as Usage) : null,
 					attempts: r.attempts,
-					chronicle: (r.chronicleUsage ?? null) as Usage | null,
+					chronicle:
+						r.chronicleStatus === "done"
+							? ((r.chronicleUsage ?? null) as Usage | null)
+							: null,
 					failures: r.failures as RoundFailure[],
+					chronicleFailures: chronicleFailures.map(
+						({ toolCalls: _, ...f }) => f,
+					),
 				},
 				diagnosis: diagnosisOf(r),
 				chronicle: {
@@ -148,18 +165,7 @@ export const historyRouter = router({
 					exit: r.chronicleExit,
 					running: ctx.rounds.isRechronicling(i.campaignId),
 				},
-				flags: {
-					stuck: flags.stuck,
-					budgetExhausted: flags.budgetExhausted,
-					chronicleFailed: flags.chronicleFailed,
-					srd: flags.srd
-						? {
-								hits: flags.srd.hits as DenylistHit[],
-								acknowledged: flags.srd.acknowledged,
-								acknowledgedAt: r.srdAcknowledgedAt,
-							}
-						: null,
-				},
+				flags: roundFlags(r),
 				createdAt: r.createdAt,
 			};
 		}),
@@ -225,11 +231,7 @@ export const historyRouter = router({
 		.mutation(async ({ ctx, input: i }) => {
 			await acting(ctx, i.campaignId);
 			const r = await roundOf(ctx, i.campaignId, i.number);
-			const [latest] = await ctx.db.query.round.findMany({
-				where: { campaignId: i.campaignId, status: "narrated" },
-				orderBy: { number: "desc" },
-				limit: 1,
-			});
+			const latest = await latestNarrated(ctx.db, i.campaignId);
 			if (r.chronicleStatus !== "failed" || latest?.number !== r.number)
 				throw fail(
 					"PRECONDITION_FAILED",
@@ -286,10 +288,7 @@ export const historyRouter = router({
 
 /** The latest Round's Chronicle has not finished yet. */
 async function chroniclePending(ctx: Authed, campaignId: string) {
-	const [latest] = await ctx.db.query.round.findMany({
-		where: { campaignId, status: "narrated" },
-		orderBy: { number: "desc" },
-		limit: 1,
-	});
-	return latest?.chronicleStatus === "pending";
+	return (
+		(await latestNarrated(ctx.db, campaignId))?.chronicleStatus === "pending"
+	);
 }

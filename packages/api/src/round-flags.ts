@@ -18,6 +18,11 @@ export type Diagnosis = {
 	budgetExhausted: boolean;
 };
 
+/**
+ * The diagnosis of a Round's failed runs, or null when it never failed. `attempts` adds up the
+ * attempts of every failed run so far, while phase, error, last rejected call and budget come
+ * from the latest run: that is the one a retry or reopen acts on.
+ */
 export function diagnosisOf(r: RoundRow): Diagnosis | null {
 	const failures = r.failures as RoundFailure[];
 	const last = failures.at(-1);
@@ -47,7 +52,11 @@ export function roundFlags(r: RoundRow) {
 		chronicleFailed: r.chronicleStatus === "failed",
 		srd:
 			hits.length > 0
-				? { hits, acknowledged: Boolean(r.srdAcknowledgedAt) }
+				? {
+						hits,
+						acknowledged: Boolean(r.srdAcknowledgedAt),
+						acknowledgedAt: r.srdAcknowledgedAt,
+					}
 				: null,
 	};
 }

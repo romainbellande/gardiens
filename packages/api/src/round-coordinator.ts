@@ -23,7 +23,7 @@ import {
 	type Seat,
 	type Timing,
 } from "./round-play";
-import { dbRoundStore } from "./round-store";
+import { dbRoundStore, latestNarrated } from "./round-store";
 
 type Db = Context["db"];
 type CharacterRow = typeof character.$inferSelect;
@@ -128,11 +128,7 @@ export class RoundCoordinator {
 			orderBy: { number: "desc" },
 			limit: 1,
 		});
-		const [narrated] = await db.query.round.findMany({
-			where: { campaignId, status: "narrated" },
-			orderBy: { number: "desc" },
-			limit: 1,
-		});
+		const narrated = await latestNarrated(db, campaignId);
 		const seats = characters.map((c): Seat => {
 			const d = drafts.find((x) => x.characterId === c.id);
 			return {
@@ -378,11 +374,7 @@ export class RoundCoordinator {
 		const found = await db.query.campaign.findFirst({
 			where: { id: campaignId },
 		});
-		const [last] = await db.query.round.findMany({
-			where: { campaignId, status: "narrated" },
-			orderBy: { number: "desc" },
-			limit: 1,
-		});
+		const last = await latestNarrated(db, campaignId);
 		if (!found || last?.chronicleStatus !== "failed") return false;
 		const characters = await db.query.character.findMany({
 			where: { campaignId, validated: true, shelved: false },

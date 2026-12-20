@@ -43,8 +43,22 @@ const chronicle = (
 	number: r.number,
 	status,
 	loreCommit: "c0",
-	toolCalls: [],
-	usage: { inputTokens: 2, outputTokens: 2 },
+	toolCalls:
+		status === "failed"
+			? [
+					{
+						phase: "chronicle",
+						name: "write_lore",
+						input: '{"path":"npcs/aldric.md"}',
+						output: "provider down",
+						rejected: true,
+					},
+				]
+			: [],
+	usage:
+		status === "failed"
+			? { inputTokens: 7, outputTokens: 3 }
+			: { inputTokens: 2, outputTokens: 2 },
 	attempts: status === "done" ? 1 : 2,
 	error: status === "failed" ? "provider down" : undefined,
 });
@@ -444,12 +458,34 @@ describe("a failed Chronicle", () => {
 		expect(calls).toHaveLength(2);
 	});
 
+	test("a re-run keeps the failed Chronicle's error, tokens and tool log on the record", async () => {
+		await api("author").history.rerunChronicle({ ...input, number: 1 });
+		await rounds.idle("c1");
+		const r = await api("author").history.record({ ...input, number: 1 });
+		expect(r.chronicle.status).toBe("done");
+		expect(r.usage.chronicle).toEqual({ inputTokens: 2, outputTokens: 2 });
+		expect(r.usage.chronicleFailures).toEqual([
+			{
+				at: expect.any(String),
+				error: "provider down",
+				attempts: 2,
+				usage: { inputTokens: 7, outputTokens: 3 },
+			},
+		]);
+		expect(r.toolCalls.filter((c) => c.phase === "chronicle")).toEqual([
+			expect.objectContaining({ name: "write_lore", rejected: true }),
+		]);
+	});
+
 	test("a re-run that fails again keeps the flag and the hold", async () => {
 		rerunWorks = false;
 		await api("author").history.rerunChronicle({ ...input, number: 1 });
 		await rounds.idle("c1");
 		expect(await waiting()).toEqual(["chronicle-failed"]);
 		expect((await api("p1").round.state(input)).awaitingAuthor).toBe(true);
+		const r = await api("author").history.record({ ...input, number: 1 });
+		expect(r.usage.chronicle).toBeNull();
+		expect(r.usage.chronicleFailures).toHaveLength(2);
 	});
 
 	test("only a failed Chronicle has exits", async () => {

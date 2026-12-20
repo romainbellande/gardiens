@@ -374,6 +374,12 @@ export function RoundRecord({
 							{f.attempts > 1 ? "s" : ""}) : {tokens(f.usage)} — {f.error}
 						</li>
 					))}
+					{r.usage.chronicleFailures.map((f, i) => (
+						<li key={f.at} className="text-muted-foreground">
+							Chronique en échec {i + 1} ({f.attempts} tentative
+							{f.attempts > 1 ? "s" : ""}) : {tokens(f.usage)} — {f.error}
+						</li>
+					))}
 				</ul>
 			</Section>
 		</article>

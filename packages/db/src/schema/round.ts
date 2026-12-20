@@ -85,6 +85,11 @@ export const round = pgTable(
 		chronicleUsage: jsonb("chronicle_usage").$type<unknown>(),
 		chronicleToolCalls: jsonb("chronicle_tool_calls").$type<unknown>(),
 		chronicleError: text("chronicle_error"),
+		/** Every failed Chronicle run (error, attempts, tokens, tool log), oldest first: a re-run keeps them. */
+		chronicleFailures: jsonb("chronicle_failures")
+			.$type<unknown>()
+			.notNull()
+			.default([]),
 		/** The Round's own GM commit; null when Chronicle wrote no Lore. Revert undoes this one. */
 		chronicleCommit: text("chronicle_commit"),
 		chronicleExit: text("chronicle_exit").$type<ChronicleExit>(),

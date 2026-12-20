@@ -60,6 +60,7 @@ const base = (over: Partial<RoundRecordView> = {}): RoundRecordView => ({
 		attempts: 1,
 		chronicle: { inputTokens: 50, outputTokens: 10 },
 		failures: [],
+		chronicleFailures: [],
 	},
 	diagnosis: null,
 	chronicle: { status: "done", error: null, exit: null, running: false },
@@ -154,6 +155,18 @@ test("a failed Chronicle offers re-run, hand-fix and dismiss as-is", () => {
 	const { props, calls } = handlers();
 	const record = base({
 		lore: { startCommit: "aaa", commit: null, diff: null },
+		usage: {
+			...base().usage,
+			chronicle: null,
+			chronicleFailures: [
+				{
+					at: "2026-12-19T00:00:00.000Z",
+					error: "provider down",
+					attempts: 2,
+					usage: { inputTokens: 7, outputTokens: 3 },
+				},
+			],
+		},
 		chronicle: {
 			status: "failed",
 			error: "provider down",
@@ -169,6 +182,11 @@ test("a failed Chronicle offers re-run, hand-fix and dismiss as-is", () => {
 	});
 	const q = render(<RoundRecord record={record} {...props} />);
 	expect(q.getByText(/Le prochain Round attend votre choix/)).toBeTruthy();
+	expect(
+		q.getByText(
+			/Chronique en échec 1 \(2 tentatives\) : 7 en entrée, 3 en sortie/,
+		),
+	).toBeTruthy();
 	fireEvent.click(q.getByRole("button", { name: "Relancer la Chronique" }));
 	fireEvent.click(q.getByRole("button", { name: "Corrigée à la main, clore" }));
 	fireEvent.click(

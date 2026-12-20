@@ -14,6 +14,7 @@ import {
 	deadline,
 	WRITTEN_ACTION_MAX,
 } from "../round-play";
+import { currentRoundNumber } from "../round-store";
 import { assertNotEnded, memberOf } from "./campaign";
 
 type Authed = Context & { session: NonNullable<Context["session"]> };
@@ -144,9 +145,7 @@ export const roundRouter = router({
 			name: c.name,
 			phase,
 			isHost: c.hostId === ctx.session.user.id,
-			roundNumber: (rows[0] && rows[0].status !== "narrated"
-				? rows[0].number
-				: (rows[0]?.number ?? 0) + 1) as number,
+			roundNumber: currentRoundNumber(rows[0]),
 			/** A failed Chronicle holds this Round's Resolve until an Author picks an exit. */
 			awaitingAuthor: table.awaitingAuthor,
 			timer: {
