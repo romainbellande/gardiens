@@ -29,7 +29,7 @@ type Options = {
 	dndMcp?: CallTool;
 	/** Writes the same valid Chapter every time by default. */
 	storyModel?: StoryModel;
-	/** Rolls a 10 every time by default. */
+	/** Refuses to roll by default. */
 	dice?: Dice;
 };
 
@@ -37,6 +37,32 @@ type Options = {
 export function replyWith(reply: unknown): StoryModel {
 	const text = typeof reply === "string" ? reply : JSON.stringify(reply);
 	return async () => ({ text, isCutOff: false });
+}
+
+/** Dice that show what a test chose, in order, and fail once it is used up. */
+export function chosenDice() {
+	let next: number[] = [];
+	let rolled: number[] = [];
+	return {
+		/** What to show from now on. Forgets everything before. */
+		choose: (...values: number[]) => {
+			next = values;
+			rolled = [];
+		},
+		/** The number of sides of each die rolled since, in order. */
+		rolled: () => rolled,
+		roll: (sides: number) => {
+			const value = next.shift();
+			if (value === undefined) {
+				throw new Error(`No roll chosen for a d${sides}`);
+			}
+			if (!Number.isInteger(value) || value < 1 || value > sides) {
+				throw new Error(`A d${sides} has no ${value}`);
+			}
+			rolled.push(sides);
+			return value;
+		},
+	};
 }
 
 /**
@@ -49,7 +75,7 @@ export async function setupApi({
 	loresFolder = SMALL_LORES,
 	dndMcp = recordedDndMcp,
 	storyModel = replyWith(validReply()),
-	dice = { rollD20: () => 10 },
+	dice = chosenDice(),
 }: Options = {}) {
 	const lores = loadLores(loresFolder);
 	const rules = createRules(dndMcp);

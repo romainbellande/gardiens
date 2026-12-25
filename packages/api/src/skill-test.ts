@@ -27,7 +27,7 @@ export function rollSkillTest(
 	sheet: Sheet,
 	{ skill, difficulty }: { skill: Skill; difficulty: Roll["difficulty"] },
 ): Roll {
-	const die = dice.rollD20();
+	const die = dice.roll(20);
 	const abilityModifier = sheet.abilities[SKILLS[skill].ability].modifier;
 	const proficiencyBonus = sheet.skills.includes(skill)
 		? sheet.proficiencyBonus
