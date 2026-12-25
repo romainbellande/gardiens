@@ -6,7 +6,7 @@ import { chapterSchema } from "../chapter";
 import { characterSchema } from "../character";
 import type { Context } from "../context";
 import { creationKeySchema } from "../creation-key";
-import { startGeneration } from "../generation";
+import { retryGeneration, startGeneration, statusNow } from "../generation";
 import { protectedProcedure, router } from "../index";
 import { findCharacter } from "./character";
 import { findLore } from "./lore";
@@ -46,10 +46,11 @@ export const adventureRouter = router({
 					creationKey: input.key,
 				})
 				.onConflictDoNothing()
-				.returning({ id: adventure.id });
+				.returning({ id: adventure.id, generation: adventure.generation });
 			if (created) {
-				startGeneration(ctx, { adventureId: created.id, lore, character });
-				return created;
+				const { id, generation } = created;
+				startGeneration(ctx, { adventureId: id, generation, lore, character });
+				return { id };
 			}
 			const existing = await ctx.db.query.adventure.findFirst({
 				columns: { id: true },
@@ -59,16 +60,32 @@ export const adventureRouter = router({
 			return existing;
 		}),
 
+	/**
+	 * Has the Chapter written again after a failure. Does nothing in any other
+	 * state, so it is safe to ask twice: `get` tells what is going on.
+	 */
+	retry: protectedProcedure
+		.input(z.object({ id: z.string() }))
+		.mutation(async ({ ctx, input }): Promise<void> => {
+			const found = await findAdventure(ctx.db, ctx.session.user.id, input.id);
+			await retryGeneration(ctx, {
+				adventureId: found.id,
+				lore: findLore(ctx.lores, found.lore),
+				character: characterSchema.parse(found.character),
+			});
+		}),
+
 	/** The Player's own Adventures, the newest first. */
 	list: protectedProcedure.query(async ({ ctx }) => {
 		const adventures = await ctx.db.query.adventure.findMany({
 			where: { playerId: ctx.session.user.id },
 			orderBy: { createdAt: "desc" },
 			with: { character: true },
+			extras: { statusNow },
 		});
-		return adventures.map(({ id, status, lore, character, createdAt }) => ({
+		return adventures.map(({ id, statusNow, lore, character, createdAt }) => ({
 			id,
-			status,
+			status: statusNow,
 			lore: describeLore(ctx.lores, lore),
 			character: heroSchema.parse(character),
 			createdAt,
@@ -83,11 +100,11 @@ export const adventureRouter = router({
 		.input(z.object({ id: z.string() }))
 		.query(async ({ ctx, input }) => {
 			const found = await findAdventure(ctx.db, ctx.session.user.id, input.id);
-			const { id, status, lore, character, currentEvent } = found;
+			const { id, statusNow, lore, character, currentEvent } = found;
 			const [stored] = found.chapters;
 			return {
 				id,
-				status,
+				status: statusNow,
 				lore: describeLore(ctx.lores, lore),
 				character: heroSchema.parse(character),
 				chapter: stored ? showChapter(stored.document, currentEvent) : null,
@@ -95,7 +112,10 @@ export const adventureRouter = router({
 		}),
 });
 
-/** One of the Player's own Adventures. Anyone else's is not found. */
+/**
+ * One of the Player's own Adventures, with `statusNow` to read instead of
+ * `status`. Anyone else's is not found.
+ */
 async function findAdventure(db: Context["db"], playerId: string, id: string) {
 	// Some texts that are not an id make Postgres fail instead of finding nothing.
 	const found =
@@ -103,6 +123,7 @@ async function findAdventure(db: Context["db"], playerId: string, id: string) {
 		(await db.query.adventure.findFirst({
 			where: { id, playerId },
 			with: { character: true, chapters: { where: { number: 1 } } },
+			extras: { statusNow },
 		}));
 	if (!found) {
 		throw new TRPCError({ code: "NOT_FOUND", message: "No such Adventure" });

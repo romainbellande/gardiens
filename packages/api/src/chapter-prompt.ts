@@ -9,7 +9,7 @@ import {
 	SKILL_KEYS,
 	SKILLS,
 } from "./srd";
-import type { StoryMessage } from "./story-model";
+import type { StoryMessage, StoryReply } from "./story-model";
 
 const { events, choices, destinations, path, endings, skillTests } =
 	CHAPTER_LIMITS;
@@ -152,6 +152,31 @@ ${JSON.stringify({ name: character.name, backstory: character.backstory })}
 Now write the Chapter, in French, as one JSON object.`,
 		},
 	];
+}
+
+/** To add to the prompt of a Chapter, so that the model corrects what it wrote. */
+export function writeRepairPrompt(
+	{ text }: StoryReply,
+	problems: string[],
+): StoryMessage[] {
+	return [
+		// Some providers refuse an empty message.
+		{ role: "assistant", content: text.trim() ? text : "(empty reply)" },
+		{
+			role: "user",
+			content: `The server rejected this Chapter. Every problem it found:
+
+${listProblems(problems)}
+
+Correct your Chapter. Do not write another story: change only what these problems require, and copy every other text, id and link exactly as it is. Take care that a correction does not break another rule of the structure. If a problem says that a text is missing, write it to fit the Events around it.
+
+Reply with the whole corrected JSON object, every Event included, and nothing else. Leave out "plan".`,
+		},
+	];
+}
+
+export function listProblems(problems: string[]) {
+	return problems.map((problem) => `- ${problem}`).join("\n");
 }
 
 function describeHero({ races }: Lore, character: Character) {

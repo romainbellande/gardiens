@@ -7,6 +7,7 @@ export const storyModel = createStoryModel({
 	baseUrl: ENV.MODEL_BASE_URL,
 	model: ENV.MODEL_NAME,
 	// A Chapter usually takes about a minute. Three attempts have to fit in the
-	// 5 minutes after which a generation counts as failed.
+	// time of a generation, see `packages/api/src/generation.ts`.
 	timeoutMs: 95_000,
+	pauseMs: 15_000,
 });

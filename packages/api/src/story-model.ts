@@ -13,8 +13,32 @@ export type StoryReply = {
 	isCutOff: boolean;
 };
 
-/** Whoever writes the story. Fails when no reply comes, for a reason that is safe to log. */
-export type StoryModel = (messages: StoryMessage[]) => Promise<StoryReply>;
+/**
+ * Whoever writes the story. Gives up when the signal says so. Fails with a
+ * `StoryModelError` when no reply comes.
+ */
+export type StoryModel = (
+	messages: StoryMessage[],
+	signal: AbortSignal,
+) => Promise<StoryReply>;
+
+/** No reply came. The message is safe to log. */
+export class StoryModelError extends Error {
+	/**
+	 * How long to leave the model alone before asking again. Null when asking
+	 * again is no use, as with a wrong key.
+	 */
+	readonly retryAfterMs: number | null;
+
+	constructor(
+		message: string,
+		{ retryAfterMs, cause }: { retryAfterMs: number | null; cause?: unknown },
+	) {
+		super(message, { cause });
+		this.name = "StoryModelError";
+		this.retryAfterMs = retryAfterMs;
+	}
+}
 
 type Options = {
 	apiKey: string;
@@ -24,6 +48,8 @@ type Options = {
 	model: string;
 	/** For one whole reply. */
 	timeoutMs: number;
+	/** Before asking again after a failure, when the provider does not say. */
+	pauseMs: number;
 };
 
 /** Reasoning included. */
@@ -41,6 +67,7 @@ export function createStoryModel({
 	baseUrl,
 	model,
 	timeoutMs,
+	pauseMs,
 }: Options): StoryModel {
 	const client = new OpenAI({
 		apiKey,
@@ -49,9 +76,10 @@ export function createStoryModel({
 		maxRetries: 0,
 	});
 
-	return async (messages) => {
+	return async (messages, givenUp) => {
 		const startedAt = Date.now();
-		const signal = AbortSignal.timeout(timeoutMs);
+		const secondsSoFar = () => ((Date.now() - startedAt) / 1000).toFixed(1);
+		const signal = AbortSignal.any([givenUp, AbortSignal.timeout(timeoutMs)]);
 		let text = "";
 		let finishReason: string | null = null;
 		let usage: CompletionUsage | null = null;
@@ -78,33 +106,63 @@ export function createStoryModel({
 				usage = chunk.usage ?? usage;
 			}
 		} catch (error) {
-			if (!signal.aborted) throw explain(error);
+			if (!signal.aborted) throw explain(error, pauseMs);
 		}
 		if (!finishReason) {
 			// When the signal stops the stream, the client may end it without an error.
-			throw new Error(
-				signal.aborted
-					? `The story model took more than ${timeoutMs / 1000} s`
-					: "The story model stopped in the middle of its reply",
-			);
+			throw signal.aborted
+				? new StoryModelError(
+						`The story model was still not done after ${secondsSoFar()} s`,
+						// That was a wait already.
+						{ retryAfterMs: 0 },
+					)
+				: new StoryModelError(
+						"The story model stopped in the middle of its reply",
+						{ retryAfterMs: pauseMs },
+					);
 		}
-		const seconds = Math.round((Date.now() - startedAt) / 1000);
 		console.info(
-			`Story model: ${usage?.prompt_tokens} tokens in, ${usage?.completion_tokens} out, ${seconds} s.`,
+			`Story model: ${usage?.prompt_tokens} tokens in, ${usage?.completion_tokens} out, ${secondsSoFar()} s.`,
 		);
 		return { text, isCutOff: finishReason === "length" };
 	};
 }
 
 /** Without the provider's own words, which could quote the prompt or the key. */
-function explain(error: unknown) {
+function explain(error: unknown, pauseMs: number) {
 	if (error instanceof APIConnectionError) {
-		return new Error("The story model is out of reach", { cause: error.cause });
+		return new StoryModelError("The story model is out of reach", {
+			retryAfterMs: pauseMs,
+			cause: error.cause,
+		});
 	}
 	if (error instanceof APIError) {
-		return new Error(
+		return new StoryModelError(
 			`The story model refused: HTTP ${error.status}, code ${error.code}, request ${error.requestID}`,
+			{
+				retryAfterMs: isTemporary(error.status)
+					? (readRetryAfter(error.headers) ?? pauseMs)
+					: null,
+			},
 		);
 	}
-	return new Error("The story model gave no usable reply", { cause: error });
+	return new StoryModelError("The story model gave no usable reply", {
+		retryAfterMs: pauseMs,
+		cause: error,
+	});
+}
+
+/** An error sent in the middle of a reply has no status. */
+function isTemporary(status: number | undefined) {
+	return !status || status >= 500 || [408, 409, 429].includes(status);
+}
+
+/** In milliseconds, from a number of seconds or a date. */
+function readRetryAfter(headers: Headers | undefined) {
+	const value = headers?.get("retry-after");
+	if (!value) return null;
+	const delay = /^\d+$/.test(value)
+		? Number(value) * 1000
+		: Date.parse(value) - Date.now();
+	return Number.isNaN(delay) ? null : Math.max(delay, 0);
 }

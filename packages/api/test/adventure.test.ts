@@ -1,6 +1,10 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
-import type { StoryMessage, StoryModel } from "../src/story-model";
+import {
+	type StoryMessage,
+	type StoryModel,
+	StoryModelError,
+} from "../src/story-model";
 import { type Reply, validReply } from "./chapters";
 import { createCharacter, newKey, settled } from "./play";
 import { replyWith, setupApi } from "./setup";
@@ -8,7 +12,7 @@ import { replyWith, setupApi } from "./setup";
 /** What the story model does. Each test can change it. */
 let storyModel: StoryModel;
 const api = await setupApi({
-	storyModel: (messages) => storyModel(messages),
+	storyModel: (messages, signal) => storyModel(messages, signal),
 });
 
 const errorLog = spyOn(console, "error");
@@ -38,15 +42,15 @@ async function startWith(model: StoryModel) {
 function logged() {
 	return errorLog.mock.calls
 		.flat()
-		.map((part) => Bun.inspect(part))
+		.map((part) => (typeof part === "string" ? part : Bun.inspect(part)))
 		.join("\n");
 }
 
 test("an Adventure starts at once, and its Chapter comes later", async () => {
 	const written = Promise.withResolvers<void>();
-	storyModel = async (messages) => {
+	storyModel = async (...request) => {
 		await written.promise;
-		return replyWith(validReply())(messages);
+		return replyWith(validReply())(...request);
 	};
 	const player = await api.signIn();
 	const character = await createCharacter(player);
@@ -331,7 +335,7 @@ test.each<[string, StoryModel]>([
 	[
 		"no reply",
 		async () => {
-			throw new Error("Out of reach");
+			throw new StoryModelError("Out of reach", { retryAfterMs: 0 });
 		},
 	],
 ])("the generation fails when the model gives %s", async (_, model) => {
@@ -345,7 +349,7 @@ test.each<[string, StoryModel]>([
 
 test("the log says why a generation failed, without the Player's own words", async () => {
 	const { adventure } = await startWith(async () => {
-		throw new Error("Out of reach");
+		throw new StoryModelError("Out of reach", { retryAfterMs: 0 });
 	});
 
 	expect(logged()).toContain("Out of reach");
@@ -434,9 +438,9 @@ test("the order of the Choices does not follow the one of the model", async () =
 
 test("the model gets the whole Lore, the Character and the rules", async () => {
 	let messages: StoryMessage[] = [];
-	const { player } = await startWith(async (received) => {
+	const { player } = await startWith(async (received, signal) => {
 		messages = received;
-		return replyWith(validReply())(received);
+		return replyWith(validReply())(received, signal);
 	});
 	const prompt = messages.map(({ content }) => content).join("\n");
 
@@ -486,11 +490,17 @@ test("a Player only sees their own Adventures", async () => {
 		someoneElse.adventure.get({ id: adventure.id }),
 	).rejects.toMatchObject(notFound);
 	await expect(
+		someoneElse.adventure.retry({ id: adventure.id }),
+	).rejects.toMatchObject(notFound);
+	await expect(
 		someoneElse.adventure.create({ key: newKey(), character: character.id }),
 	).rejects.toMatchObject(notFound);
 	expect(await someoneElse.adventure.list()).toEqual([]);
 	for (const id of [crypto.randomUUID(), "1", "\u0000"]) {
 		await expect(player.adventure.get({ id })).rejects.toMatchObject(notFound);
+		await expect(player.adventure.retry({ id })).rejects.toMatchObject(
+			notFound,
+		);
 		await expect(
 			player.adventure.create({ key: newKey(), character: id }),
 		).rejects.toMatchObject(notFound);
@@ -510,6 +520,9 @@ test("Adventures need a session", async () => {
 	await expect(
 		api.visitor.adventure.create({ key: newKey(), character: id }),
 	).rejects.toMatchObject(unauthorized);
+	await expect(api.visitor.adventure.retry({ id })).rejects.toMatchObject(
+		unauthorized,
+	);
 });
 
 test("the list has every Adventure with its status, the newest first", async () => {
@@ -537,9 +550,9 @@ test("the list has every Adventure with its status, the newest first", async () 
 
 test("asking again with the same key does not start a second Adventure", async () => {
 	let chapters = 0;
-	storyModel = async (messages) => {
+	storyModel = async (...request) => {
 		chapters++;
-		return replyWith(validReply())(messages);
+		return replyWith(validReply())(...request);
 	};
 	const player = await api.signIn();
 	const character = await createCharacter(player);

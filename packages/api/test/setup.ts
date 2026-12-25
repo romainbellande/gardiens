@@ -1,7 +1,9 @@
 import { afterAll } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { createAuth, type Session } from "@gardiens/auth";
+import { adventure } from "@gardiens/db/schema/adventure";
 import { createTestDatabase } from "@gardiens/db/testing";
+import { sql } from "drizzle-orm";
 
 import type { CallTool } from "../src/dnd-mcp";
 import { loadLores } from "../src/lores";
@@ -70,6 +72,12 @@ export async function setupApi({
 			);
 			const session = await internalAdapter.createSession(user.id);
 			return callAs({ session, user });
+		},
+		/** Makes every generation as old as if this many minutes had gone by. */
+		minutesPass: async (minutes: number) => {
+			await db.update(adventure).set({
+				generationStartedAt: sql`${adventure.generationStartedAt} - ${minutes} * interval '1 minute'`,
+			});
 		},
 	};
 }

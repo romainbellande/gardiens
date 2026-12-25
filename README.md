@@ -139,9 +139,13 @@ The full Lore, the Character's sheet, name and backstory are sent to that provid
 
 - `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply.
 - `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame of 18 Events to fill, which keeps every rule.
-- `packages/api/src/chapter.ts` holds the size limits of a Chapter, `CHAPTER_LIMITS`, and refuses a Chapter that breaks a rule. The server then logs every problem found, and the Adventure shows that its Chapter could not be written.
+- `packages/api/src/chapter.ts` holds the size limits of a Chapter, `CHAPTER_LIMITS`, and refuses a Chapter that breaks a rule, with the list of every problem.
 
 A test fails when the frame no longer respects the limits. Tune both together.
+
+When a Chapter is refused, the server logs the problems and sends them back to the model with the Chapter, to correct it. A generation makes up to three attempts. A reply that never comes is a failed attempt too: the server waits before the next one, for as long as the provider's `Retry-After` header says or 15 seconds. It does not repeat a request that the provider will always refuse, for example with a wrong key.
+
+A generation has 5 minutes, all attempts and waits included. After that it counts as failed, even if the server stopped in the middle, and what it still brings is dropped. The Player then finds a button to start a new one. The rules are in `packages/api/src/generation.ts`, and the time for one reply is in `apps/server/src/story-model.ts`.
 
 ## UI Customization
 
