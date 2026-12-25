@@ -31,6 +31,7 @@ const api = await setupApi({
 		baseUrl: `${provider.url}v1`,
 		model: "conteur",
 		timeoutMs: 300,
+		pauseMs: 0,
 	}),
 });
 
@@ -126,16 +127,57 @@ test("a connection lost in the middle of a reply is a failure", async () => {
 	expect(logged()).toContain("in the middle");
 });
 
+/** Answers that are not a reply, one per request. */
+function refusals(
+	...answers: [status: number, headers?: Record<string, string>][]
+) {
+	const reply = JSON.stringify(validReply());
+	return () => {
+		const refusal = answers[requests.length - 1];
+		if (!refusal) return stream(reply, "stop");
+		const [status, headers] = refusal;
+		return Response.json({ error: { message: "Non" } }, { status, headers });
+	};
+}
+
+test("a provider in trouble is asked again", async () => {
+	expect(await statusAfter(refusals([503], [429]))).toBe("in_progress");
+	expect(requests).toHaveLength(3);
+});
+
+test("the provider decides how long to wait before the next attempt", async () => {
+	const startedAt = Date.now();
+
+	expect(await statusAfter(refusals([429, { "retry-after": "1" }]))).toBe(
+		"in_progress",
+	);
+
+	expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1000);
+	expect(requests).toHaveLength(2);
+});
+
+test.each(["3600", new Date(Date.now() + 3_600_000).toUTCString()])(
+	"a generation does not wait past its time, until %s",
+	async (retryAfter) => {
+		const status = await statusAfter(
+			refusals([429, { "retry-after": retryAfter }]),
+		);
+
+		expect(status).toBe("generation_failed");
+		expect(requests).toHaveLength(1);
+	},
+);
+
 test("a refusal is logged by its code, without the provider's words, and is not repeated", async () => {
 	const status = await statusAfter(() =>
 		Response.json(
 			{ error: { message: `Bad key: ${API_KEY}`, code: "invalid_api_key" } },
-			{ status: 503 },
+			{ status: 401 },
 		),
 	);
 
 	expect(status).toBe("generation_failed");
-	expect(logged()).toContain("503");
+	expect(logged()).toContain("401");
 	expect(logged()).toContain("invalid_api_key");
 	expect(logged()).not.toContain(API_KEY);
 	expect(requests).toHaveLength(1);
@@ -145,24 +187,25 @@ test("a provider that never answers does not hold the Adventure", async () => {
 	expect(await statusAfter(() => new Promise(() => {}))).toBe(
 		"generation_failed",
 	);
-	expect(logged()).toContain("more than 0.3 s");
+	expect(logged()).toContain("not done after 0.3 s");
 });
 
 test("a reply that stops coming does not hold the Adventure", async () => {
-	const stuck = new ReadableStream({
-		start: (controller) => {
-			controller.enqueue(
-				new TextEncoder().encode(
-					'data: {"choices":[{"index":0,"delta":{"content":"{"},"finish_reason":null}]}\n\n',
-				),
-			);
-		},
+	const status = await statusAfter(() => {
+		const stuck = new ReadableStream({
+			start: (controller) => {
+				controller.enqueue(
+					new TextEncoder().encode(
+						'data: {"choices":[{"index":0,"delta":{"content":"{"},"finish_reason":null}]}\n\n',
+					),
+				);
+			},
+		});
+		return new Response(stuck, {
+			headers: { "content-type": "text/event-stream" },
+		});
 	});
-	const status = await statusAfter(
-		() =>
-			new Response(stuck, { headers: { "content-type": "text/event-stream" } }),
-	);
 
 	expect(status).toBe("generation_failed");
-	expect(logged()).toContain("more than 0.3 s");
+	expect(logged()).toContain("not done after 0.3 s");
 });

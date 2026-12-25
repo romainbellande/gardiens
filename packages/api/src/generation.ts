@@ -1,20 +1,54 @@
+import type { Database } from "@gardiens/db";
 import { adventure, chapter } from "@gardiens/db/schema/adventure";
-import { and, DrizzleQueryError, eq } from "drizzle-orm";
+import { and, DrizzleQueryError, eq, not, type SQL, sql } from "drizzle-orm";
 
 import { type ChapterDraft, readChapter, sealChapter } from "./chapter";
-import { writeChapterPrompt } from "./chapter-prompt";
+import {
+	listProblems,
+	writeChapterPrompt,
+	writeRepairPrompt,
+} from "./chapter-prompt";
 import type { Character } from "./character";
 import type { Context } from "./context";
 import type { Lore } from "./lores";
-import type { StoryModel } from "./story-model";
+import { type StoryModel, StoryModelError } from "./story-model";
+
+const MAX_ATTEMPTS = 3;
+
+/** After this long, a generation counts as failed, whatever became of it. */
+const TIME_LIMIT_MS = 5 * 60_000;
+/** For all the attempts and pauses, so that the end is saved in time. */
+const ATTEMPTS_MS = TIME_LIMIT_MS - 10_000;
+/** With less time left than this, the model would not finish a Chapter. */
+const SHORTEST_ATTEMPT_MS = 60_000;
 
 type Services = Pick<Context, "db" | "storyModel">;
 
 type Request = {
 	adventureId: string;
+	/** Number of this generation. A new Adventure starts with its first. */
+	generation: number;
 	lore: Lore;
 	character: Character;
 };
+
+type GenerationColumns = Pick<
+	typeof adventure,
+	"status" | "generationStartedAt"
+>;
+
+/** Measured by the database, the only clock that every server shares. */
+const isOverdue = ({ generationStartedAt }: GenerationColumns) =>
+	sql`${generationStartedAt} <= now() - ${TIME_LIMIT_MS} * interval '1 millisecond'`;
+
+/**
+ * The status of an Adventure, to read instead of the saved one, which nobody
+ * corrects when a server stops in the middle of a generation.
+ */
+export const statusNow = (
+	table: GenerationColumns,
+): SQL<(typeof adventure.$inferSelect)["status"]> =>
+	sql`case when ${table.status} = 'generating' and ${isOverdue(table)} then 'generation_failed' else ${table.status} end`;
 
 /**
  * Has the first Chapter of an Adventure written, in the background. The status of
@@ -26,50 +60,118 @@ export function startGeneration(services: Services, request: Request): void {
 	});
 }
 
+/**
+ * Starts a new generation if the last one has failed, and does nothing otherwise.
+ * However many ask at the same time, one only succeeds.
+ */
+export async function retryGeneration(
+	services: Services,
+	request: Omit<Request, "generation">,
+): Promise<void> {
+	const [claimed] = await services.db
+		.update(adventure)
+		.set({
+			status: "generating",
+			generation: sql`${adventure.generation} + 1`,
+			generationStartedAt: sql`now()`,
+		})
+		.where(
+			and(
+				eq(adventure.id, request.adventureId),
+				eq(statusNow(adventure), "generation_failed"),
+			),
+		)
+		.returning({ generation: adventure.generation });
+	if (claimed) startGeneration(services, { ...request, ...claimed });
+}
+
 async function generate({ db, storyModel }: Services, request: Request) {
-	const { adventureId } = request;
-	// A generation only ends once.
-	const isGenerating = and(
-		eq(adventure.id, adventureId),
-		eq(adventure.status, "generating"),
-	);
 	try {
 		const draft = await write(storyModel, request);
-		await db.transaction(async (tx) => {
-			const started = await tx
-				.update(adventure)
-				.set({ status: "in_progress", currentEvent: draft.start })
-				.where(isGenerating)
-				.returning({ id: adventure.id });
-			if (started.length === 0) return;
-			await tx
-				.insert(chapter)
-				.values({ adventureId, number: 1, document: sealChapter(draft) });
-		});
+		if (draft) {
+			if (!(await save(db, request, draft))) {
+				log(request, "its Chapter came too late and was dropped");
+			}
+			return;
+		}
 	} catch (error) {
 		log(request, "its Chapter could not be generated", error);
-		await db
-			.update(adventure)
-			.set({ status: "generation_failed" })
-			.where(isGenerating);
 	}
+	await db
+		.update(adventure)
+		.set({ status: "generation_failed" })
+		.where(isCurrent(request));
 }
 
+/** Tells whether it was still time to. */
+async function save(db: Database, request: Request, draft: ChapterDraft) {
+	return db.transaction(async (tx) => {
+		const started = await tx
+			.update(adventure)
+			.set({ status: "in_progress", currentEvent: draft.start })
+			.where(and(isCurrent(request), not(isOverdue(adventure))))
+			.returning({ id: adventure.id });
+		if (started.length === 0) return false;
+		await tx.insert(chapter).values({
+			adventureId: request.adventureId,
+			number: 1,
+			document: sealChapter(draft),
+		});
+		return true;
+	});
+}
+
+/** The generation has not ended, and none has replaced it. */
+const isCurrent = ({ adventureId, generation }: Request) =>
+	and(
+		eq(adventure.id, adventureId),
+		eq(adventure.generation, generation),
+		eq(adventure.status, "generating"),
+	);
+
+/** The Chapter, or null when no attempt gave a valid one. */
 async function write(
 	storyModel: StoryModel,
-	{ lore, character }: Request,
-): Promise<ChapterDraft> {
-	const reply = await storyModel(writeChapterPrompt(lore, character));
-	const result = readChapter(reply);
-	if (Array.isArray(result)) {
-		const problems = result.map((problem) => `- ${problem}`).join("\n");
-		throw new Error(`The story model wrote an invalid Chapter\n${problems}`);
+	request: Request,
+): Promise<ChapterDraft | null> {
+	const endsAt = Date.now() + ATTEMPTS_MS;
+	const signal = AbortSignal.timeout(ATTEMPTS_MS);
+	const prompt = writeChapterPrompt(request.lore, request.character);
+	let messages = prompt;
+
+	for (let attempt = 1; ; attempt++) {
+		const failed = `attempt ${attempt} of ${MAX_ATTEMPTS} failed`;
+		let pause = 0;
+		try {
+			const reply = await storyModel(messages, signal);
+			const result = readChapter(reply);
+			if (!Array.isArray(result)) return result;
+			log(request, `${failed}, invalid Chapter\n${listProblems(result)}`);
+			messages = [...prompt, ...writeRepairPrompt(reply, result)];
+		} catch (error) {
+			if (!(error instanceof StoryModelError)) throw error;
+			log(request, failed, error);
+			if (error.retryAfterMs === null) return null;
+			pause = error.retryAfterMs;
+		}
+		if (attempt === MAX_ATTEMPTS) return null;
+		if (Date.now() + pause + SHORTEST_ATTEMPT_MS > endsAt) {
+			log(request, "no time is left for another attempt");
+			return null;
+		}
+		await Bun.sleep(pause);
 	}
-	return result;
 }
 
-function log({ adventureId }: Request, what: string, error: unknown) {
+function log(
+	{ adventureId, generation }: Request,
+	what: string,
+	error?: unknown,
+) {
 	// Drizzle's own message quotes the values of the query, the story included.
 	const reason = error instanceof DrizzleQueryError ? error.cause : error;
-	console.error(`Adventure ${adventureId}: ${what}.`, reason);
+	console.error(
+		`Adventure ${adventureId}, generation ${generation}: ${what}`,
+		...(reason === undefined ? [] : [reason]),
+	);
 }
