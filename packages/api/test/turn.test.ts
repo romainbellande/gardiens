@@ -1,16 +1,14 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
-import { dice } from "../src/dice";
+import { dice as realDice } from "../src/dice";
 import type { Ability, Skill } from "../src/srd";
 import type { StoryModel } from "../src/story-model";
 import { type Reply, validReply } from "./chapters";
 import { createCharacter, newKey, type Player, settled } from "./play";
 import { recordedDndMcp } from "./recorded-dnd-mcp";
-import { replyWith, setupApi } from "./setup";
+import { chosenDice, replyWith, setupApi } from "./setup";
 
-/** What the die shows. Each test can change it. */
-let die: number;
-let rolls: number;
+const dice = chosenDice();
 let storyModel: StoryModel;
 let isRulesServiceUp: boolean;
 const api = await setupApi({
@@ -19,18 +17,12 @@ const api = await setupApi({
 		if (!isRulesServiceUp) throw new Error("dnd-mcp is down");
 		return recordedDndMcp(...call);
 	},
-	dice: {
-		rollD20: () => {
-			rolls++;
-			return die;
-		},
-	},
+	dice,
 });
 
 const errorLog = spyOn(console, "error");
 beforeEach(() => {
-	die = 10;
-	rolls = 0;
+	dice.choose(10);
 	isRulesServiceUp = true;
 	storyModel = replyWith(validReply());
 	errorLog.mockImplementation(() => {});
@@ -117,7 +109,7 @@ test("a plain Choice leads to its Event, without a roll", async () => {
 		),
 	);
 	expect(await player.adventure.get({ id: adventure.id })).toEqual(next);
-	expect(rolls).toBe(0);
+	expect(dice.rolled()).toEqual([]);
 });
 
 // Oudra has +3 in Dexterity and is proficient in Stealth (+2), against 15.
@@ -128,7 +120,7 @@ test.each<[string, number, number, boolean, string]>([
 ])("a Skill Test %s, and tells what follows", async (...expected) => {
 	const [, rolled, total, isSuccess, text] = expected;
 	const { player, adventure } = await start();
-	die = rolled;
+	dice.choose(rolled);
 
 	const next = await confirm(player, adventure, "montez sans bruit.");
 
@@ -148,7 +140,7 @@ test.each<[string, number, number, boolean, string]>([
 		consequence: `SECRET 1a-3-${isSuccess ? "success" : "failure"}`,
 	});
 	expect(next.chapter?.event.text).toBe(text);
-	expect(rolls).toBe(1);
+	expect(dice.rolled()).toEqual([20]);
 	// Still there after a reload.
 	expect(await player.adventure.get({ id: adventure.id })).toEqual(next);
 });
@@ -177,7 +169,7 @@ test.each<[string, Skill, number, number, object]>([
 	],
 ])("%s", async (_, skill, difficulty, rolled, expected) => {
 	const { player, adventure } = await start(withTest(skill, difficulty));
-	die = rolled;
+	dice.choose(rolled);
 
 	const { chapter } = await confirm(player, adventure, "votre chance.");
 
@@ -250,7 +242,7 @@ test("a full play leads to an Ending, which closes the Adventure", async () => {
 test("the story can be reread from its start, up to the Ending", async () => {
 	const { player, character, adventure } = await start();
 	expect(adventure.chapter?.pastTurns).toEqual([]);
-	die = 12;
+	dice.choose(12);
 
 	const history: unknown[] = [];
 	let shown = adventure;
@@ -345,18 +337,17 @@ test("a stale Turn number is refused and changes nothing", async () => {
 		conflict,
 	);
 	expect(await player.adventure.get({ id })).toEqual(third);
-	expect(rolls).toBe(0);
+	expect(dice.rolled()).toEqual([]);
 });
 
 test("asking again for the last Turn shows its result, without a new roll", async () => {
 	const { player, adventure } = await start();
 	const turn = request(adventure, "montez sans bruit.");
-	die = 15;
+	dice.choose(15, 1);
 	const played = await player.adventure.playTurn(turn);
-	die = 1;
 
 	expect(await player.adventure.playTurn(turn)).toEqual(played);
-	expect(rolls).toBe(1);
+	expect(dice.rolled()).toEqual([20]);
 });
 
 test("the last Turn can be asked for again after the Ending", async () => {
@@ -381,7 +372,7 @@ test("the same Choice confirmed many times at once is one Turn and one roll", as
 
 	expect(first?.chapter).toMatchObject({ turn: 2, pastTurns: [{ number: 1 }] });
 	for (const other of others) expect(other).toEqual(first as Adventure);
-	expect(rolls).toBe(1);
+	expect(dice.rolled()).toEqual([20]);
 });
 
 test("of two different Choices confirmed at once, one is played", async () => {
@@ -493,13 +484,13 @@ test("no answer, refusals included, gives away what comes next", async () => {
 	const reached: string[] = [];
 	check(shown, reached);
 	expect(json(shown)).not.toContain("difficulty");
-	for (const [text, rolled, consequence, next] of [
-		["montez sans bruit.", 20, "1a-3-success", "2c"],
-		["choix 2", null, "2c-2", "3b"],
-		["choix 4", 1, "3b-4-failure", "4b"],
-		["choix 1", null, "4b-1", "5a"],
+	dice.choose(20, 1);
+	for (const [text, consequence, next] of [
+		["montez sans bruit.", "1a-3-success", "2c"],
+		["choix 2", "2c-2", "3b"],
+		["choix 4", "3b-4-failure", "4b"],
+		["choix 1", "4b-1", "5a"],
 	] as const) {
-		die = rolled ?? 10;
 		shown = await confirm(player, shown, text);
 		// What did happen, once, and never what would have on another roll.
 		reached.push(consequence, next);
@@ -512,17 +503,24 @@ test("no answer, refusals included, gives away what comes next", async () => {
 			check(refusal, reached);
 		}
 		// Only that of the tests already rolled.
-		expect(json(shown).match(/"difficulty"/g) ?? []).toHaveLength(rolls);
+		expect(json(shown).match(/"difficulty"/g) ?? []).toHaveLength(
+			dice.rolled().length,
+		);
 	}
 	expect(shown.status).toBe("completed");
 });
 
 const json = (value: unknown) => JSON.stringify(value);
 
-test("the real die gives every number from 1 to 20 and no other", () => {
-	const seen = new Set(Array.from({ length: 2000 }, () => dice.rollD20()));
+test.each([4, 6, 8, 10, 12, 20])(
+	"the real d%i gives every number from 1 to its sides and no other",
+	(sides) => {
+		const seen = new Set(
+			Array.from({ length: 2000 }, () => realDice.roll(sides)),
+		);
 
-	expect([...seen].sort((a, b) => a - b)).toEqual(
-		Array.from({ length: 20 }, (_, index) => index + 1),
-	);
-});
+		expect([...seen].sort((a, b) => a - b)).toEqual(
+			Array.from({ length: sides }, (_, index) => index + 1),
+		);
+	},
+);

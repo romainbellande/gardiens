@@ -1,9 +1,9 @@
 import { randomInt } from "node:crypto";
 
 export type Dice = {
-	/** From 1 to 20. */
-	rollD20: () => number;
+	/** A die with this many sides: from 1 to that number. */
+	roll: (sides: number) => number;
 };
 
 /** Fair dice: every face is as likely, and no roll can be foreseen. */
-export const dice: Dice = { rollD20: () => randomInt(1, 21) };
+export const dice: Dice = { roll: (sides) => randomInt(1, sides + 1) };
