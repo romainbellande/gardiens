@@ -1,0 +1,441 @@
+import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
+
+import { dice } from "../src/dice";
+import type { Ability, Skill } from "../src/srd";
+import type { StoryModel } from "../src/story-model";
+import { type Reply, validReply } from "./chapters";
+import { createCharacter, newKey, type Player, settled } from "./play";
+import { replyWith, setupApi } from "./setup";
+
+/** What the die shows. Each test can change it. */
+let die: number;
+let rolls: number;
+let storyModel: StoryModel;
+const api = await setupApi({
+	storyModel: (messages, signal) => storyModel(messages, signal),
+	dice: {
+		rollD20: () => {
+			rolls++;
+			return die;
+		},
+	},
+});
+
+const errorLog = spyOn(console, "error");
+beforeEach(() => {
+	die = 10;
+	rolls = 0;
+	storyModel = replyWith(validReply());
+	errorLog.mockImplementation(() => {});
+});
+afterAll(() => {
+	errorLog.mockRestore();
+});
+
+/** A new Adventure, at the start of this Chapter. */
+async function start(reply: Reply = validReply()) {
+	storyModel = replyWith(reply);
+	const player = await api.signIn();
+	const character = await createCharacter(player);
+	const { id } = await player.adventure.create({
+		key: newKey(),
+		character: character.id,
+	});
+	return { player, character, adventure: await settled(player, id) };
+}
+
+type Adventure = Awaited<ReturnType<typeof settled>>;
+
+/** Confirms the Choice whose text ends like this. */
+function confirm(player: Player, shown: Adventure, text: string) {
+	return player.adventure.playTurn(request(shown, text));
+}
+
+function request({ id, chapter }: Adventure, text: string) {
+	const choice = chapter?.event.choices.find((it) => it.text.endsWith(text));
+	if (!chapter || !choice) throw new Error(`No Choice "${text}"`);
+	return { id, turn: chapter.turn, choice: choice.id };
+}
+
+/** The first Event offers one more Choice: a test of this skill. */
+function withTest(skill: Skill, difficulty: number) {
+	const reply = validReply();
+	reply.events[0]?.choices?.push({
+		text: "Vous tentez votre chance.",
+		test: { skill, difficulty, success: "2b", failure: "2a" },
+	});
+	return reply;
+}
+
+const conflict = { code: "CONFLICT" };
+const badRequest = { code: "BAD_REQUEST" };
+
+test("a plain Choice leads to its Event, without a roll", async () => {
+	const { player, adventure } = await start();
+
+	const next = await confirm(player, adventure, "longez la grève.");
+
+	expect(next).toEqual({
+		...adventure,
+		chapter: {
+			title: "La lanterne froide",
+			turn: 2,
+			lastTurn: { number: 1, choice: "Vous longez la grève.", roll: null },
+			event: {
+				text: "SECRET 2b",
+				ending: null,
+				choices: expect.any(Array),
+			},
+		},
+	});
+	expect(next.chapter?.event.choices).toHaveLength(3);
+	expect(next.chapter?.event.choices).toEqual(
+		expect.arrayContaining(
+			[1, 2, 3].map((position) => ({
+				id: expect.any(String),
+				text: `SECRET 2b, choix ${position}`,
+				skill: null,
+			})),
+		),
+	);
+	expect(await player.adventure.get({ id: adventure.id })).toEqual(next);
+	expect(rolls).toBe(0);
+});
+
+// Oudra has +3 in Dexterity and is proficient in Stealth (+2), against 15.
+test.each<[string, number, number, boolean, string]>([
+	["succeeds above the difficulty", 11, 16, true, "SECRET 2c"],
+	["succeeds on an exact tie", 10, 15, true, "SECRET 2c"],
+	["fails one point below", 9, 14, false, "SECRET 2a"],
+])("a Skill Test %s", async (_, rolled, total, isSuccess, text) => {
+	const { player, adventure } = await start();
+	die = rolled;
+
+	const next = await confirm(player, adventure, "montez sans bruit.");
+
+	expect(next.chapter?.lastTurn).toEqual({
+		number: 1,
+		choice: "Vous montez sans bruit.",
+		roll: {
+			skill: "stealth",
+			die: rolled,
+			abilityModifier: 3,
+			proficiencyBonus: 2,
+			total,
+			difficulty: 15,
+			isSuccess,
+		},
+	});
+	expect(next.chapter?.event.text).toBe(text);
+	expect(rolls).toBe(1);
+	// Still there after a reload.
+	expect(await player.adventure.get({ id: adventure.id })).toEqual(next);
+});
+
+test.each<[string, Skill, number, number, object]>([
+	[
+		"an unproficient Character gets no bonus",
+		"sleight-of-hand",
+		10,
+		12,
+		{ abilityModifier: 3, proficiencyBonus: 0, total: 15, isSuccess: true },
+	],
+	[
+		"a negative modifier counts, and a natural 20 can fail",
+		"deception",
+		20,
+		20,
+		{ abilityModifier: -1, proficiencyBonus: 0, total: 19, isSuccess: false },
+	],
+	[
+		"a natural 1 can succeed",
+		"stealth",
+		5,
+		1,
+		{ abilityModifier: 3, proficiencyBonus: 2, total: 6, isSuccess: true },
+	],
+])("%s", async (_, skill, difficulty, rolled, expected) => {
+	const { player, adventure } = await start(withTest(skill, difficulty));
+	die = rolled;
+
+	const { chapter } = await confirm(player, adventure, "votre chance.");
+
+	expect(chapter?.lastTurn?.roll).toMatchObject(expected);
+});
+
+test.each<[Skill, Ability]>([
+	["acrobatics", "dexterity"],
+	["animal-handling", "wisdom"],
+	["arcana", "intelligence"],
+	["athletics", "strength"],
+	["deception", "charisma"],
+	["history", "intelligence"],
+	["insight", "wisdom"],
+	["intimidation", "charisma"],
+	["investigation", "intelligence"],
+	["medicine", "wisdom"],
+	["nature", "intelligence"],
+	["perception", "wisdom"],
+	["performance", "charisma"],
+	["persuasion", "charisma"],
+	["religion", "intelligence"],
+	["sleight-of-hand", "dexterity"],
+	["stealth", "dexterity"],
+	["survival", "wisdom"],
+])("a test of %s uses %s", async (skill, ability) => {
+	const { player, character, adventure } = await start(withTest(skill, 10));
+
+	const { chapter } = await confirm(player, adventure, "votre chance.");
+
+	expect(chapter?.lastTurn?.roll?.abilityModifier).toBe(
+		character.sheet.abilities[ability].modifier,
+	);
+});
+
+test("a full play leads to an Ending, which closes the Adventure", async () => {
+	const { player, adventure } = await start();
+	const { id } = adventure;
+
+	let shown = await confirm(player, adventure, "montez sans bruit.");
+	const path = [shown.chapter?.event.text];
+	for (const text of ["choix 1", "choix 3", "choix 2"]) {
+		expect(shown.status).toBe("in_progress");
+		shown = await confirm(player, shown, text);
+		path.push(shown.chapter?.event.text);
+	}
+
+	expect(path).toEqual(["SECRET 2c", "SECRET 3a", "SECRET 4c", "SECRET 5b"]);
+	expect(shown).toMatchObject({
+		status: "completed",
+		chapter: {
+			turn: 5,
+			lastTurn: { number: 4, choice: "SECRET 4c, choix 2", roll: null },
+			event: { ending: "death", choices: [] },
+		},
+	});
+	expect(await player.adventure.get({ id })).toEqual(shown);
+	expect(await player.adventure.list()).toMatchObject([
+		{ id, status: "completed" },
+	]);
+
+	const { choice } = request(adventure, "suivez le passeur.");
+	for (const turn of [1, 4, 5, 6]) {
+		await expect(
+			player.adventure.playTurn({ id, turn, choice }),
+		).rejects.toMatchObject(conflict);
+	}
+	expect(await player.adventure.get({ id })).toEqual(shown);
+});
+
+test("another path leads to another Ending", async () => {
+	const { player, adventure } = await start();
+
+	let shown = await confirm(player, adventure, "longez la grève.");
+	for (const text of ["choix 1", "choix 1", "choix 1"]) {
+		shown = await confirm(player, shown, text);
+	}
+
+	expect(shown.chapter?.event).toMatchObject({
+		text: "SECRET 5a",
+		ending: "victory",
+	});
+});
+
+test("a stale Turn number is refused and changes nothing", async () => {
+	const { player, adventure } = await start();
+	const { id } = adventure;
+	const first = request(adventure, "suivez le passeur.");
+	const second = await player.adventure.playTurn(first);
+
+	// Another tab, still on the first Event.
+	await expect(
+		confirm(player, adventure, "montez sans bruit."),
+	).rejects.toMatchObject(conflict);
+	// A Choice of the current Event, with the number of another Turn.
+	for (const turn of [0, 1, 3]) {
+		await expect(
+			player.adventure.playTurn({ ...request(second, "choix 1"), turn }),
+		).rejects.toMatchObject(conflict);
+	}
+	expect(await player.adventure.get({ id })).toEqual(second);
+
+	// The story went on since: the old answer would be out of date.
+	const third = await confirm(player, second, "choix 1");
+	await expect(player.adventure.playTurn(first)).rejects.toMatchObject(
+		conflict,
+	);
+	expect(await player.adventure.get({ id })).toEqual(third);
+	expect(rolls).toBe(0);
+});
+
+test("asking again for the last Turn shows its result, without a new roll", async () => {
+	const { player, adventure } = await start();
+	const turn = request(adventure, "montez sans bruit.");
+	die = 15;
+	const played = await player.adventure.playTurn(turn);
+	die = 1;
+
+	expect(await player.adventure.playTurn(turn)).toEqual(played);
+	expect(rolls).toBe(1);
+});
+
+test("the last Turn can be asked for again after the Ending", async () => {
+	const { player, adventure } = await start();
+	let shown = await confirm(player, adventure, "longez la grève.");
+	shown = await confirm(player, shown, "choix 1");
+	shown = await confirm(player, shown, "choix 1");
+	const last = request(shown, "choix 1");
+	const ending = await player.adventure.playTurn(last);
+
+	expect(ending.status).toBe("completed");
+	expect(await player.adventure.playTurn(last)).toEqual(ending);
+});
+
+test("the same Choice confirmed many times at once is one Turn and one roll", async () => {
+	const { player, adventure } = await start();
+	const turn = request(adventure, "montez sans bruit.");
+
+	const [first, ...others] = await Promise.all(
+		Array.from({ length: 15 }, () => player.adventure.playTurn(turn)),
+	);
+
+	expect(first?.chapter).toMatchObject({ turn: 2, lastTurn: { number: 1 } });
+	for (const other of others) expect(other).toEqual(first as Adventure);
+	expect(rolls).toBe(1);
+});
+
+test("of two different Choices confirmed at once, one is played", async () => {
+	const { player, adventure } = await start();
+
+	const results = await Promise.allSettled([
+		confirm(player, adventure, "montez sans bruit."),
+		confirm(player, adventure, "longez la grève."),
+	]);
+
+	const played = results.filter((it) => it.status === "fulfilled");
+	const refused = results.filter((it) => it.status === "rejected");
+	expect(played).toHaveLength(1);
+	expect(refused).toMatchObject([{ reason: conflict }]);
+	expect(await player.adventure.get({ id: adventure.id })).toEqual(
+		played[0]?.value as Adventure,
+	);
+});
+
+test("a Choice that is not on the current Event is refused", async () => {
+	const { player, adventure } = await start();
+	const { id } = adventure;
+	const old = request(adventure, "suivez le passeur.").choice;
+	const shown = await player.adventure.playTurn({ id, turn: 1, choice: old });
+
+	for (const choice of [old, crypto.randomUUID(), "3a", "", "\u0000"]) {
+		await expect(
+			player.adventure.playTurn({ id, turn: 2, choice }),
+		).rejects.toMatchObject(badRequest);
+	}
+	expect(await player.adventure.get({ id })).toEqual(shown);
+});
+
+test("no Turn can be played without a Chapter", async () => {
+	storyModel = () => new Promise(() => {});
+	const player = await api.signIn();
+	const character = await createCharacter(player);
+	const { id } = await player.adventure.create({
+		key: newKey(),
+		character: character.id,
+	});
+	const turn = { id, turn: 1, choice: crypto.randomUUID() };
+
+	await expect(player.adventure.playTurn(turn)).rejects.toMatchObject(conflict);
+	await api.minutesPass(5);
+	await expect(player.adventure.playTurn(turn)).rejects.toMatchObject(conflict);
+});
+
+test("nobody else can play a Player's Adventure", async () => {
+	const { player, adventure } = await start();
+	const turn = request(adventure, "suivez le passeur.");
+	const someoneElse = await api.signIn();
+
+	await expect(someoneElse.adventure.playTurn(turn)).rejects.toMatchObject({
+		code: "NOT_FOUND",
+	});
+	for (const id of [crypto.randomUUID(), "1", "\u0000"]) {
+		await expect(
+			player.adventure.playTurn({ ...turn, id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	}
+	await expect(api.visitor.adventure.playTurn(turn)).rejects.toMatchObject({
+		code: "UNAUTHORIZED",
+	});
+	expect(await player.adventure.get({ id: adventure.id })).toEqual(adventure);
+});
+
+test("no answer, refusals included, gives away what comes next", async () => {
+	const reply = validReply();
+	// Every Event but the Endings has a risky Choice. Ids no text contains.
+	for (const event of reply.events) {
+		const last = event.choices?.at(-1);
+		if (!last || last.test) continue;
+		const [success = "", failure = ""] =
+			event.choices?.map(({ to }) => to ?? "") ?? [];
+		event.choices?.push({
+			text: `SECRET ${event.id}, choix 4`,
+			test: { skill: "arcana", difficulty: 20, success, failure },
+		});
+	}
+	const { player, adventure } = await start(
+		JSON.parse(JSON.stringify(reply).replaceAll(/"(\d[abc])"/g, '"event-$1"')),
+	);
+	const { id } = adventure;
+
+	/** Everything a Player got, with what they may know at that point. */
+	const check = (answer: unknown, reached: string[]) => {
+		const text = answer instanceof Error ? Bun.inspect(answer) : json(answer);
+		const secrets = text.match(/SECRET \w+/g) ?? [];
+		for (const secret of secrets) expect(reached).toContain(secret.slice(7));
+		expect(text).not.toContain("event-");
+		expect(text).not.toMatch(/"(to|success|failure|test|nextEvent)"/);
+	};
+	const refusals = async (shown: Adventure) => {
+		const turn = shown.chapter?.turn ?? 0;
+		return Promise.all(
+			[
+				{ id, turn, choice: crypto.randomUUID() },
+				{ id, turn: turn - 1, choice: crypto.randomUUID() },
+				{ id, turn: turn + 1, choice: crypto.randomUUID() },
+			].map((bad) => player.adventure.playTurn(bad).catch((error) => error)),
+		);
+	};
+
+	let shown = adventure;
+	const reached: string[] = [];
+	check(shown, reached);
+	expect(json(shown)).not.toContain("difficulty");
+	for (const [text, next] of [
+		["longez la grève.", "2b"],
+		["choix 2", "3b"],
+		["choix 3", "4c"],
+		["choix 1", "5a"],
+	] as const) {
+		shown = await confirm(player, shown, text);
+		reached.push(next);
+		check(shown, reached);
+		check(await player.adventure.get({ id }), reached);
+		check(await player.adventure.list(), reached);
+		for (const refusal of await refusals(shown)) {
+			expect(refusal).toBeInstanceOf(Error);
+			check(refusal, reached);
+		}
+		expect(json(shown)).not.toContain("difficulty");
+	}
+	expect(shown.status).toBe("completed");
+});
+
+const json = (value: unknown) => JSON.stringify(value);
+
+test("the real die gives every number from 1 to 20 and no other", () => {
+	const seen = new Set(Array.from({ length: 2000 }, () => dice.rollD20()));
+
+	expect([...seen].sort((a, b) => a - b)).toEqual(
+		Array.from({ length: 20 }, (_, index) => index + 1),
+	);
+});

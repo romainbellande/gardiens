@@ -86,7 +86,7 @@ With Postgres running, one command runs every test:
 bun run test
 ```
 
-The tests call the tRPC router in-process against a real Postgres, without network access: they replay recorded answers of the rules service and use a fake story model, so they need no model key. They use their own database, `gardiens_test`, which they create and migrate themselves. They read neither `.env` files nor `DATABASE_URL`. To use another server, set `TEST_DATABASE_URL`; the database name must end in `_test`.
+The tests call the tRPC router in-process against a real Postgres, without network access: they replay recorded answers of the rules service, use a fake story model and choose what the dice show, so they need no model key. They use their own database, `gardiens_test`, which they create and migrate themselves. They read neither `.env` files nor `DATABASE_URL`. To use another server, set `TEST_DATABASE_URL`; the database name must end in `_test`.
 
 A test file starts with `setupApi()` from `packages/api/test/setup.ts`:
 

@@ -2,7 +2,7 @@ import type { Background, Class, Skill } from "../src/srd";
 import { NEUTRAL_ANSWERS } from "./answers";
 import type { setupApi } from "./setup";
 
-type Player = Awaited<
+export type Player = Awaited<
 	ReturnType<Awaited<ReturnType<typeof setupApi>>["signIn"]>
 >;
 

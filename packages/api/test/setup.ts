@@ -5,6 +5,7 @@ import { adventure } from "@gardiens/db/schema/adventure";
 import { createTestDatabase } from "@gardiens/db/testing";
 import { sql } from "drizzle-orm";
 
+import type { Dice } from "../src/dice";
 import type { CallTool } from "../src/dnd-mcp";
 import { loadLores } from "../src/lores";
 import { appRouter } from "../src/routers/index";
@@ -28,6 +29,8 @@ type Options = {
 	dndMcp?: CallTool;
 	/** Writes the same valid Chapter every time by default. */
 	storyModel?: StoryModel;
+	/** Rolls a 10 every time by default. */
+	dice?: Dice;
 };
 
 /** A story model that wrote this. */
@@ -46,6 +49,7 @@ export async function setupApi({
 	loresFolder = SMALL_LORES,
 	dndMcp = recordedDndMcp,
 	storyModel = replyWith(validReply()),
+	dice = { rollD20: () => 10 },
 }: Options = {}) {
 	const lores = loadLores(loresFolder);
 	const rules = createRules(dndMcp);
@@ -54,7 +58,7 @@ export async function setupApi({
 	const auth = createAuth(AUTH_CONFIG, db);
 
 	const callAs = (session: Session | null) =>
-		appRouter.createCaller({ db, session, lores, rules, storyModel });
+		appRouter.createCaller({ db, session, lores, rules, storyModel, dice });
 
 	return {
 		/** A caller without a session. */

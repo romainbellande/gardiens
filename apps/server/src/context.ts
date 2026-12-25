@@ -1,4 +1,5 @@
 import type { Context as ApiContext } from "@gardiens/api/context";
+import { dice } from "@gardiens/api/dice";
 import type { Context as HonoContext } from "hono";
 import { lores } from "./lores";
 import { rules } from "./rules";
@@ -17,6 +18,7 @@ export async function createContext({
 	});
 	return {
 		db,
+		dice,
 		lores,
 		rules,
 		session,
