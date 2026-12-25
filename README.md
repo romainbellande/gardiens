@@ -125,6 +125,8 @@ bun run --filter @gardiens/api dnd-mcp:record
 
 The French names of abilities, skills, classes and backgrounds are in `packages/api/src/srd.ts`, by SRD key. They are those of the [official French SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/FR_SRD_CC_v5.2.1.pdf).
 
+A Player never assigns ability scores. They answer the scenes of `packages/api/src/story-questions.ts`, whose answers each favour two abilities, and the server ranks the abilities from that. When you change a scene, keep each ability first in as many answers as the others: a test plays every combination and fails when one ability wins too often or too rarely.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.

@@ -6,7 +6,7 @@
 import { fileURLToPath } from "node:url";
 
 import { createDndMcp } from "../src/dnd-mcp";
-import { createRules } from "../src/rules";
+import { createRules, type SheetPicks } from "../src/rules";
 import {
 	ABILITY_KEYS,
 	BACKGROUND_KEYS,
@@ -25,19 +25,44 @@ const callTool = createDndMcp({
 const calls: RecordedCall[] = [];
 const rules = createRules(async (tool, args) => {
 	const result = await callTool(tool, args);
-	calls.push({ tool, args, result });
+	const isNew = !calls.some(
+		(call) => call.tool === tool && Bun.deepEquals(call.args, args),
+	);
+	if (isNew) calls.push({ tool, args, result });
 	return result;
 });
 
+/** Any class skills: they do not reach dnd-mcp. */
+async function record(picks: Omit<SheetPicks, "classSkills">) {
+	const { count, options } = await rules.skillChoice(picks);
+	const classSkills = options.slice(0, count);
+	await rules.computeSheet({ ...picks, classSkills });
+}
+
 // Every class, with each species and background at least once.
 for (const [index, key] of CLASS_KEYS.entries()) {
-	await rules.computeSheet({
+	await record({
 		class: key,
 		species: pick(SPECIES_KEYS, index),
 		background: pick(BACKGROUND_KEYS, index),
 		ranking: ABILITY_KEYS,
 	});
 }
+
+// What WISE_ANSWERS should lead to, written out so that the tests check it.
+await record({
+	class: "srd-2024_fighter",
+	species: "srd-2024_halfling",
+	background: "srd-2024_criminal",
+	ranking: [
+		"wisdom",
+		"charisma",
+		"constitution",
+		"dexterity",
+		"intelligence",
+		"strength",
+	],
+});
 
 // Each build has an identifier made from the clock.
 const json = JSON.stringify(calls, null, "\t").replace(/build_\d+/g, "build_0");

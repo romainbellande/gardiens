@@ -14,25 +14,84 @@ export const ABILITIES = {
 	charisma: "Charisme",
 } as const;
 
+/** Each with what it is good for, for a Player who knows none of the rules. */
 export const SKILLS = {
-	acrobatics: "Acrobaties",
-	"animal-handling": "Dressage",
-	arcana: "Arcanes",
-	athletics: "Athlétisme",
-	deception: "Tromperie",
-	history: "Histoire",
-	insight: "Intuition",
-	intimidation: "Intimidation",
-	investigation: "Investigation",
-	medicine: "Médecine",
-	nature: "Nature",
-	perception: "Perception",
-	performance: "Représentation",
-	persuasion: "Persuasion",
-	religion: "Religion",
-	"sleight-of-hand": "Escamotage",
-	stealth: "Discrétion",
-	survival: "Survie",
+	acrobatics: {
+		label: "Acrobaties",
+		description:
+			"Garder l’équilibre, rouler, se faufiler, retomber sur ses pieds.",
+	},
+	"animal-handling": {
+		label: "Dressage",
+		description: "Calmer une bête, la guider, deviner ce qu’elle va faire.",
+	},
+	arcana: {
+		label: "Arcanes",
+		description: "Reconnaître un sort, un symbole, une créature magique.",
+	},
+	athletics: {
+		label: "Athlétisme",
+		description: "Grimper, nager, sauter loin, lutter à mains nues.",
+	},
+	deception: {
+		label: "Tromperie",
+		description: "Mentir sans ciller, donner le change, brouiller les pistes.",
+	},
+	history: {
+		label: "Histoire",
+		description:
+			"Se souvenir des guerres, des royaumes et des peuples disparus.",
+	},
+	insight: {
+		label: "Intuition",
+		description: "Flairer un mensonge, lire une intention dans un geste.",
+	},
+	intimidation: {
+		label: "Intimidation",
+		description: "Faire céder par la menace ou par la seule présence.",
+	},
+	investigation: {
+		label: "Investigation",
+		description: "Fouiller, relever les indices, en tirer des conclusions.",
+	},
+	medicine: {
+		label: "Médecine",
+		description:
+			"Soigner une plaie, reconnaître un mal ou la cause d’une mort.",
+	},
+	nature: {
+		label: "Nature",
+		description: "Connaître les plantes, les bêtes, le temps et le terrain.",
+	},
+	perception: {
+		label: "Perception",
+		description: "Voir, entendre et sentir ce qui échappe aux autres.",
+	},
+	performance: {
+		label: "Représentation",
+		description: "Captiver un public par le chant, le jeu ou le récit.",
+	},
+	persuasion: {
+		label: "Persuasion",
+		description: "Convaincre avec tact et de bonne foi.",
+	},
+	religion: {
+		label: "Religion",
+		description: "Connaître les dieux, les rites et les cultes.",
+	},
+	"sleight-of-hand": {
+		label: "Escamotage",
+		description:
+			"Faire les poches, cacher un objet sur soi, occuper le regard ailleurs.",
+	},
+	stealth: {
+		label: "Discrétion",
+		description: "Se déplacer sans bruit, se cacher, passer inaperçu.",
+	},
+	survival: {
+		label: "Survie",
+		description: "Suivre une piste, trouver à manger, ne pas se perdre.",
+	},
 } as const;
 
 /** Every class of the SRD, with one line for a Player who knows none of the rules. */
