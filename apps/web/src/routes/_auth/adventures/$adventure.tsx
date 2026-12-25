@@ -53,9 +53,10 @@ function AdventurePage() {
 	const { id, lore, character, chapter, status } = adventure;
 	const title = titleOf(adventure);
 
-	// The title of the tab comes from the loader.
+	// The title of the tab comes from the loader. Running the route again asks for
+	// the session and moves the scroll, so not when an Ending keeps the same title.
 	const router = useRouter();
-	const isOutdated = status !== loaded.status;
+	const isOutdated = title !== titleOf(loaded);
 	useEffect(() => {
 		if (!isOutdated) return;
 		router.invalidate({ filter: ({ routeId }) => routeId === Route.id });
