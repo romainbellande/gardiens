@@ -6,6 +6,8 @@ export type Option<Value extends string> = {
 	label: string;
 	/** Without one, the label is a sentence of the story and reads like it. */
 	description?: string;
+	/** What to know before picking such a sentence. */
+	note?: React.ReactNode;
 };
 
 /** Radio buttons that each explain themselves. */
@@ -58,7 +60,7 @@ export function OptionList<Value extends string>({
 export function OptionCard({
 	type,
 	name,
-	option: { value, label, description },
+	option: { value, label, description, note },
 	checked,
 	disabled,
 	onChange,
@@ -82,10 +84,12 @@ export function OptionCard({
 				disabled={disabled}
 				onChange={onChange}
 				aria-labelledby={id}
-				aria-describedby={description && `${id}-description`}
+				aria-describedby={
+					(description ?? note) ? `${id}-description` : undefined
+				}
 				className="accent-primary mt-1 size-5 shrink-0 outline-none"
 			/>
-			<span className="flex flex-col gap-1">
+			<span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
 				<span
 					id={id}
 					className={cn(
@@ -97,12 +101,12 @@ export function OptionCard({
 				>
 					{label}
 				</span>
-				{description && (
+				{(description ?? note) && (
 					<span
 						id={`${id}-description`}
 						className="text-muted-foreground text-base/relaxed"
 					>
-						{description}
+						{description ?? note}
 					</span>
 				)}
 			</span>

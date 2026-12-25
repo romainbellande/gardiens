@@ -1,4 +1,3 @@
-import { SKILLS } from "@gardiens/api/srd";
 import { Button } from "@gardiens/ui/components/button";
 import { Skeleton } from "@gardiens/ui/components/skeleton";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -10,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
+import { Play } from "@/components/play/play";
 import {
 	type Adventure,
 	adventureQuery,
@@ -50,7 +50,7 @@ function AdventurePage() {
 		isError,
 		isPaused,
 	} = useQuery(adventureQuery(loaded.id));
-	const { lore, character, chapter, status } = adventure;
+	const { id, lore, character, chapter, status } = adventure;
 	const title = titleOf(adventure);
 
 	// The title of the tab comes from the loader.
@@ -113,7 +113,7 @@ function AdventurePage() {
 			</div>
 			{status === "generating" && <Writing />}
 			{status === "generation_failed" && <Failure adventure={adventure} />}
-			{chapter && <CurrentEvent event={chapter.event} />}
+			{chapter && <Play adventure={id} chapter={chapter} />}
 		</div>
 	);
 }
@@ -195,43 +195,5 @@ function BackHome() {
 		>
 			Revenir à vos aventures
 		</Link>
-	);
-}
-
-type Event = NonNullable<Adventure["chapter"]>["event"];
-
-function CurrentEvent({ event: { text, choices } }: { event: Event }) {
-	return (
-		<>
-			<div className="text-story max-w-measure flex flex-col gap-5 font-serif wrap-anywhere">
-				{text.split(/\n{2,}/).map((paragraph, index) => (
-					<p key={index} className="whitespace-pre-line">
-						{paragraph}
-					</p>
-				))}
-			</div>
-			<section className="flex flex-col gap-5">
-				<h2 className="text-2xl font-medium">Vos choix</h2>
-				<ul className="flex flex-col gap-3">
-					{choices.map(({ id, text, skill }) => (
-						<li key={id} className="flex flex-col gap-1 border p-4">
-							<p className="font-serif text-lg/relaxed wrap-anywhere">{text}</p>
-							{skill && (
-								<p className="text-muted-foreground">
-									Risqué. Compétence mise à l’épreuve :{" "}
-									<span className="text-foreground font-medium">
-										{SKILLS[skill].label}
-									</span>
-								</p>
-							)}
-						</li>
-					))}
-				</ul>
-				<p className="text-muted-foreground max-w-measure text-base/relaxed">
-					Il n’est pas encore possible de choisir. Votre aventure est
-					enregistrée : vous la reprendrez ici.
-				</p>
-			</section>
-		</>
 	);
 }
