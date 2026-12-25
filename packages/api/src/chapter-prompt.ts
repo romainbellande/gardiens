@@ -45,7 +45,7 @@ const writeInstructions = (
 - A Choice is one sentence of at most 20 words that says what the hero does: « Vous suivez le berger jusqu’au col. » It does not tell the result.
 - "where" is a note: in 2 to 6 words, the place of the Event that "to" names. The Choice and its consequence set out for that place, and no other.
 - "hint" is a note that some Choices have. Follow it.
-- A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. The hero may have come another way, without the object or the secret of an earlier Event: a Choice that shows or uses these is wrong.
+- A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. The hero may have come another way, without the object or the secret of an earlier Event: « Vous lui montrez la lettre » is wrong when the text above has no letter.
 - The Choices of an Event are real alternatives, with different intentions, risks or values. None is obviously right or useless.
 - A Skill Test is a Choice whose success is uncertain. Its sentence says what the hero attempts, and its skill is the one this takes.
 - Difficulty: ${DIFFICULTIES.join(", ")}, for very easy, easy, medium and hard. Vary the skills. Offer some that the hero masters and some that they do not.
