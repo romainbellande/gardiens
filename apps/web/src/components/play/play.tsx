@@ -44,8 +44,7 @@ export function Play({
 	const isRolling = !!roll && isFresh && animated === lastTurn.number;
 
 	function confirm(choice: string) {
-		const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
-		setAnimated(isStill ? undefined : turn);
+		setAnimated(prefersStillness() ? undefined : turn);
 		play.mutate({ id, turn, choice });
 	}
 
@@ -58,14 +57,21 @@ export function Play({
 		page.current?.scrollIntoView();
 	}, [turn]);
 
-	// The focus waits for the Event. No scroll here: the result stays in view above.
+	// The focus waits for the Event. On a short screen the result fills the page, so
+	// scroll just enough to show that the story goes on, and keep the result in view.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const lastReached = useRef(turn);
 	useEffect(() => {
 		if (isRolling || lastReached.current === turn) return;
 		lastReached.current = turn;
 		heading.current?.focus({ preventScroll: true });
-	}, [turn, isRolling]);
+		// The notice at the top says why the page changed: leave it there.
+		if (isElsewhere) return;
+		heading.current?.scrollIntoView({
+			block: "nearest",
+			behavior: prefersStillness() ? "instant" : "smooth",
+		});
+	}, [turn, isRolling, isElsewhere]);
 
 	return (
 		<section ref={page} className="flex scroll-mt-6 flex-col gap-8">
@@ -101,7 +107,7 @@ export function Play({
 					<h2
 						ref={heading}
 						tabIndex={-1}
-						className="text-2xl font-medium outline-none"
+						className="scroll-mt-6 scroll-mb-24 text-2xl font-medium outline-none"
 					>
 						{event.ending ? "Dénouement" : `Passage ${turn}`}
 					</h2>
@@ -129,4 +135,8 @@ export function Play({
 			)}
 		</section>
 	);
+}
+
+function prefersStillness() {
+	return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
