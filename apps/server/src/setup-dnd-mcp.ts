@@ -25,7 +25,15 @@ if (existsSync(marker) && readFileSync(marker, "utf8") === COMMIT) {
 	run("git", "fetch", "--quiet", "--depth", "1", REPOSITORY, COMMIT);
 	run("git", "checkout", "--quiet", "--detach", COMMIT);
 	// The versions of its lockfile, and no code of theirs run on this machine.
-	run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund");
+	// npm leaves the compiler out when NODE_ENV is "production", unless told.
+	run(
+		"npm",
+		"ci",
+		"--include=dev",
+		"--ignore-scripts",
+		"--no-audit",
+		"--no-fund",
+	);
 	run("node", join("node_modules", "typescript", "bin", "tsc"));
 	writeFileSync(marker, COMMIT);
 	console.log("dnd-mcp is ready.");
