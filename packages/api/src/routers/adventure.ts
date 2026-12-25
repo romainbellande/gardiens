@@ -180,8 +180,8 @@ export const adventureRouter = router({
 
 				const { sheet } = characterSchema.parse(found.character);
 				const roll =
-					"test" in choice ? rollSkillTest(ctx.dice, sheet, choice.test) : null;
-				const nextEvent = findEvent(events, destination(choice, roll));
+					"skill" in choice ? rollSkillTest(ctx.dice, sheet, choice) : null;
+				const nextEvent = findEvent(events, followChoice(choice, roll).to);
 				await tx.insert(turn).values({
 					adventureId: id,
 					number,
@@ -269,17 +269,21 @@ function showChapter({ chapters: [stored], turns, currentEvent }: Found) {
 				id: choice.id,
 				text: choice.text,
 				/** The skill it puts to the test, if any. */
-				skill: "test" in choice ? choice.test.skill : null,
+				skill: "skill" in choice ? choice.skill : null,
 			})),
 		},
 	};
 }
 
-/** A Turn to reread. The Choices the Player did not take stay out of it. */
+/**
+ * A Turn to reread. The Choices the Player did not take stay out of it, and so does
+ * what another roll would have brought.
+ */
 function showTurn(events: Chapter["events"], played: Found["turns"][number]) {
 	const { text, choices } = findEvent(events, played.event);
 	const choice = choices.find(({ id }) => id === played.choice);
 	if (!choice) throw new Error("The Chapter lacks a Choice that was played");
+	const roll = rollSchema.nullable().parse(played.roll);
 	return {
 		number: played.number,
 		/** Text of the Event. */
@@ -287,7 +291,9 @@ function showTurn(events: Chapter["events"], played: Found["turns"][number]) {
 		/** Text of the Choice. */
 		choice: choice.text,
 		/** Null for a plain Choice. */
-		roll: rollSchema.nullable().parse(played.roll),
+		roll,
+		/** What happened then, on the way to the next Event. */
+		consequence: followChoice(choice, roll).consequence,
 	};
 }
 
@@ -301,10 +307,11 @@ function findEvent(events: Chapter["events"], id: string | null) {
 	return event;
 }
 
-function destination(
+/** What a Choice did, and the Event it led to. The roll is that of its test, if any. */
+function followChoice(
 	choice: Chapter["events"][number]["choices"][number],
 	roll: Roll | null,
 ) {
-	if ("to" in choice) return choice.to;
-	return roll?.isSuccess ? choice.test.success : choice.test.failure;
+	if ("to" in choice) return choice;
+	return roll?.isSuccess ? choice.success : choice.failure;
 }

@@ -22,35 +22,40 @@ const writeInstructions = (
 # The story
 
 - The reader is the hero. Every sentence about them, Endings included, says "vous", in the present tense.
-- Write natural, literary French, as a French novelist would, not as a translation. Concrete details, short sentences, no clichés. Use correct accents, « guillemets » and the apostrophe ’. A line of dialogue starts on its own line ("\\n") with « — ». Few comparisons: one per Event at most.
+- Write natural, literary French, as a French novelist would, not as a translation. Concrete details, short sentences, no clichés. Use correct accents, « guillemets » and the apostrophe ’. A line of dialogue starts on its own line ("\\n") with a dash and has no guillemets: — Entrez, dit-elle. Few comparisons: one per Event at most.
 - The Lore is your only source for the world. Use its main conflict, several of its locations, its NPCs with their goals, both factions, its special rule with its cost, and its clues. Do not contradict it: keep its numbers, its places and who did what.
 - The reader has never seen the Lore. Say in a few words who people are and what places are, in each Event where a path may meet them for the first time.
 - The hero's race, class, background and backstory must change what happens, and not only be mentioned. Tie something precise from the backstory to the conflict of the Lore, and let some Choices be possible because of who the hero is.
 - Is the hero a man or a woman? Only a pronoun, an agreement or a word of the backstory can tell, never the name or the class. Keep to it everywhere. If there is none, no word of the Chapter tells either, not even what others call the hero: « la fatigue vous gagne », not « vous êtes épuisé ».
-- An Event has 90 to 170 words, in 2 to 4 paragraphs separated by a blank line ("\\n\\n"). It ends on a situation that calls for a decision.
-- An Ending has 100 to 180 words, and tells one precise outcome, for the reader and for the people of the Lore.
+- An Event has 80 to 140 words, in 2 to 4 paragraphs separated by a blank line ("\\n\\n"). It ends on a situation that calls for a decision.
+- An Ending has 90 to 150 words, and tells one precise outcome, for the reader and for the people of the Lore. It goes on from the consequence before it, without telling that act again.
 
 # The mystery
 
 - The Lore has a mystery. Its answer is written in the "victory" Endings and nowhere else: these reveal it, starting from the clue that their Choice acted on. They do not list the others: the reader may not have met them.
-- In every other Event, and in every Choice, clues are only things that the hero sees, hears or reads. Nobody explains them or puts them together. The hero may act on them without knowing the answer: a Choice then names the clue and what the hero does with it, never the person or the fact it points to.
+- In every other Event, in every Choice and in every consequence, clues are only things that the hero sees, hears or reads. Nobody explains them or puts them together. The hero may act on them without knowing the answer: a Choice then names the clue and what the hero does with it, never the person or the fact it points to.
 
-# From one Event to the next
+# Events
 
 - "purpose" is what an Event is for in this Chapter. Give it a place, people and facts of the Lore. It is a note for you: the reader never sees it.
-- "from" lists every way into an Event. Its text starts just after them. With a single way in, its first sentence shows what that Choice brought. With several, start with what they all share, usually the place the hero has reached.
-- An Event only relies on what every path to it has told: the objects the hero holds, the people they have met, the facts they have learnt. It introduces the rest again, and never covers several cases ("ou bien", "si vous avez").
+- "from" lists every way into an Event. Its text comes after any of them, so it starts when the hero is already there, and shows what is true for everyone who comes: the place, the people, what they do and say now. It never tells or guesses how the hero came, what they did before, what they hold or what they know, and nobody in it mentions these. When the Event needs an object, it puts one within reach.
 
 # Choices
 
 - A Choice is one sentence of at most 20 words that says what the hero does: « Vous suivez le berger jusqu’au col. » It does not tell the result.
-- "where" is a note, written before the Choice: in 2 to 6 words, the place of the Event it leads to. For a Skill Test, the place on success, then on failure. The Choice sets out for that place, and no other.
+- "where" is a note: in 2 to 6 words, the place of the Event that "to" names. The Choice and its consequence set out for that place, and no other.
 - "hint" is a note that some Choices have. Follow it.
-- A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. An object must be in the hero's hands or within reach there.
+- A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. The hero may have come another way, without the object or the secret of an earlier Event: a Choice that shows or uses these is wrong.
 - The Choices of an Event are real alternatives, with different intentions, risks or values. None is obviously right or useless.
-- A Skill Test is a Choice whose success is uncertain. Its sentence says what the hero attempts. Failure costs something, which its Event shows.
+- A Skill Test is a Choice whose success is uncertain. Its sentence says what the hero attempts, and its skill is the one this takes.
 - Difficulty: ${DIFFICULTIES.join(", ")}, for very easy, easy, medium and hard. Vary the skills. Offer some that the hero masters and some that they do not.
-- Never write about dice, difficulty, modifiers, levels, skills or Event numbers in the story or in the Choices.
+- Never write about dice, difficulty, modifiers, levels, skills or Event numbers in the story, the Choices or the consequences.
+
+# Consequences
+
+- The reader sees a consequence right after their Choice, and then the text of the Event it leads to. In 1 to 3 sentences, 20 to 45 words, it tells what this act brings at once, then has the hero arrive at the place in "where". It stops there: the Event describes the place and the people, and nothing is said twice.
+- It is the only text that knows what the hero has just done, so it is precise: who answers, what changes hands, what is broken or lost. If the hero takes an object, it says what becomes of it.
+- A Skill Test has two. That of "success" shows the attempt succeed, and gives the hero something that no other Choice of the Event gives: a confidence, an object, an ally, time. That of "failure" shows it fail, and takes something from the hero: a wound, an object, someone’s trust, time.
 
 # Structure
 
@@ -62,6 +67,7 @@ The server rejects the Chapter if one of these rules is broken:
 - Every path from the start to an Ending has ${path.min} to ${path.max} Events, both included.
 - At least ${endings.min} Endings, each with its outcome: ${OUTCOMES.join(", ")}.
 - At least ${skillTests.min} Skill Test. Its success and its failure lead to different Events.
+- Every plain Choice has its "consequence", and every Skill Test one in "success" and one in "failure".
 
 The JSON to fill in, below, already keeps all of them, so spend your effort on the story.
 
@@ -83,7 +89,7 @@ ${showFrame(frame)}
   ]
 }
 
-- Keep every Event and every Choice, in this order, with its id, "purpose", "from", "ending", "to", "success", "failure" and "hint" exactly as they are. Add none, remove none.
+- Keep every Event and every Choice, in this order, with its id, "purpose", "from", "ending", "hint" and every "to" exactly as they are. Add none, remove none: write the story for these links, never the links for the story.
 - Replace every "..." with a text, plain, without Markdown or HTML. The title has 2 to 6 words. It comes from this hero's own story, and gives nothing away.
 - "skill" is one of: ${SKILL_KEYS.join(", ")}.
 - "difficulty" may change to suit what the hero attempts, but only to ${DIFFICULTIES.join(", ")}. No other number exists.

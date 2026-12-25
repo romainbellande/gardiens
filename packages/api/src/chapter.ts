@@ -23,16 +23,26 @@ export const OUTCOMES = ["victory", "death", "other"] as const;
 const id = z.string().min(1);
 const text = z.string().min(1);
 
+const exitSchema = z.object({
+	/** Id of the next Event. */
+	to: id,
+	/**
+	 * What happens at once because of the Choice, or of the result of its test, and
+	 * brings the hero to the next Event. That one only describes what is true for
+	 * everyone who arrives, because several exits can lead to it.
+	 */
+	consequence: text,
+});
+
+/** Plain, or a Skill Test. */
 const choiceSchema = z.union([
-	z.object({ text, to: id }),
+	exitSchema.extend({ text }),
 	z.object({
 		text,
-		test: z.object({
-			skill: z.enum(SKILL_KEYS),
-			difficulty: z.literal(DIFFICULTIES),
-			success: id,
-			failure: id,
-		}),
+		skill: z.enum(SKILL_KEYS),
+		difficulty: z.literal(DIFFICULTIES),
+		success: exitSchema,
+		failure: exitSchema,
 	}),
 ]);
 
@@ -56,7 +66,8 @@ export type ChapterDraft = z.infer<typeof draftSchema>;
 /**
  * A Chapter as it is stored, secrets included: only the Event a Player has
  * reached may leave the server, without its id and without what its Choices hold
- * beyond their id, text and skill.
+ * beyond their id, text and skill. The consequence that did happen may follow, once
+ * the Choice is played.
  */
 export const chapterSchema = draftSchema.extend({
 	events: z.array(
@@ -97,6 +108,8 @@ const looseText = z
 	.transform((value) => (/\p{L}/u.test(value) ? typeset(cleanText(value)) : ""))
 	.catch("");
 
+const looseExit = z.object({ to: looseId, consequence: looseText });
+
 /**
  * The outline of a Chapter, whatever its mistakes, so that all of them can be
  * listed at once. Fields nobody asked for are dropped.
@@ -114,17 +127,12 @@ const looseSchema = z.object({
 				.transform((value) => value || null),
 			choices: z
 				.array(
-					z.object({
+					looseExit.extend({
 						text: looseText,
-						to: looseId,
-						test: z
-							.object({
-								skill: z.unknown(),
-								difficulty: z.unknown(),
-								success: looseId,
-								failure: looseId,
-							})
-							.nullish(),
+						skill: z.unknown().optional(),
+						difficulty: z.unknown().optional(),
+						success: looseExit.nullish(),
+						failure: looseExit.nullish(),
 					}),
 				)
 				.nullish()
@@ -136,6 +144,7 @@ const looseSchema = z.object({
 type LooseChapter = z.infer<typeof looseSchema>;
 type LooseEvent = LooseChapter["events"][number];
 type LooseChoice = LooseEvent["choices"][number];
+type LooseExit = z.infer<typeof looseExit>;
 
 /** The Chapter, or the full list of what is wrong with it, for the model to repair. */
 export function readChapter(reply: StoryReply): ChapterDraft | string[] {
@@ -205,9 +214,7 @@ function findProblems({ title, start, events }: LooseChapter): string[] {
 			`The Chapter has ${endings.length} Endings. It needs at least ${limits.endings.min}.`,
 		);
 	}
-	const tests = events.flatMap(({ choices }) =>
-		choices.filter(({ test }) => test),
-	);
+	const tests = events.flatMap(({ choices }) => choices.filter(isSkillTest));
 	if (tests.length < limits.skillTests.min) {
 		problems.push(
 			`The Chapter has ${tests.length} Skill Tests. It needs at least ${limits.skillTests.min}.`,
@@ -289,45 +296,60 @@ function findEventProblems(
 }
 
 function findChoiceProblems(
-	{ text, to, test }: LooseChoice,
+	choice: LooseChoice,
 	byId: ReadonlyMap<string, LooseEvent>,
 ): string[] {
+	const { text, to, skill, difficulty, success, failure } = choice;
 	const problems: string[] = [];
-	const checkTarget = (field: string, target: string) => {
-		if (!target) problems.push(`"${field}" is missing.`);
-		else if (!byId.has(target)) {
-			problems.push(`"${field}" is "${target}", which is not an Event.`);
+	const checkExit = (exit: LooseExit | null | undefined, path = "") => {
+		if (!exit?.to) problems.push(`"${path}to" is missing.`);
+		else if (!byId.has(exit.to)) {
+			problems.push(`"${path}to" is "${exit.to}", which is not an Event.`);
+		}
+		if (!exit?.consequence) {
+			problems.push(`"${path}consequence" is missing.`);
 		}
 	};
 
 	if (!text) problems.push("it has no text.");
-	if (!test) {
-		checkTarget("to", to);
+	if (!isSkillTest(choice)) {
+		checkExit(choice);
 		return problems;
 	}
-	if (to) problems.push('it has both "to" and "test". Keep one.');
-	if (!isOneOf(SKILL_KEYS, test.skill)) {
+	if (to) {
 		problems.push(
-			`${JSON.stringify(test.skill)} is not a skill. Use one of: ${SKILL_KEYS.join(", ")}.`,
+			'it has both its own "to" and those of a Skill Test. Keep one kind.',
 		);
 	}
-	if (!isOneOf(DIFFICULTIES, test.difficulty)) {
+	if (!isOneOf(SKILL_KEYS, skill)) {
 		problems.push(
-			`the difficulty is ${JSON.stringify(test.difficulty)}. Use one of: ${DIFFICULTIES.join(", ")}.`,
+			`${JSON.stringify(skill)} is not a skill. Use one of: ${SKILL_KEYS.join(", ")}.`,
 		);
 	}
-	checkTarget("success", test.success);
-	checkTarget("failure", test.failure);
-	if (test.success && test.success === test.failure) {
+	if (!isOneOf(DIFFICULTIES, difficulty)) {
+		problems.push(
+			`the difficulty is ${JSON.stringify(difficulty)}. Use one of: ${DIFFICULTIES.join(", ")}.`,
+		);
+	}
+	checkExit(success, "success.");
+	checkExit(failure, "failure.");
+	if (success?.to && success.to === failure?.to) {
 		problems.push("success and failure lead to the same Event.");
 	}
 	return problems;
 }
 
+/** Any field of a Skill Test makes it one, whatever else is missing. */
+function isSkillTest({ skill, difficulty, success, failure }: LooseChoice) {
+	return [skill, difficulty, success, failure].some((value) => value != null);
+}
+
 /** The ids an Event leads to, each once. */
 function targetsOf(event: LooseEvent | undefined) {
-	const targets = event?.choices.flatMap(({ to, test }) =>
-		test ? [test.success, test.failure] : [to],
+	const targets = event?.choices.flatMap((choice) =>
+		isSkillTest(choice)
+			? [choice.success?.to ?? "", choice.failure?.to ?? ""]
+			: [choice.to],
 	);
 	return [...new Set(targets)];
 }

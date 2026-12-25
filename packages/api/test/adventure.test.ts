@@ -116,22 +116,29 @@ function choice(reply: Reply, id: string, position: number) {
 	return found;
 }
 
-/** The test of the only Choice that has one. */
+/** The only Choice that is a Skill Test. */
 function skillTest(reply: Reply) {
-	const found = choice(reply, "1a", 3).test;
-	if (!found) throw new Error("No Skill Test");
-	return found;
+	return choice(reply, "1a", 3);
 }
 
 /** Makes a plain Choice a Skill Test. */
 function tryInstead(
 	reply: Reply,
 	[id, position]: [string, number],
-	test: { success: string; failure: string; difficulty?: number },
+	{
+		success,
+		failure,
+		difficulty = 10,
+	}: { success: string; failure: string; difficulty?: number },
 ) {
-	const changed = choice(reply, id, position);
-	delete changed.to;
-	changed.test = { skill: "arcana", difficulty: 10, ...test };
+	const { text } = choice(reply, id, position);
+	event(reply, id).choices?.splice(position - 1, 1, {
+		text,
+		skill: "arcana",
+		difficulty,
+		success: { to: success, consequence: "Voilà." },
+		failure: { to: failure, consequence: "Hélas." },
+	});
 }
 
 /** More Events: up to 3 in the second step, then the others in the third. */
@@ -141,7 +148,7 @@ function addEvents(reply: Reply, count: number) {
 		const copied = event(reply, index < 3 ? "2a" : "3a");
 		reply.events.push({ ...structuredClone(copied), id });
 		const links = event(reply, index < 3 ? "1a" : `2-${index - 3}`).choices;
-		links?.push({ text: "Vous hésitez.", to: id });
+		links?.push({ text: "Vous hésitez.", to: id, consequence: "Soit." });
 	}
 }
 
@@ -150,7 +157,11 @@ function lengthen(reply: Reply, count: number) {
 	const ids = Array.from({ length: count }, (_, index) => `long-${index}`);
 	for (const [index, id] of ids.entries()) {
 		const next = ids[index + 1] ?? "4a";
-		const choices = ["4a", "4b", next].map((to) => ({ text: "Oui.", to }));
+		const choices = ["4a", "4b", next].map((to) => ({
+			text: "Oui.",
+			to,
+			consequence: "Soit.",
+		}));
 		reply.events.push({ id, text: "Encore.", choices });
 	}
 	choice(reply, "3a", 1).to = ids[0];
@@ -252,8 +263,12 @@ test.each<[string, (reply: Reply) => void, string]>([
 	[
 		"no Skill Test",
 		(r) => {
-			delete choice(r, "1a", 3).test;
-			choice(r, "1a", 3).to = "2c";
+			const { text } = choice(r, "1a", 3);
+			event(r, "1a").choices?.splice(2, 1, {
+				text,
+				to: "2c",
+				consequence: "Soit.",
+			});
 		},
 		"0 Skill Tests",
 	],
@@ -274,12 +289,12 @@ test.each<[string, (reply: Reply) => void, string]>([
 	],
 	[
 		"a test that leads to one Event either way",
-		(r) => (skillTest(r).failure = "2c"),
+		(r) => (skillTest(r).failure = { to: "2c", consequence: "Hélas." }),
 		"success and failure",
 	],
 	[
 		"a test whose failure leads nowhere",
-		(r) => (skillTest(r).failure = "2z"),
+		(r) => (skillTest(r).failure = { to: "2z", consequence: "Hélas." }),
 		"2z",
 	],
 	[
@@ -293,6 +308,31 @@ test.each<[string, (reply: Reply) => void, string]>([
 	["an Event without text", (r) => delete event(r, "3b").text, "no text"],
 	["a text left to fill in", (r) => (event(r, "3b").text = "..."), "no text"],
 	["a Choice without text", (r) => (choice(r, "3b", 2).text = ""), "no text"],
+	[
+		"a Choice without a consequence",
+		(r) => delete choice(r, "3b", 2).consequence,
+		'Event "3b", Choice 2: "consequence" is missing',
+	],
+	[
+		"a consequence left to fill in",
+		(r) => (choice(r, "3b", 2).consequence = "..."),
+		'"consequence" is missing',
+	],
+	[
+		"a test that does not tell what a success brings",
+		(r) => delete skillTest(r).success?.consequence,
+		'"success.consequence" is missing',
+	],
+	[
+		"a test that does not tell what a failure costs",
+		(r) => (skillTest(r).failure = { to: "2a" }),
+		'"failure.consequence" is missing',
+	],
+	[
+		"a test without a failure",
+		(r) => delete skillTest(r).failure,
+		'"failure.to" is missing',
+	],
 ])("a Chapter with %s is refused", async (_, change, problem) => {
 	const reply = validReply();
 	change(reply);
@@ -312,10 +352,11 @@ test("every problem of a Chapter is found at once", async () => {
 	skillTest(reply).difficulty = 12;
 	choice(reply, "2a", 1).to = "7a";
 	event(reply, "5b").ending = "gloire";
+	delete choice(reply, "3c", 1).consequence;
 
 	await startWith(replyWith(reply));
 
-	for (const problem of ["title", "12", "7a", "gloire"]) {
+	for (const problem of ["title", "12", "7a", "gloire", "consequence"]) {
 		expect(logged()).toContain(problem);
 	}
 });
@@ -387,7 +428,11 @@ test("a Chapter with billions of paths is refused without a wait", async () => {
 		ids.map((id) => ({
 			id,
 			text: "Encore.",
-			choices: steps[step + 1]?.map((to) => ({ text: "Oui.", to })),
+			choices: steps[step + 1]?.map((to) => ({
+				text: "Oui.",
+				to,
+				consequence: "Soit.",
+			})),
 			ending: steps[step + 1] ? undefined : "death",
 		})),
 	);
@@ -404,7 +449,7 @@ test("what the model adds or writes a little differently does no harm", async ()
 		...JSON.parse(JSON.stringify(validReply()).replaceAll('"1a"', "1")),
 	};
 	Object.assign(event(reply, "2a"), { mood: "sombre", ending: null });
-	Object.assign(choice(reply, "2a", 1), { test: null });
+	Object.assign(choice(reply, "2a", 1), { skill: null, success: null });
 	reply.title = "La lanterne d'Oudra";
 	const start = reply.events[0];
 	start.text = "<b>Qui</b> a sonn\u00e9 ?\u0000\r\n\r\n\ud800« Moi ! »";

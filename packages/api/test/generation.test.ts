@@ -39,7 +39,7 @@ function brokenReply(text: string) {
 	const reply = validReply();
 	reply.title = "";
 	const [start] = reply.events;
-	const tested = start?.choices?.[2]?.test;
+	const tested = start?.choices?.[2];
 	if (!start || !tested) throw new Error("No Skill Test");
 	start.text = text;
 	tested.difficulty = 12;
