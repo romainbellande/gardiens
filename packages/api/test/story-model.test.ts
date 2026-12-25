@@ -6,8 +6,14 @@ import { createCharacter, newKey, settled } from "./play";
 import { setupApi } from "./setup";
 
 const API_KEY = "not-a-real-key";
+const PAUSE_MS = 100;
 
-type Request = { path: string; key: string | null; body: unknown };
+type Request = {
+	at: number;
+	path: string;
+	key: string | null;
+	body: unknown;
+};
 
 /** What the provider received, and how it answers. */
 let requests: Request[] = [];
@@ -17,6 +23,7 @@ const provider = Bun.serve({
 	port: 0,
 	fetch: async (request) => {
 		requests.push({
+			at: Date.now(),
 			path: new URL(request.url).pathname,
 			key: request.headers.get("authorization"),
 			body: await request.json(),
@@ -31,7 +38,7 @@ const api = await setupApi({
 		baseUrl: `${provider.url}v1`,
 		model: "conteur",
 		timeoutMs: 300,
-		pauseMs: 0,
+		pauseMs: PAUSE_MS,
 	}),
 });
 
@@ -97,6 +104,7 @@ test("the provider gets the settings and options of the game", async () => {
 
 	expect(requests).toEqual([
 		{
+			at: expect.any(Number),
 			path: "/v1/chat/completions",
 			key: `Bearer ${API_KEY}`,
 			body: expect.objectContaining({
@@ -145,16 +153,39 @@ test("a provider in trouble is asked again", async () => {
 	expect(requests).toHaveLength(3);
 });
 
-test("the provider decides how long to wait before the next attempt", async () => {
-	const startedAt = Date.now();
+/** How long the provider was left alone after each of its answers. */
+const waits = () =>
+	requests.slice(1).map(({ at }, index) => at - (requests[index]?.at ?? 0));
 
-	expect(await statusAfter(refusals([429, { "retry-after": "1" }]))).toBe(
+test("the provider decides how long to wait before the next attempt", async () => {
+	expect(await statusAfter(refusals([429, { "retry-after": "1.5" }]))).toBe(
 		"in_progress",
 	);
 
-	expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1000);
 	expect(requests).toHaveLength(2);
+	expect(waits()[0]).toBeGreaterThanOrEqual(1500);
 });
+
+test.each([
+	"0",
+	"0.01",
+	"-5",
+	"soon",
+	new Date(Date.now() - 60_000).toUTCString(),
+])(
+	"a provider in trouble gets a rest, even when it says %s",
+	async (retryAfter) => {
+		const refusal: [number, Record<string, string>] = [
+			429,
+			{ "retry-after": retryAfter },
+		];
+
+		expect(await statusAfter(refusals(refusal, refusal))).toBe("in_progress");
+
+		expect(requests).toHaveLength(3);
+		expect(Math.min(...waits())).toBeGreaterThanOrEqual(PAUSE_MS);
+	},
+);
 
 test.each(["3600", new Date(Date.now() + 3_600_000).toUTCString()])(
 	"a generation does not wait past its time, until %s",

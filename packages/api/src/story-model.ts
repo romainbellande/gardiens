@@ -48,7 +48,7 @@ type Options = {
 	model: string;
 	/** For one whole reply. */
 	timeoutMs: number;
-	/** Before asking again after a failure, when the provider does not say. */
+	/** Before asking again after a failure. More if the provider wants more. */
 	pauseMs: number;
 };
 
@@ -141,7 +141,7 @@ function explain(error: unknown, pauseMs: number) {
 			`The story model refused: HTTP ${error.status}, code ${error.code}, request ${error.requestID}`,
 			{
 				retryAfterMs: isTemporary(error.status)
-					? (readRetryAfter(error.headers) ?? pauseMs)
+					? Math.max(readRetryAfter(error.headers), pauseMs)
 					: null,
 			},
 		);
@@ -157,12 +157,14 @@ function isTemporary(status: number | undefined) {
 	return !status || status >= 500 || [408, 409, 429].includes(status);
 }
 
-/** In milliseconds, from a number of seconds or a date. */
+/**
+ * In milliseconds, from a number of seconds or a date. Not above 0 when it says
+ * nothing useful, such as a date that is past for our clock.
+ */
 function readRetryAfter(headers: Headers | undefined) {
 	const value = headers?.get("retry-after");
-	if (!value) return null;
-	const delay = /^\d+$/.test(value)
-		? Number(value) * 1000
-		: Date.parse(value) - Date.now();
-	return Number.isNaN(delay) ? null : Math.max(delay, 0);
+	if (!value) return 0;
+	const seconds = Number(value);
+	if (!Number.isNaN(seconds)) return seconds * 1000;
+	return Date.parse(value) - Date.now() || 0;
 }
