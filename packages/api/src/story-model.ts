@@ -62,6 +62,12 @@ const MAX_OUTPUT_TOKENS = 32_000;
  */
 const REASONING_BUDGET = { thinking_token_budget: 6000 };
 
+/**
+ * Below the usual 1, at which some Chapters had a dozen words that do not exist
+ * or do not belong.
+ */
+const TEMPERATURE = 0.7;
+
 export function createStoryModel({
 	apiKey,
 	baseUrl,
@@ -92,6 +98,7 @@ export function createStoryModel({
 					messages,
 					response_format: { type: "json_object" },
 					reasoning_effort: "low",
+					temperature: TEMPERATURE,
 					max_completion_tokens: MAX_OUTPUT_TOKENS,
 					...REASONING_BUDGET,
 					stream: true,
