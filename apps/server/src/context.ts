@@ -3,6 +3,7 @@ import type { Context as HonoContext } from "hono";
 import { lores } from "./lores";
 import { rules } from "./rules";
 import { auth, db } from "./services";
+import { storyModel } from "./story-model";
 
 export type CreateContextOptions = {
 	context: HonoContext;
@@ -19,6 +20,7 @@ export async function createContext({
 		lores,
 		rules,
 		session,
+		storyModel,
 	};
 }
 
