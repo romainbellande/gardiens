@@ -13,6 +13,10 @@
 		"check-types": {
 			"dependsOn": ["^check-types"]
 		},
+		"test": {
+			"cache": false,
+			"passThroughEnv": ["TEST_DATABASE_URL"]
+		},
 		"dev": {
 			"cache": false,
 			"persistent": true
@@ -32,8 +36,11 @@
 			"interactive": true
 		},
 		"db:migrate": {
+			"cache": false
+		},
+		"db:seed": {
 			"cache": false,
-			"interactive": true
+			"passThroughEnv": ["PLAYER_EMAIL", "PLAYER_PASSWORD"]
 		},
 		"db:studio": {
 			"cache": false,
