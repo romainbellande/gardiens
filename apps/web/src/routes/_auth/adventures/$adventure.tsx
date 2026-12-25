@@ -27,6 +27,9 @@ export const Route = createFileRoute("/_auth/adventures/$adventure")({
 	// Always from the server: the story may have moved on in another tab.
 	staleTime: 0,
 	preloadStaleTime: 0,
+	// And never from what the router kept: it would show the story as it was the
+	// first time, until the server answers.
+	gcTime: 0,
 	head: ({ loaderData }) => ({
 		meta: [
 			{
