@@ -138,7 +138,7 @@ function Writing() {
 	);
 }
 
-function Failure({ adventure: { id, character } }: { adventure: Adventure }) {
+function Failure({ adventure: { id } }: { adventure: Adventure }) {
 	const { queryKey } = adventureQuery(id);
 	const retry = useMutation(
 		trpc.adventure.retry.mutationOptions({
@@ -160,9 +160,9 @@ function Failure({ adventure: { id, character } }: { adventure: Adventure }) {
 
 	return (
 		<div className="flex flex-col items-start gap-6">
-			<p className="text-story max-w-measure font-serif wrap-anywhere">
+			<p className="text-story max-w-measure font-serif">
 				Le conteur n’a pas répondu, ou son histoire n’était pas jouable. Votre
-				aventure et {character.name} sont bien enregistrés : vous pouvez
+				aventure et votre personnage sont bien enregistrés : vous pouvez
 				demander un nouveau chapitre.
 			</p>
 			{retry.isError && (
