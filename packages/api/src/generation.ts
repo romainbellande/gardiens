@@ -1,5 +1,7 @@
 import type { Database } from "@gardiens/db";
 import { adventure, chapter } from "@gardiens/db/schema/adventure";
+import { user } from "@gardiens/db/schema/auth";
+import { TRPCError } from "@trpc/server";
 import {
 	and,
 	DrizzleQueryError,
@@ -23,6 +25,12 @@ import type { Lore } from "./lores";
 import { type StoryModel, StoryModelError } from "./story-model";
 
 const MAX_ATTEMPTS = 3;
+
+/**
+ * How many Chapters one Player can have written at the same time. Each one is paid
+ * for, and nothing else limits what a client that runs wild can ask.
+ */
+const MAX_RUNNING = 3;
 
 /** After this long, a generation counts as failed, whatever became of it. */
 const TIME_LIMIT_MS = 5 * 60_000;
@@ -59,6 +67,46 @@ export const statusNow = (
 ): SQL<(typeof adventure.$inferSelect)["status"]> =>
 	sql`case when ${table.status} = 'generating' and ${isOverdue(table)} then 'generation_failed' else ${table.status} end`;
 
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/**
+ * Runs `claim`, which marks an Adventure of this Player as "generating" and returns
+ * it, or undefined when there is nothing to start. Undone with TOO_MANY_REQUESTS
+ * when too many others already are.
+ */
+export async function claimGeneration<Claimed>(
+	db: Database,
+	playerId: string,
+	claim: (tx: Transaction) => Promise<Claimed | undefined>,
+): Promise<Claimed | undefined> {
+	return db.transaction(async (tx) => {
+		// Simultaneous claims of a Player wait for each other, or they would not see
+		// one another in the count.
+		await tx
+			.select({ id: user.id })
+			.from(user)
+			.where(eq(user.id, playerId))
+			.for("no key update");
+		const claimed = await claim(tx);
+		if (!claimed) return;
+
+		const running = await tx.$count(
+			adventure,
+			and(
+				eq(adventure.playerId, playerId),
+				eq(statusNow(adventure), "generating"),
+			),
+		);
+		if (running > MAX_RUNNING) {
+			throw new TRPCError({
+				code: "TOO_MANY_REQUESTS",
+				message: `${MAX_RUNNING} Chapters are already being written`,
+			});
+		}
+		return claimed;
+	});
+}
+
 /**
  * Has the first Chapter of an Adventure written, in the background. The status of
  * the Adventure tells how it went. Never throws, and logs what goes wrong.
@@ -71,26 +119,31 @@ export function startGeneration(services: Services, request: Request): void {
 
 /**
  * Starts a new generation if the last one has failed, and does nothing otherwise.
- * However many ask at the same time, one only succeeds.
+ * However many ask at the same time, one only succeeds. Refused like any other
+ * when the Player has too many running.
  */
 export async function retryGeneration(
 	services: Services,
+	playerId: string,
 	request: Omit<Request, "generation">,
 ): Promise<void> {
-	const [claimed] = await services.db
-		.update(adventure)
-		.set({
-			status: "generating",
-			generation: sql`${adventure.generation} + 1`,
-			generationStartedAt: sql`now()`,
-		})
-		.where(
-			and(
-				eq(adventure.id, request.adventureId),
-				eq(statusNow(adventure), "generation_failed"),
-			),
-		)
-		.returning({ generation: adventure.generation });
+	const claimed = await claimGeneration(services.db, playerId, async (tx) => {
+		const [retried] = await tx
+			.update(adventure)
+			.set({
+				status: "generating",
+				generation: sql`${adventure.generation} + 1`,
+				generationStartedAt: sql`now()`,
+			})
+			.where(
+				and(
+					eq(adventure.id, request.adventureId),
+					eq(statusNow(adventure), "generation_failed"),
+				),
+			)
+			.returning({ generation: adventure.generation });
+		return retried;
+	});
 	if (claimed) startGeneration(services, { ...request, ...claimed });
 }
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import {
 	type StoryMessage,
@@ -305,4 +305,81 @@ test("the Chapter of a new generation is not replaced by an older one", async ()
 
 	expect(ready.chapter?.title).toBe("Le nouveau");
 	expect(await player.adventure.get({ id })).toEqual(ready);
+});
+
+describe("a Player with three Chapters being written", () => {
+	/** Starts one Adventure per key, all at the same time. */
+	async function startAll(count: number) {
+		replies = [() => new Promise(() => {})];
+		const player = await api.signIn();
+		const { id: character } = await createCharacter(player);
+		const orders = Array.from({ length: count }, () => ({
+			key: newKey(),
+			character,
+		}));
+		const results = await Promise.allSettled(
+			orders.map((order) => player.adventure.create(order)),
+		);
+		return { player, character, orders, results };
+	}
+	const refused = { code: "TOO_MANY_REQUESTS" };
+
+	test("cannot start more, even all at once", async () => {
+		const { player, orders, results } = await startAll(20);
+
+		const refusals = results.filter(({ status }) => status === "rejected");
+		expect(refusals).toHaveLength(17);
+		for (const refusal of refusals) {
+			expect(refusal).toMatchObject({ reason: refused });
+		}
+		expect(await player.adventure.list()).toHaveLength(3);
+		await Bun.sleep(100);
+		expect(requests).toHaveLength(3);
+
+		// Asking again for one that started still gives its id.
+		for (const [index, result] of results.entries()) {
+			const order = orders[index];
+			if (result.status === "rejected" || !order) continue;
+			expect(await player.adventure.create(order)).toEqual(result.value);
+		}
+	});
+
+	test("cannot retry a failed one until another ends", async () => {
+		const {
+			player,
+			character: { id: character },
+			id,
+		} = await startAndFail();
+		const { reply, arrives } = lateReply(chapterCalled("Enfin"));
+		replies = [reply];
+		for (let count = 0; count < 3; count++) {
+			await player.adventure.create({ key: newKey(), character });
+		}
+
+		await expect(player.adventure.retry({ id })).rejects.toMatchObject(refused);
+		expect((await player.adventure.get({ id })).status).toBe(
+			"generation_failed",
+		);
+
+		await arrives();
+		await player.adventure.retry({ id });
+		expect((await settled(player, id)).chapter?.title).toBe("Enfin");
+	});
+
+	test("does not keep another Player from starting", async () => {
+		await startAll(3);
+
+		const { results } = await startAll(1);
+
+		expect(results).toMatchObject([{ status: "fulfilled" }]);
+	});
+
+	test("can start again once these are too old to end", async () => {
+		const { player, character } = await startAll(3);
+		await api.minutesPass(5);
+
+		await player.adventure.create({ key: newKey(), character });
+
+		expect(await player.adventure.list()).toHaveLength(4);
+	});
 });

@@ -158,6 +158,8 @@ When a Chapter is refused, the server logs the problems and sends them back to t
 
 A generation has 5 minutes, all attempts and waits included. After that it counts as failed, even if the server stopped in the middle, and what it still brings is dropped. The Player then finds a button to start a new one. The rules are in `packages/api/src/generation.ts`, and the time for one reply is in `apps/server/src/story-model.ts`.
 
+A Player can have three Chapters written at the same time, `MAX_RUNNING` in the same file. The server refuses more until one ends. Nothing limits how many a Player starts in a day, so set a spending limit with the provider if that matters.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.

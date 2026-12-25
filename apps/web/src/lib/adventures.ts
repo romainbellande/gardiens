@@ -57,3 +57,10 @@ export function fetchAdventures() {
 		meta,
 	});
 }
+
+/** Why the server did not start writing a Chapter, and what to do about it. */
+export function explainRefusal(code: string, whatFailed: string) {
+	return code === "TOO_MANY_REQUESTS"
+		? "Plusieurs de vos chapitres s’écrivent déjà. Attendez que l’un d’eux soit prêt, puis réessayez."
+		: `${whatFailed} Réessayez dans un instant.`;
+}
