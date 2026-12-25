@@ -1,4 +1,5 @@
 import { CHAPTER_LIMITS, DIFFICULTIES, OUTCOMES } from "./chapter";
+import { type Frame, showFrame } from "./chapter-frames";
 import type { Character } from "./character";
 import type { Lore } from "./lores";
 import {
@@ -14,76 +15,40 @@ import type { StoryMessage, StoryReply } from "./story-model";
 const { events, choices, destinations, path, endings, skillTests } =
 	CHAPTER_LIMITS;
 
-type Difficulty = (typeof DIFFICULTIES)[number];
-type Outcome = (typeof OUTCOMES)[number];
-/** Where a Choice leads. For a Skill Test: its difficulty, success and failure. */
-type Exit = string | [Difficulty, string, string];
-
-/**
- * Every link of a Chapter. Without them, the model spends its whole reply looking
- * for a graph that follows the rules. Most Endings follow from a single Event, or
- * their text has to cover causes that do not go together.
- */
-const FRAME: Record<string, Exit[] | Outcome> = {
-	"1a": ["2a", "2b", "2c", [10, "2c", "2a"]],
-	"2a": ["3a", "3b", [10, "3a", "3b"]],
-	"2b": ["3a", "3b", "3c"],
-	"2c": ["3b", "3c", [15, "3c", "3b"]],
-	"3a": ["4a", "4b", [10, "4b", "4a"]],
-	"3b": ["4a", "4c", [15, "4a", "4c"]],
-	"3c": ["4b", "4c", [15, "4c", "4b"]],
-	"4a": ["5a", "5b", [15, "5b", "5a"]],
-	"4b": ["5a", "5c", [10, "5a", "5c"]],
-	"4c": ["5b", "5c", [15, "5c", "5b"]],
-	"5a": ["6a", "6b", [15, "6a", "6b"]],
-	"5b": ["6a", "6c", [15, "6a", "6c"]],
-	"5c": ["6d", "6e", [20, "6d", "6e"]],
-	"6a": "victory",
-	"6b": "other",
-	"6c": "death",
-	"6d": "other",
-	"6e": "death",
-};
-
-/**
- * The frame as the JSON to fill in. Given the links alone, the model forgets
- * Choices and fields, or changes where they lead.
- */
-const FRAME_JSON = Object.entries(FRAME)
-	.map(([id, next]) => {
-		const isEnding = typeof next === "string";
-		const choices = isEnding ? [] : next.map(showExit);
-		return `    { "id": "${id}", "ending": ${isEnding ? `"${next}"` : null}, "text": "...", "choices": [${choices.join(",")}${isEnding ? "" : "\n    "}] }`;
-	})
-	.join(",\n");
-
-function showExit(exit: Exit) {
-	if (typeof exit === "string")
-		return `\n      { "text": "...", "to": "${exit}" }`;
-	const [difficulty, success, failure] = exit;
-	return `\n      { "text": "...", "test": { "skill": "...", "difficulty": ${difficulty}, "success": "${success}", "failure": "${failure}" } }`;
-}
-
-const INSTRUCTIONS = `You are the author of a gamebook in the tradition of "The Book Where You Are the Hero". You write one complete Chapter for one reader, in French.
+const writeInstructions = (
+	frame: Frame,
+) => `You are the author of a gamebook in the tradition of "The Book Where You Are the Hero". You write one complete Chapter for one reader, in French.
 
 # The story
 
-- The reader is the hero. Write to them with "vous", in the present tense. The game does not know the hero's gender: unless the backstory shows it, prefer sentences that do not reveal it.
+- The reader is the hero. Every sentence about them, Endings included, says "vous", in the present tense.
 - Write natural, literary French, as a French novelist would, not as a translation. Concrete details, short sentences, no clichés. Use correct accents, « guillemets » and the apostrophe ’. A line of dialogue starts on its own line ("\\n") with « — ». Few comparisons: one per Event at most.
 - The Lore is your only source for the world. Use its main conflict, several of its locations, its NPCs with their goals, both factions, its special rule with its cost, and its clues. Do not contradict it: keep its numbers, its places and who did what.
-- The reader has never seen the Lore. Say who people are and what places are the first time they appear.
-- The Lore holds secrets. Never explain one because you know it. Show clues, and let the reader find the truth late, only on the paths that earn it.
+- The reader has never seen the Lore. Say in a few words who people are and what places are, in each Event where a path may meet them for the first time.
 - The hero's race, class, background and backstory must change what happens, and not only be mentioned. Tie something precise from the backstory to the conflict of the Lore, and let some Choices be possible because of who the hero is.
+- Is the hero a man or a woman? Only a pronoun, an agreement or a word of the backstory can tell, never the name or the class. Keep to it everywhere. If there is none, no word of the Chapter tells either, not even what others call the hero: « la fatigue vous gagne », not « vous êtes épuisé ».
 - An Event has 90 to 170 words, in 2 to 4 paragraphs separated by a blank line ("\\n\\n"). It ends on a situation that calls for a decision.
-- An Ending has 100 to 180 words. It tells one precise outcome, for the reader and for the people of the Lore. It never lists what could have happened ("si vous avez…", "ou bien vous avez…"): the Choices that lead to it have the same consequence, and it starts from that consequence.
+- An Ending has 100 to 180 words, and tells one precise outcome, for the reader and for the people of the Lore.
+
+# The mystery
+
+- The Lore has a mystery. Its answer is written in the "victory" Endings and nowhere else: these reveal it, starting from the clue that their Choice acted on. They do not list the others: the reader may not have met them.
+- In every other Event, and in every Choice, clues are only things that the hero sees, hears or reads. Nobody explains them or puts them together. The hero may act on them without knowing the answer: a Choice then names the clue and what the hero does with it, never the person or the fact it points to.
+
+# From one Event to the next
+
+- "purpose" is what an Event is for in this Chapter. Give it a place, people and facts of the Lore. It is a note for you: the reader never sees it.
+- "from" lists every way into an Event. Its text starts just after them. With a single way in, its first sentence shows what that Choice brought. With several, start with what they all share, usually the place the hero has reached.
+- An Event only relies on what every path to it has told: the objects the hero holds, the people they have met, the facts they have learnt. It introduces the rest again, and never covers several cases ("ou bien", "si vous avez").
 
 # Choices
 
-- A Choice is one sentence of at most 20 words that says what the hero does: « Vous suivez la passeuse dans la brume. »
+- A Choice is one sentence of at most 20 words that says what the hero does: « Vous suivez le berger jusqu’au col. » It does not tell the result.
+- "where" is a note, written before the Choice: in 2 to 6 words, the place of the Event it leads to. For a Skill Test, the place on success, then on failure. The Choice sets out for that place, and no other.
+- "hint" is a note that some Choices have. Follow it.
+- A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. An object must be in the hero's hands or within reach there.
 - The Choices of an Event are real alternatives, with different intentions, risks or values. None is obviously right or useless.
-- A Choice starts something that brings the hero to the place or the situation of its Event. Look at that Event in your plan before you write the Choice. A Choice to help someone go home does not lead to the opposite end of the valley.
-- A Choice never tells its result. It only names people, objects and facts that the reader has already read about on every path to it: the answer to the mystery of the Lore is not offered to a hero who may not have found it. Let such a Choice name the clue instead, and the Ending reveal the answer.
-- A Skill Test is a Choice whose success is uncertain. Its sentence says what the hero attempts. Failure costs something and opens another way: it never stops the story.
+- A Skill Test is a Choice whose success is uncertain. Its sentence says what the hero attempts. Failure costs something, which its Event shows.
 - Difficulty: ${DIFFICULTIES.join(", ")}, for very easy, easy, medium and hard. Vary the skills. Offer some that the hero masters and some that they do not.
 - Never write about dice, difficulty, modifiers, levels, skills or Event numbers in the story or in the Choices.
 
@@ -98,9 +63,7 @@ The server rejects the Chapter if one of these rules is broken:
 - At least ${endings.min} Endings, each with its outcome: ${OUTCOMES.join(", ")}.
 - At least ${skillTests.min} Skill Test. Its success and its failure lead to different Events.
 
-The JSON to fill in, below, already keeps all of them, so spend your effort on the story. The number in an id is the step of the story. Two Choices of an Event may lead to the same place, for different reasons.
-
-Several paths meet at the same Event, and the reader comes to it from any of them. Its first sentence tells how the hero gets there from the place before, in words that fit every Choice that leads to it. After that, an Event only relies on what is true on every path that leads there, and never says "si vous l'avez" to cover several cases. Each step should happen at one moment of the story, its Events being different places or situations. Never assume that the reader has met someone, holds an item or knows a fact unless every path gives it. When in doubt, introduce it again in a few words.
+The JSON to fill in, below, already keeps all of them, so spend your effort on the story.
 
 # Reply
 
@@ -108,29 +71,32 @@ Reply with this JSON object, filled in, and nothing else:
 
 {
   "plan": [
-    "1a: place and situation / 2a: what the hero does to get there / 2b: ... / 2c: ...",
-    "6a: every Choice and test result that leads here / the one result they share"
+    "hero: the word of the backstory that shows a man or a woman, or none / what ties them to the conflict",
+    "answer: the answer to the mystery, for the victory Endings only",
+    "1a: place, people, what happens",
+    "2a: ..."
   ],
   "title": "...",
-  "start": "1a",
+  "start": "${Object.keys(frame)[0]}",
   "events": [
-${FRAME_JSON}
+${showFrame(frame)}
   ]
 }
 
-- Keep every Event and every Choice, in this order, with its id, its "ending", its "to", its "success" and its "failure" exactly as they are. Add none, remove none.
+- Keep every Event and every Choice, in this order, with its id, "purpose", "from", "ending", "to", "success", "failure" and "hint" exactly as they are. Add none, remove none.
 - Replace every "..." with a text, plain, without Markdown or HTML. The title has 2 to 6 words. It comes from this hero's own story, and gives nothing away.
 - "skill" is one of: ${SKILL_KEYS.join(", ")}.
 - "difficulty" may change to suit what the hero attempts, but only to ${DIFFICULTIES.join(", ")}. No other number exists.
-- "plan" has one short line per Event, as shown. It is the only place to plan or draft: do not do it before you reply. An Event of step 6 follows from the very Choices that lead to it: a hero who opens the sluices does not read an Ending where they stayed closed. When a plain Choice and a failed Skill Test share an Ending, choose them so that both bring the same result, and tell that result without saying which one the hero took. Settle that in the plan, then write each Event once, following it.`;
+- "plan" has the two lines above, then one short line per Event. It is the only place to plan or draft: do not do it before you reply. Then write each Event once, following it.`;
 
 /** What the story model needs to write the first Chapter of an Adventure. */
 export function writeChapterPrompt(
 	lore: Lore,
 	character: Character,
+	frame: Frame,
 ): StoryMessage[] {
 	return [
-		{ role: "system", content: INSTRUCTIONS },
+		{ role: "system", content: writeInstructions(frame) },
 		{
 			role: "user",
 			content: `# Lore: ${lore.title}

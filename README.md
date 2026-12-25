@@ -138,10 +138,11 @@ Starting an Adventure has its first Chapter written by a language model, in the 
 The full Lore, the Character's sheet, name and backstory are sent to that provider. The Player's account is not.
 
 - `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply.
-- `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame of 18 Events to fill, which keeps every rule.
+- `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame to fill in, which keeps every rule.
+- `packages/api/src/chapter-frames.ts` holds the frames: every Event with its purpose and its links. Their shapes differ (18 to 20 Events, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame.
 - `packages/api/src/chapter.ts` holds the size limits of a Chapter, `CHAPTER_LIMITS`, and refuses a Chapter that breaks a rule, with the list of every problem.
 
-A test fails when the frame no longer respects the limits. Tune both together.
+A test fills in every frame and fails when one no longer respects the limits. Tune both together. A new frame only has to join the list.
 
 When a Chapter is refused, the server logs the problems and sends them back to the model with the Chapter, to correct it. A generation makes up to three attempts. A reply that never comes is a failed attempt too: the server waits before the next one, for as long as the provider's `Retry-After` header says or 15 seconds. It does not repeat a request that the provider will always refuse, for example with a wrong key.
 
