@@ -7,6 +7,7 @@ import { z } from "zod";
 export const creationKeySchema = z.hex().length(32);
 
 export function newCreationKey() {
+	// Not `crypto.randomUUID`, which browsers only offer over HTTPS.
 	return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
 		byte.toString(16).padStart(2, "0"),
 	).join("");
