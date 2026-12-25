@@ -14,6 +14,10 @@ export const relations = {
 				from: r.adventure.id,
 				to: r.chapter.adventureId,
 			}),
+			turns: r.many.turn({
+				from: r.adventure.id,
+				to: r.turn.adventureId,
+			}),
 		},
 	})),
 	...schema.authRelations,
