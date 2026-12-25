@@ -1,32 +1,27 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useMatch } from "@tanstack/react-router";
 
 import { ModeToggle } from "./mode-toggle";
 import UserMenu from "./user-menu";
 
 export default function Header() {
-	const links = [
-		{ to: "/", label: "Home" },
-		{ to: "/dashboard", label: "Dashboard" },
-	] as const;
+	// Only pages that need a session know the Player.
+	const player = useMatch({ from: "/_auth", shouldThrow: false })?.context
+		.player;
 
 	return (
-		<div>
-			<div className="flex flex-row items-center justify-between px-2 py-1">
-				<nav className="flex gap-4 text-lg">
-					{links.map(({ to, label }) => {
-						return (
-							<Link key={to} to={to}>
-								{label}
-							</Link>
-						);
-					})}
-				</nav>
+		<header className="border-b">
+			<div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-3">
+				<Link
+					to="/"
+					className="font-heading focus-visible:ring-ring text-xl font-semibold tracking-tight outline-none focus-visible:ring-2"
+				>
+					Gardiens
+				</Link>
 				<div className="flex items-center gap-2">
 					<ModeToggle />
-					<UserMenu />
+					{player && <UserMenu email={player.email} />}
 				</div>
 			</div>
-			<hr />
-		</div>
+		</header>
 	);
 }

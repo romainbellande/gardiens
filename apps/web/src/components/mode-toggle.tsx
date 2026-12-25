@@ -2,7 +2,8 @@ import { Button } from "@gardiens/ui/components/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuItem,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@gardiens/ui/components/dropdown-menu";
 import { Moon, Sun } from "lucide-react";
@@ -10,25 +11,24 @@ import { Moon, Sun } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 
 export function ModeToggle() {
-	const { setTheme } = useTheme();
+	const { theme, setTheme } = useTheme();
 
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger render={<Button variant="outline" size="icon" />}>
-				<Sun className="h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90" />
-				<Moon className="absolute h-[1.2rem] w-[1.2rem] scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0" />
-				<span className="sr-only">Toggle theme</span>
+			<DropdownMenuTrigger
+				render={
+					<Button variant="ghost" size="icon" aria-label="Changer de thème" />
+				}
+			>
+				<Sun aria-hidden className="size-5 dark:hidden" />
+				<Moon aria-hidden className="hidden size-5 dark:block" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end">
-				<DropdownMenuItem onClick={() => setTheme("light")}>
-					Light
-				</DropdownMenuItem>
-				<DropdownMenuItem onClick={() => setTheme("dark")}>
-					Dark
-				</DropdownMenuItem>
-				<DropdownMenuItem onClick={() => setTheme("system")}>
-					System
-				</DropdownMenuItem>
+			<DropdownMenuContent align="end" className="w-40">
+				<DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+					<DropdownMenuRadioItem value="light">Clair</DropdownMenuRadioItem>
+					<DropdownMenuRadioItem value="dark">Sombre</DropdownMenuRadioItem>
+					<DropdownMenuRadioItem value="system">Système</DropdownMenuRadioItem>
+				</DropdownMenuRadioGroup>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

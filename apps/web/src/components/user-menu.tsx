@@ -5,56 +5,39 @@ import {
 	DropdownMenuGroup,
 	DropdownMenuItem,
 	DropdownMenuLabel,
-	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@gardiens/ui/components/dropdown-menu";
-import { Skeleton } from "@gardiens/ui/components/skeleton";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
+import { UserRound } from "lucide-react";
+import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
+import { markSignedOut } from "@/lib/session";
 
-export default function UserMenu() {
+export default function UserMenu({ email }: { email: string }) {
 	const navigate = useNavigate();
-	const { data: session, isPending } = authClient.useSession();
 
-	if (isPending) {
-		return <Skeleton className="h-9 w-24" />;
-	}
-
-	if (!session) {
-		return (
-			<Link to="/login">
-				<Button variant="outline">Sign In</Button>
-			</Link>
-		);
+	async function signOut() {
+		const { error } = await authClient.signOut();
+		if (error) {
+			toast.error("La déconnexion a échoué. Réessayez.");
+			return;
+		}
+		markSignedOut();
+		await navigate({ to: "/login" });
 	}
 
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger render={<Button variant="outline" />}>
-				{session.user.name}
+			<DropdownMenuTrigger
+				render={<Button variant="ghost" size="icon" aria-label="Mon compte" />}
+			>
+				<UserRound aria-hidden className="size-5" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent className="bg-card">
+			<DropdownMenuContent align="end" className="w-auto max-w-72">
 				<DropdownMenuGroup>
-					<DropdownMenuLabel>My Account</DropdownMenuLabel>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem>{session.user.email}</DropdownMenuItem>
-					<DropdownMenuItem
-						variant="destructive"
-						onClick={() => {
-							authClient.signOut({
-								fetchOptions: {
-									onSuccess: () => {
-										navigate({
-											to: "/",
-										});
-									},
-								},
-							});
-						}}
-					>
-						Sign Out
-					</DropdownMenuItem>
+					<DropdownMenuLabel className="break-words">{email}</DropdownMenuLabel>
+					<DropdownMenuItem onClick={signOut}>Se déconnecter</DropdownMenuItem>
 				</DropdownMenuGroup>
 			</DropdownMenuContent>
 		</DropdownMenu>

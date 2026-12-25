@@ -1,20 +1,17 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { authClient } from "@/lib/auth-client";
+import { fetchPlayer } from "@/lib/session";
 
+/** Every page below this route needs a signed-in Player. */
 export const Route = createFileRoute("/_auth")({
-	component: AuthLayout,
-	beforeLoad: async () => {
-		const session = await authClient.getSession();
-		if (!session.data) {
+	beforeLoad: async ({ location }) => {
+		const player = await fetchPlayer();
+		if (!player) {
 			throw redirect({
 				to: "/login",
+				search: location.href === "/" ? {} : { redirect: location.href },
 			});
 		}
-		return { session };
+		return { player };
 	},
 });
-
-function AuthLayout() {
-	return <Outlet />;
-}
