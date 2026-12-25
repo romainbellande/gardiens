@@ -13,8 +13,7 @@
 		"@better-auth/drizzle-adapter": "1.7.30",
 		"@gardiens/db": "workspace:*",
 		"better-auth": "catalog:",
-		"drizzle-orm": "catalog:",
-		"zod": "catalog:"
+		"drizzle-orm": "catalog:"
 	},
 	"devDependencies": {
 		"@gardiens/config": "workspace:*",
