@@ -35,7 +35,15 @@ export const adventure = pgTable(
 		characterId: text("character_id")
 			.notNull()
 			.references(() => character.id, { onDelete: "cascade" }),
+		/** As last saved: a generation that never ended is still "generating" here. */
 		status: adventureStatus("status").default("generating").notNull(),
+		/** Which generation is the current one, from 1. Only that one may save its end. */
+		generation: integer("generation").default(1).notNull(),
+		generationStartedAt: timestamp("generation_started_at", {
+			withTimezone: true,
+		})
+			.defaultNow()
+			.notNull(),
 		/** Id, within the Chapter, of the Event the Player is reading. Null until there is a Chapter. */
 		currentEvent: text("current_event"),
 		/** Chosen by the client, so that asking twice does not start two Adventures. */

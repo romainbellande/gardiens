@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c3a6b036-54e3-4b7d-8592-6ea1442322fd",
+  "prevIds": [
+    "017ec53e-3652-4961-8a5b-122a76594496"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "adventure",
+        "generation"
+      ],
+      "writes": [
+        "s|col|public.adventure.generation",
+        "n|col|public.adventure.generation",
+        "e|col|public.adventure.generation"
+      ],
+      "reads": [
+        "n|tbl|public.adventure",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "adventure",
+        "generation_started_at"
+      ],
+      "writes": [
+        "s|col|public.adventure.generation_started_at",
+        "n|col|public.adventure.generation_started_at",
+        "e|col|public.adventure.generation_started_at"
+      ],
+      "reads": [
+        "n|tbl|public.adventure",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "generation",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "generation_started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
