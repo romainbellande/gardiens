@@ -1,3 +1,5 @@
+import type { HistoryState, RouterHistory } from "@tanstack/react-router";
+
 import {
 	type CharacterDraft,
 	checkIdentity,
@@ -31,6 +33,41 @@ export function listSteps(questions: StoryQuestion[]): Step[] {
 			? questions.map((question) => ({ name: question.key, section, question }))
 			: [{ name: section, section }],
 	);
+}
+
+declare module "@tanstack/react-router" {
+	interface HistoryState {
+		/** On a step of the creation: index, in the history, of the one it began on. */
+		creationStart?: number;
+	}
+}
+
+type EntryState = RouterHistory["location"]["state"];
+
+/** The `state` of every link from one step to another, for `returnToStart`. */
+export const keepStart = (state: EntryState): HistoryState => ({
+	creationStart: startOf(state),
+});
+
+const startOf = ({ creationStart, __TSR_index }: EntryState) =>
+	creationStart ?? __TSR_index;
+
+/**
+ * Goes back to the first step in the history, for the page that follows the creation
+ * to replace it. The steps lead nowhere once the draft is gone, and the browser's
+ * Back would have to go through them all.
+ */
+export async function returnToStart(history: RouterHistory) {
+	const { state } = history.location;
+	const offset = startOf(state) - state.__TSR_index;
+	if (offset === 0) return;
+	await new Promise<void>((resolve) => {
+		const unsubscribe = history.subscribe(() => {
+			unsubscribe();
+			resolve();
+		});
+		history.go(offset);
+	});
 }
 
 /** Whether the Player has nothing left to do on this step. */

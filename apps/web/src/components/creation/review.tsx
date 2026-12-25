@@ -4,10 +4,10 @@ import { Button } from "@gardiens/ui/components/button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterInputs } from "@trpc/server";
-import { useRef } from "react";
 
 import { CharacterSheet, sortSkills } from "@/components/character-sheet";
 import { RULES_QUERY, RulesAnswer } from "@/components/rules-answer";
+import { keepStart } from "@/lib/character-steps";
 import { formatList } from "@/lib/format";
 import { trpc } from "@/utils/trpc";
 
@@ -29,15 +29,9 @@ export function Review({
 		...trpc.character.previewSheet.queryOptions(picks),
 		...RULES_QUERY,
 	});
-	// The button is disabled too late for two clicks in a row, which would create
-	// two Characters.
-	const isRequested = useRef(false);
 	const creation = useMutation(
 		trpc.character.create.mutationOptions({
 			onSuccess: ({ id }) => onCreated(id),
-			onError: () => {
-				isRequested.current = false;
-			},
 		}),
 	);
 
@@ -81,6 +75,7 @@ export function Review({
 								to="/adventures/new/$lore/character/$step"
 								params={{ lore: picks.lore, step }}
 								search={{ revise: step }}
+								state={keepStart}
 								aria-label={`Modifier : ${label}`}
 								className="text-primary focus-visible:ring-ring py-1 underline underline-offset-4 outline-none focus-visible:ring-2"
 							>
@@ -112,11 +107,7 @@ export function Review({
 							)}
 							<Button
 								size="lg"
-								onClick={() => {
-									if (isRequested.current) return;
-									isRequested.current = true;
-									creation.mutate(character);
-								}}
+								onClick={() => creation.mutate(character)}
 								// Still disabled once created, until the next page shows.
 								disabled={creation.isPending || creation.isSuccess}
 								focusableWhenDisabled

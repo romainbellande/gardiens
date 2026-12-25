@@ -5,6 +5,7 @@ import {
 	Link,
 	notFound,
 	redirect,
+	useRouter,
 } from "@tanstack/react-router";
 import { useState } from "react";
 import z from "zod";
@@ -16,8 +17,10 @@ import { SkillsForm } from "@/components/creation/skills-form";
 import { clearDraft, readDraft, updateDraft } from "@/lib/character-draft";
 import {
 	isDone,
+	keepStart,
 	listSteps,
 	neighbourOf,
+	returnToStart,
 	SECTIONS,
 	type Section,
 	type Step,
@@ -79,6 +82,7 @@ export const Route = createFileRoute(
 				to: "/adventures/new/$lore/character/$step",
 				params: { lore: lore.slug, step: missing.name },
 				search: deps,
+				state: keepStart,
 				replace: true,
 			});
 		}
@@ -176,6 +180,7 @@ function StepBody() {
 	const { lore, steps, step, revised, ...loaded } = Route.useLoaderData();
 	const { player } = Route.useRouteContext();
 	const navigate = Route.useNavigate();
+	const { history } = useRouter();
 	// Where the buttons lead depends on what the Player picks on this very step.
 	const [draft, setDraft] = useState(loaded.draft);
 
@@ -189,6 +194,7 @@ function StepBody() {
 			to="."
 			params={{ lore: lore.slug, step: previous.name }}
 			search
+			state={keepStart}
 			className={cn(buttonVariants({ variant: "outline" }))}
 		>
 			Revenir
@@ -206,6 +212,7 @@ function StepBody() {
 				navigate({
 					params: { lore: lore.slug, step: next.name },
 					search: true,
+					state: keepStart,
 				});
 		},
 		actions: (
@@ -251,6 +258,7 @@ function StepBody() {
 						steps.find(({ section }) => section === "story")?.name ?? ""
 					}
 					onCreated={async (character) => {
+						await returnToStart(history);
 						await navigate({
 							to: "/adventures/new/$lore/with/$character",
 							params: { lore: lore.slug, character },
