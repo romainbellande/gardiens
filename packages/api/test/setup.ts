@@ -7,6 +7,8 @@ import type { CallTool } from "../src/dnd-mcp";
 import { loadLores } from "../src/lores";
 import { appRouter } from "../src/routers/index";
 import { createRules } from "../src/rules";
+import type { StoryModel } from "../src/story-model";
+import { validReply } from "./chapters";
 import { recordedDndMcp } from "./recorded-dnd-mcp";
 
 const AUTH_CONFIG = {
@@ -22,7 +24,15 @@ type Options = {
 	loresFolder?: string;
 	/** The rules service. Answers recorded from the real one by default. */
 	dndMcp?: CallTool;
+	/** Writes the same valid Chapter every time by default. */
+	storyModel?: StoryModel;
 };
+
+/** A story model that wrote this. */
+export function replyWith(reply: unknown): StoryModel {
+	const text = typeof reply === "string" ? reply : JSON.stringify(reply);
+	return async () => ({ text, isCutOff: false });
+}
 
 /**
  * The game's API as its clients see it, called in-process on a real Postgres.
@@ -33,6 +43,7 @@ type Options = {
 export async function setupApi({
 	loresFolder = SMALL_LORES,
 	dndMcp = recordedDndMcp,
+	storyModel = replyWith(validReply()),
 }: Options = {}) {
 	const lores = loadLores(loresFolder);
 	const rules = createRules(dndMcp);
@@ -41,7 +52,7 @@ export async function setupApi({
 	const auth = createAuth(AUTH_CONFIG, db);
 
 	const callAs = (session: Session | null) =>
-		appRouter.createCaller({ db, session, lores, rules });
+		appRouter.createCaller({ db, session, lores, rules, storyModel });
 
 	return {
 		/** A caller without a session. */
