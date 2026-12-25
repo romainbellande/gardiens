@@ -13,6 +13,7 @@ import { Play } from "@/components/play/play";
 import {
 	type Adventure,
 	adventureQuery,
+	explainRefusal,
 	fetchAdventure,
 } from "@/lib/adventures";
 import { queryClient, trpc } from "@/utils/trpc";
@@ -171,7 +172,10 @@ function Failure({ adventure: { id } }: { adventure: Adventure }) {
 			{retry.isError && (
 				<p role="alert" className="text-destructive max-w-measure">
 					{retry.error.data
-						? "L’écriture n’a pas pu reprendre. Réessayez dans un instant."
+						? explainRefusal(
+								retry.error.data.code,
+								"L’écriture n’a pas pu reprendre.",
+							)
 						: "Le serveur n’a pas répondu. Vérifiez votre connexion, puis réessayez."}
 				</p>
 			)}

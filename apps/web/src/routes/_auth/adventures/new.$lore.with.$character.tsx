@@ -6,6 +6,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Backstory, CharacterSheet } from "@/components/character-sheet";
+import { explainRefusal } from "@/lib/adventures";
 import { describeCharacter, fetchCharacter } from "@/lib/characters";
 import { fetchLores } from "@/lib/lores";
 import { trpc } from "@/utils/trpc";
@@ -80,7 +81,10 @@ function Start({ character }: { character: Character }) {
 			{start.isError && (
 				<p role="alert" className="text-destructive max-w-measure">
 					{start.error.data
-						? "Votre aventure n’a pas pu commencer. Réessayez dans un instant."
+						? explainRefusal(
+								start.error.data.code,
+								"Votre aventure n’a pas pu commencer.",
+							)
 						: "Le serveur n’a pas répondu, et votre aventure a peut-être déjà commencé. Vérifiez votre connexion, puis réessayez : elle ne commencera pas deux fois."}
 				</p>
 			)}
