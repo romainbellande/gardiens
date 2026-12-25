@@ -43,7 +43,7 @@ Une flamme les tient à distance de la ville : le Grand Cierge, qui brûle au s
 
 ### Antagoniste : Ysoline Carve, intendante de la Digue
 
-Soixante ans, droite, la voix douce, des gants gris qu’elle ne retire jamais en public. Elle était l’ingénieure du barrage. C’est elle qui l’a fermé, une nuit, sur un village encore habité. Elle a sauvé trois mille affamés et noyé deux cent douze personnes ; elle a refait ce calcul chaque soir pendant vingt ans et il est toujours juste. Ce qu’elle ne supporte pas, c’est que quelqu’un s’en souvienne.
+Soixante ans, droite, la voix douce, des gants gris qu’elle ne retire jamais en public. Elle était l’ingénieure du barrage. C’est elle qui l’a fermé, une nuit, sur un village encore habité. La ville pleure deux cent douze noyés, un par habitant du village. Ysoline, elle, dit « deux cent onze », et change de sujet si on la reprend. Trois mille affamés sauvés, deux cent onze morts : elle a refait ce calcul chaque soir pendant vingt ans et il est toujours juste. Ce qu’elle ne supporte pas, c’est que quelqu’un s’en souvienne.
 
 Son plan s’appelle la Fonte. À l’aube, sous prétexte d’hommage, chaque habitant confiera au Grand Cierge tout ce qu’il sait de Combe-Vive. Une fois ces souvenirs brûlés, plus personne ne saura que le village a existé. Ysoline est persuadée que des morts oubliés de tous cessent de marcher. Elle ne ment pas sur ce point : elle se trompe.
 
@@ -295,7 +295,7 @@ Montée au clocher, Aude a tiré la corde jusqu’à s’en brûler les paumes, 
 
 La question des Rendus n’est donc ni une accusation ni un délire. Avant de mourir, ils ont entendu quelqu’un frapper pour les sauver. Ils cherchent cette personne, parce qu’ils ignorent si elle a survécu. « Qui a sonné ? » a une seule bonne réponse : « Aude Merisier. »
 
-Le lecteur attentif peut la trouver seul, en rapprochant le registre, les paumes de Rive, le rythme de ses coups, les marques de poings et le nom qui manque parmi les morts. Le récit ne la donne jamais trop tôt : il montre les indices et laisse une occasion d’agir.
+Le lecteur attentif peut la trouver seul, en rapprochant le registre, les paumes de Rive, le rythme de ses coups, les marques de poings, le chiffre d’Ysoline et le nom qui manque parmi les morts. Le récit ne la donne jamais trop tôt : il montre les indices et laisse une occasion d’agir.
 
 Ce que cette vérité change :
 
