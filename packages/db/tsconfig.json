@@ -1,6 +1,6 @@
 {
-  "extends": "@gardiens/config/tsconfig.base.json",
-  "compilerOptions": {
-    "noEmit": true
-  }
+	"extends": "@gardiens/config/tsconfig.base.json",
+	"compilerOptions": {
+		"noEmit": true
+	}
 }
