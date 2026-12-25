@@ -53,6 +53,7 @@ app.get("/", (c) => {
 });
 
 export default {
+	port: ENV.PORT,
 	fetch: app.fetch,
 	// Bun drops a connection that stays silent for 10 seconds, but the rules
 	// service may take longer, starting it included.
