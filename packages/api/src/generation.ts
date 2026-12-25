@@ -150,7 +150,7 @@ async function write(
 			messages = [...prompt, ...writeRepairPrompt(reply, result)];
 		} catch (error) {
 			if (!(error instanceof StoryModelError)) throw error;
-			log(request, failed, error);
+			log(request, `${failed}. ${error.message}`, error.cause);
 			if (error.retryAfterMs === null) return null;
 			pause = error.retryAfterMs;
 		}
