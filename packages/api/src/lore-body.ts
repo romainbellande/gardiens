@@ -145,9 +145,8 @@ function checkSections(parent: Section, rules: SectionRule[]): string[] {
 		const { min = 1 } = rule;
 		const { max = min } = rule;
 		if (found.length < min || found.length > max) {
-			const count = min === max ? `${min}` : `${min} to ${max}`;
 			problems.push(
-				`needs ${count} "${"#".repeat(depth)} ${rule.heading}"${where}, found ${found.length}`,
+				`needs ${formatCount(min, max)} "${"#".repeat(depth)} ${rule.heading}"${where}, found ${found.length}`,
 			);
 		}
 		const names = new Set<string>();
@@ -168,6 +167,13 @@ function checkSections(parent: Section, rules: SectionRule[]): string[] {
 		problems.push(`unexpected heading "${section.source}"${where}`);
 	}
 	return problems;
+}
+
+function formatCount(min: number, max: number) {
+	if (min === max) return `${min}`;
+	return max === Number.POSITIVE_INFINITY
+		? `at least ${min}`
+		: `${min} to ${max}`;
 }
 
 function checkSection(section: Section, rule: SectionRule, where: string) {
