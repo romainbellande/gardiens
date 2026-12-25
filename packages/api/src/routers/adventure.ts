@@ -1,6 +1,6 @@
 import { adventure, turn } from "@gardiens/db/schema/adventure";
 import { TRPCError } from "@trpc/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { type Chapter, chapterSchema } from "../chapter";
@@ -102,16 +102,30 @@ export const adventureRouter = router({
 		const adventures = await ctx.db.query.adventure.findMany({
 			where: { playerId: ctx.session.user.id },
 			orderBy: { createdAt: "desc" },
-			with: { character: true },
+			with: {
+				character: true,
+				chapters: {
+					columns: {},
+					where: { number: 1 },
+					// Without the rest of the document, which is long and secret.
+					extras: {
+						title: ({ document }) => sql<string>`${document} ->> 'title'`,
+					},
+				},
+			},
 			extras: { statusNow },
 		});
-		return adventures.map(({ id, statusNow, lore, character, createdAt }) => ({
-			id,
-			status: statusNow,
-			lore: describeLore(ctx.lores, lore),
-			character: heroSchema.parse(character),
-			createdAt,
-		}));
+		return adventures.map(
+			({ id, statusNow, lore, character, chapters, createdAt }) => ({
+				id,
+				status: statusNow,
+				lore: describeLore(ctx.lores, lore),
+				/** Of the Chapter, or null until there is one. */
+				title: chapters[0]?.title ?? null,
+				character: heroSchema.parse(character),
+				createdAt,
+			}),
+		);
 	}),
 
 	/**

@@ -48,13 +48,16 @@ function HomePage() {
 				</Link>
 			</div>
 			<ul className="flex flex-col gap-4">
-				{adventures.map(({ id, status, lore, character, createdAt }) => (
+				{adventures.map(({ id, status, lore, title, character, createdAt }) => (
 					<li
 						key={id}
 						className="bg-card flex flex-col items-start gap-4 border p-5 sm:flex-row sm:items-center sm:justify-between"
 					>
 						<div className="flex flex-col gap-1">
-							<h2 className="text-xl font-medium">{lore.title}</h2>
+							<h2 className="text-xl font-medium wrap-anywhere">
+								{title ?? lore.title}
+							</h2>
+							{title && <p className="font-heading">{lore.title}</p>}
 							<p className="wrap-anywhere">
 								{character.name}{" "}
 								<span className="text-muted-foreground">
@@ -70,7 +73,7 @@ function HomePage() {
 								)}
 							>
 								<span className="sr-only">
-									{lore.title}, {character.name} :{" "}
+									{title ?? lore.title}, {character.name} :{" "}
 								</span>
 								{STATUSES[status].label}
 							</p>
@@ -86,7 +89,7 @@ function HomePage() {
 									variant: status === "in_progress" ? "default" : "outline",
 								}),
 							)}
-							aria-label={`${STATUSES[status].action} : ${lore.title}, avec ${character.name}`}
+							aria-label={`${STATUSES[status].action} : ${title ?? lore.title}, avec ${character.name}`}
 						>
 							{STATUSES[status].action}
 						</Link>
