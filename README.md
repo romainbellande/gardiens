@@ -48,6 +48,8 @@ This project uses PostgreSQL with Drizzle ORM. Tables are created by the migrati
    MODEL_API_KEY=        # key of the story model, see "Story model"
    ```
 
+   The web app expects the server at `http://localhost:3000`. If yours is elsewhere, set `VITE_SERVER_URL` in `apps/web/.env`.
+
 4. Create the tables, then the Player account:
 
    ```bash
@@ -65,7 +67,9 @@ This project uses PostgreSQL with Drizzle ORM. Tables are created by the migrati
 
 ### The Player account
 
-Registration is closed: the server refuses sign-up requests, and `bun run db:seed` is the only way to create an account. It reads `PLAYER_EMAIL` and `PLAYER_PASSWORD`, which only this command needs, so the server starts without them.
+Registration is closed: the server refuses sign-up requests, and `bun run db:seed` is the only way to create an account. It reads `PLAYER_EMAIL` and `PLAYER_PASSWORD`, which only this command needs.
+
+The `dev` and `start` scripts of the server leave both variables out, with `_VARLOCK_FILTER`. Keep that filter if you start the server in another way: Varlock blocks any answer that contains a sensitive value, so with these variables loaded nobody can sign in.
 
 The command is safe to repeat. If the account exists, nothing changes, its password included. To add another Player, run it again with another email.
 
@@ -77,6 +81,12 @@ bun run dev
 
 Open [http://localhost:3001](http://localhost:3001) in your browser and sign in with the seeded account.
 The API is running at [http://localhost:3000](http://localhost:3000).
+
+### Production build
+
+`bun run build`, then `bun run start` in `apps/server`, which sets `NODE_ENV=production`. The web app is the static files of `apps/web/dist`. The address of the server is written into them, so set `VITE_SERVER_URL` before the build.
+
+Only a production server limits sign-in attempts, to 3 in 10 seconds for one address. That address comes from the `X-Forwarded-For` header, and all visitors share one count without it. Before you open the server to the internet, put it behind a proxy that sets this header itself, or a stranger can get around the limit or lock the Player out. See Better Auth's `advanced.ipAddress` options.
 
 ## Tests
 
