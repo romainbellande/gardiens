@@ -44,6 +44,7 @@ queryClient.getQueryCache().subscribe((event) => {
 		router.invalidate();
 		return;
 	}
+	if (event.query.meta?.showsItsError) return;
 	toast.error("Le chargement a échoué.", {
 		action: { label: "Réessayer", onClick: () => event.query.fetch() },
 	});
