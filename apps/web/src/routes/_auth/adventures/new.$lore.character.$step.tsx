@@ -199,7 +199,7 @@ function StepBody() {
 		lore,
 		wayBack,
 		draft,
-		save: (changes: Partial<typeof draft>) =>
+		save: (changes: Parameters<typeof updateDraft>[2]) =>
 			setDraft(updateDraft(player.id, lore, changes)),
 		onDone: () => {
 			if (next)
@@ -239,6 +239,7 @@ function StepBody() {
 				<Review
 					character={{
 						...picks,
+						key: draft.key,
 						lore: lore.slug,
 						race,
 						answers: draft.answers ?? {},

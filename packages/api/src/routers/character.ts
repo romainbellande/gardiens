@@ -33,6 +33,8 @@ const picksSchema = skillChoiceSchema.extend({
 });
 
 const newCharacterSchema = picksSchema.extend({
+	/** 128 random bits, new for each Character the Player wants. */
+	key: z.hex().length(32),
 	name: nameSchema,
 	backstory: backstorySchema,
 });
@@ -80,25 +82,29 @@ export const characterRouter = router({
 		.input(picksSchema)
 		.query(({ ctx, input }) => computeSheet(ctx, input)),
 
+	/**
+	 * Safe to ask again when the answer got lost: a key that was already used gives
+	 * the Character it created.
+	 */
 	create: protectedProcedure
 		.input(newCharacterSchema)
 		.mutation(async ({ ctx, input }): Promise<Character> => {
+			const playerId = ctx.session.user.id;
+			const { answers, classSkills, key: creationKey, ...choices } = input;
+			const findCreated = () =>
+				ctx.db.query.character.findFirst({ where: { playerId, creationKey } });
+
+			const existing = await findCreated();
+			if (existing) return characterSchema.parse(existing);
+
 			const sheet = await computeSheet(ctx, input);
-			const { lore, race, class: key, background, name, backstory } = input;
 			const [created] = await ctx.db
 				.insert(character)
-				.values({
-					playerId: ctx.session.user.id,
-					lore,
-					race,
-					class: key,
-					background,
-					name,
-					backstory,
-					sheet,
-				})
+				.values({ ...choices, playerId, creationKey, sheet })
+				.onConflictDoNothing()
 				.returning();
-			return characterSchema.parse(created);
+			// The same request may have been faster on another connection.
+			return characterSchema.parse(created ?? (await findCreated()));
 		}),
 
 	/** The Player's own Characters for one Lore, the newest first. */

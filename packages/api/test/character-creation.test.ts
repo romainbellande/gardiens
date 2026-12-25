@@ -8,6 +8,7 @@ import { setupApi } from "./setup";
 const api = await setupApi();
 
 const MONK = {
+	key: "0".repeat(32),
 	lore: "la-mine-chantante",
 	race: "Orcs du puits",
 	class: "srd-2024_monk" as Class,
@@ -20,6 +21,7 @@ const MONK = {
 
 const WIZARD = {
 	...MONK,
+	key: "1".repeat(32),
 	lore: "le-phare-eteint",
 	race: "Gens du port",
 	class: "srd-2024_wizard" as Class,
@@ -117,8 +119,45 @@ test("control characters, which cannot be saved, are dropped from texts", async 
 	});
 	// These also hold invisible characters, which matter.
 	expect(
-		await player.character.create({ ...MONK, name: "👩‍🌾 نامه‌ای" }),
+		await player.character.create({ ...WIZARD, name: "👩‍🌾 نامه‌ای" }),
 	).toMatchObject({ name: "👩‍🌾 نامه‌ای" });
+});
+
+test("asking again after a lost reply gives the Character already saved", async () => {
+	let isDown = false;
+	const { signIn } = await setupApi({
+		dndMcp: async (tool, args) => {
+			if (isDown) throw new Error("Connection closed");
+			return recordedDndMcp(tool, args);
+		},
+	});
+	const player = await signIn();
+	const someoneElse = await signIn();
+
+	const [first, atOnce] = await Promise.all([
+		player.character.create(MONK),
+		player.character.create(MONK),
+	]);
+	isDown = true;
+	const later = await player.character.create(MONK);
+	isDown = false;
+	const others = await someoneElse.character.create(MONK);
+
+	expect(atOnce).toEqual(first);
+	expect(later).toEqual(first);
+	expect(await player.character.list({ lore: MONK.lore })).toHaveLength(1);
+	expect(others.id).not.toBe(first.id);
+	expect(await someoneElse.character.list({ lore: MONK.lore })).toHaveLength(1);
+});
+
+test("a Character needs a key that can be saved", async () => {
+	const player = await api.signIn();
+
+	for (const key of [undefined, "", "\u0000".repeat(32)]) {
+		await expect(
+			player.character.create({ ...MONK, key } as typeof MONK),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	}
 });
 
 test("without the rules service nothing is saved, and the Player can try again", async () => {
@@ -146,7 +185,11 @@ test("a Player sees all their Characters of the chosen Lore, and no others", asy
 	const player = await api.signIn();
 	const someoneElse = await api.signIn();
 	const first = await player.character.create(MONK);
-	const second = await player.character.create({ ...MONK, name: "Brann" });
+	const second = await player.character.create({
+		...MONK,
+		key: "2".repeat(32),
+		name: "Brann",
+	});
 	const elsewhere = await player.character.create(WIZARD);
 	await someoneElse.character.create(MONK);
 
