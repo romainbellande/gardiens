@@ -427,6 +427,33 @@ test("the model gets the whole Lore, the Character and the rules", async () => {
 	expect(prompt).not.toContain((await player.player.me()).email);
 });
 
+test("a model that fills the frame it is given writes a valid Chapter", async () => {
+	const { adventure } = await startWith(async (messages) => {
+		const prompt = messages.map(({ content }) => content).join("\n");
+		const events = [...prompt.matchAll(/^(\d[a-z]): (.*)$/gm)].map(
+			([, id = "", exits = ""]) => {
+				const ending = /^ending (.*)$/.exec(exits)?.[1];
+				if (ending) return { id, text: "Fin.", ending };
+				const choices = exits.split(" | ").map((exit) => {
+					const [, success, failure] = /^test (.*) \/ (.*)$/.exec(exit) ?? [];
+					return success
+						? {
+								text: "Vous tentez.",
+								test: { skill: "arcana", difficulty: 10, success, failure },
+							}
+						: { text: "Vous avancez.", to: exit };
+				});
+				return { id, text: "Encore.", choices };
+			},
+		);
+		const reply = { title: "Le cadre", start: "1a", events };
+		return { text: JSON.stringify(reply), isCutOff: false };
+	});
+
+	expect(logged()).toBe("");
+	expect(adventure.status).toBe("in_progress");
+});
+
 test("a Player only sees their own Adventures", async () => {
 	const { player, character, adventure } = await startWith(
 		replyWith(validReply()),
