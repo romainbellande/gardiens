@@ -3,6 +3,7 @@
 // this file, so that tests can find the process and what it received.
 import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { isDeepStrictEqual } from "node:util";
 
 const beside = (name) => new URL(name, import.meta.url);
 
@@ -19,9 +20,10 @@ const HANDLERS = {
 		serverInfo: { name: "stub", version: "1.0.0" },
 	}),
 	ping: () => ({}),
-	"tools/call": ({ arguments: args }) =>
-		calls.find((call) => call.args.preferred_class === args.preferred_class)
-			.result,
+	"tools/call": ({ name, arguments: args }) =>
+		calls.find(
+			(call) => call.tool === name && isDeepStrictEqual(call.args, args),
+		).result,
 };
 
 for await (const line of createInterface({ input: process.stdin })) {

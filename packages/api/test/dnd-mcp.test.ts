@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createDndMcp } from "../src/dnd-mcp";
+import type { Background, Class, Skill } from "../src/srd";
+import { NEUTRAL_ANSWERS } from "./answers";
 import { RECORDING } from "./recorded-dnd-mcp";
 import { setupApi } from "./setup";
 
@@ -18,9 +20,11 @@ import { setupApi } from "./setup";
 const PICKS = {
 	lore: "la-mine-chantante",
 	race: "Orcs du puits",
-	class: "srd-2024_monk",
-	background: "srd-2024_soldier",
-} as const;
+	class: "srd-2024_monk" as Class,
+	background: "srd-2024_soldier" as Background,
+	answers: NEUTRAL_ANSWERS,
+	classSkills: ["acrobatics", "stealth"] as Skill[],
+};
 
 const folder = mkdtempSync(join(tmpdir(), "gardiens-dnd-mcp-"));
 const entry = join(folder, "stub-dnd-mcp.mjs");
