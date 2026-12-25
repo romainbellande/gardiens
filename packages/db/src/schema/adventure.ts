@@ -78,3 +78,25 @@ export const chapter = pgTable(
 	},
 	(table) => [primaryKey({ columns: [table.adventureId, table.number] })],
 );
+
+/** One confirmed Choice and what came of it. Never changed. */
+export const turn = pgTable(
+	"turn",
+	{
+		adventureId: text("adventure_id")
+			.notNull()
+			.references(() => adventure.id, { onDelete: "cascade" }),
+		/** From 1, without a gap. The key below allows one result for each. */
+		number: integer("number").notNull(),
+		/** Ids within the Chapter: the Event, the Choice made there, and where it led. */
+		event: text("event").notNull(),
+		choice: text("choice").notNull(),
+		nextEvent: text("next_event").notNull(),
+		/** The Skill Test, if the Choice was one. The API checks it on reading. */
+		roll: jsonb("roll"),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+	},
+	(table) => [primaryKey({ columns: [table.adventureId, table.number] })],
+);
