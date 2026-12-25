@@ -1,14 +1,15 @@
-import type { Skill } from "../src/srd";
+type Exit = { to?: string; consequence?: string };
 
 type Choice = {
 	text?: string;
+	/** Of a plain Choice. */
 	to?: string;
-	test?: {
-		skill: string;
-		difficulty: number;
-		success: string;
-		failure: string;
-	};
+	consequence?: string;
+	/** Of a Skill Test. */
+	skill?: string;
+	difficulty?: number;
+	success?: Exit;
+	failure?: Exit;
 };
 
 type Event = {
@@ -22,8 +23,10 @@ type Event = {
 export type Reply = { title?: string; start?: string; events: Event[] };
 
 /**
- * A valid Chapter of 12 Events, as small as the rules allow. Its text always holds
- * the id of its Event, and `SECRET` where no Player may look before their Turn.
+ * A valid Chapter of 12 Events, as small as the rules allow. Where no Player may
+ * look before their Turn, a text says `SECRET` and then where it stands: "2a" for an
+ * Event and its Choices, "2a-1" for what follows from the first of these, and
+ * "1a-3-success" for what follows from a Skill Test.
  *
  *     1a → 2a, 2b, 2c → 3a, 3b, 3c → 4a, 4b, 4c → 5a, 5b
  */
@@ -36,11 +39,22 @@ export function validReply(): Reply {
 				id: "1a",
 				text: "Le port est noir.\n\nUn passeur vous attend.",
 				choices: [
-					{ text: "Vous suivez le passeur.", to: "2a" },
-					{ text: "Vous longez la grève.", to: "2b" },
+					{
+						text: "Vous suivez le passeur.",
+						to: "2a",
+						consequence: "SECRET 1a-1",
+					},
+					{
+						text: "Vous longez la grève.",
+						to: "2b",
+						consequence: "SECRET 1a-2",
+					},
 					{
 						text: "Vous montez sans bruit.",
-						test: test("stealth", 15, "2c", "2a"),
+						skill: "stealth",
+						difficulty: 15,
+						success: { to: "2c", consequence: "SECRET 1a-3-success" },
+						failure: { to: "2a", consequence: "SECRET 1a-3-failure" },
 					},
 				],
 			},
@@ -53,15 +67,6 @@ export function validReply(): Reply {
 	};
 }
 
-function test(
-	skill: Skill,
-	difficulty: number,
-	success: string,
-	failure: string,
-) {
-	return { skill, difficulty, success, failure };
-}
-
 /** Events that each lead to all of the next ones. */
 function step(ids: string[], next: string[]): Event[] {
 	return ids.map((id) => ({
@@ -70,6 +75,7 @@ function step(ids: string[], next: string[]): Event[] {
 		choices: next.map((to, index) => ({
 			text: `SECRET ${id}, choix ${index + 1}`,
 			to,
+			consequence: `SECRET ${id}-${index + 1}`,
 		})),
 	}));
 }
