@@ -5,14 +5,20 @@ import type { Ability, Skill } from "../src/srd";
 import type { StoryModel } from "../src/story-model";
 import { type Reply, validReply } from "./chapters";
 import { createCharacter, newKey, type Player, settled } from "./play";
+import { recordedDndMcp } from "./recorded-dnd-mcp";
 import { replyWith, setupApi } from "./setup";
 
 /** What the die shows. Each test can change it. */
 let die: number;
 let rolls: number;
 let storyModel: StoryModel;
+let isRulesServiceUp: boolean;
 const api = await setupApi({
 	storyModel: (messages, signal) => storyModel(messages, signal),
+	dndMcp: async (...call) => {
+		if (!isRulesServiceUp) throw new Error("dnd-mcp is down");
+		return recordedDndMcp(...call);
+	},
 	dice: {
 		rollD20: () => {
 			rolls++;
@@ -25,6 +31,7 @@ const errorLog = spyOn(console, "error");
 beforeEach(() => {
 	die = 10;
 	rolls = 0;
+	isRulesServiceUp = true;
 	storyModel = replyWith(validReply());
 	errorLog.mockImplementation(() => {});
 });
@@ -80,7 +87,14 @@ test("a plain Choice leads to its Event, without a roll", async () => {
 		chapter: {
 			title: "La lanterne froide",
 			turn: 2,
-			lastTurn: { number: 1, choice: "Vous longez la grève.", roll: null },
+			pastTurns: [
+				{
+					number: 1,
+					event: "Le port est noir.\n\nUn passeur vous attend.",
+					choice: "Vous longez la grève.",
+					roll: null,
+				},
+			],
 			event: {
 				text: "SECRET 2b",
 				ending: null,
@@ -113,7 +127,8 @@ test.each<[string, number, number, boolean, string]>([
 
 	const next = await confirm(player, adventure, "montez sans bruit.");
 
-	expect(next.chapter?.lastTurn).toEqual({
+	expect(next.chapter?.pastTurns).toHaveLength(1);
+	expect(next.chapter?.pastTurns[0]).toMatchObject({
 		number: 1,
 		choice: "Vous montez sans bruit.",
 		roll: {
@@ -160,7 +175,7 @@ test.each<[string, Skill, number, number, object]>([
 
 	const { chapter } = await confirm(player, adventure, "votre chance.");
 
-	expect(chapter?.lastTurn?.roll).toMatchObject(expected);
+	expect(chapter?.pastTurns[0]?.roll).toMatchObject(expected);
 });
 
 test.each<[Skill, Ability]>([
@@ -187,7 +202,7 @@ test.each<[Skill, Ability]>([
 
 	const { chapter } = await confirm(player, adventure, "votre chance.");
 
-	expect(chapter?.lastTurn?.roll?.abilityModifier).toBe(
+	expect(chapter?.pastTurns[0]?.roll?.abilityModifier).toBe(
 		character.sheet.abilities[ability].modifier,
 	);
 });
@@ -209,7 +224,6 @@ test("a full play leads to an Ending, which closes the Adventure", async () => {
 		status: "completed",
 		chapter: {
 			turn: 5,
-			lastTurn: { number: 4, choice: "SECRET 4c, choix 2", roll: null },
 			event: { ending: "death", choices: [] },
 		},
 	});
@@ -225,6 +239,64 @@ test("a full play leads to an Ending, which closes the Adventure", async () => {
 		).rejects.toMatchObject(conflict);
 	}
 	expect(await player.adventure.get({ id })).toEqual(shown);
+});
+
+test("the story can be reread from its start, up to the Ending", async () => {
+	const { player, character, adventure } = await start();
+	expect(adventure.chapter?.pastTurns).toEqual([]);
+	die = 12;
+
+	const history: unknown[] = [];
+	let shown = adventure;
+	for (const [event, choice, roll] of [
+		[
+			"Le port est noir.\n\nUn passeur vous attend.",
+			"Vous montez sans bruit.",
+			{
+				skill: "stealth",
+				die: 12,
+				abilityModifier: 3,
+				proficiencyBonus: 2,
+				total: 17,
+				difficulty: 15,
+				isSuccess: true,
+			},
+		],
+		["SECRET 2c", "SECRET 2c, choix 1", null],
+		["SECRET 3a", "SECRET 3a, choix 3", null],
+		["SECRET 4c", "SECRET 4c, choix 2", null],
+	] as const) {
+		shown = await confirm(player, shown, choice);
+		history.push({ number: history.length + 1, event, choice, roll });
+		// Nothing else: no other Choice of these Events, no id, no link.
+		expect(shown.chapter?.pastTurns).toEqual(history as []);
+	}
+
+	const reopened = await player.adventure.get({ id: adventure.id });
+	expect(reopened).toMatchObject({
+		status: "completed",
+		chapter: {
+			pastTurns: history,
+			event: { text: "SECRET 5b", ending: "death" },
+		},
+	});
+	expect(reopened.character).toEqual(character);
+});
+
+test("neither the story nor the sheet needs the rules service", async () => {
+	const { player, character, adventure } = await start();
+	isRulesServiceUp = false;
+	await expect(createCharacter(player)).rejects.toMatchObject({
+		code: "SERVICE_UNAVAILABLE",
+	});
+
+	await confirm(player, adventure, "longez la grève.");
+	const { chapter, character: shown } = await player.adventure.get({
+		id: adventure.id,
+	});
+
+	expect(chapter?.pastTurns).toHaveLength(1);
+	expect(shown).toEqual(character);
 });
 
 test("another path leads to another Ending", async () => {
@@ -299,7 +371,7 @@ test("the same Choice confirmed many times at once is one Turn and one roll", as
 		Array.from({ length: 15 }, () => player.adventure.playTurn(turn)),
 	);
 
-	expect(first?.chapter).toMatchObject({ turn: 2, lastTurn: { number: 1 } });
+	expect(first?.chapter).toMatchObject({ turn: 2, pastTurns: [{ number: 1 }] });
 	for (const other of others) expect(other).toEqual(first as Adventure);
 	expect(rolls).toBe(1);
 });

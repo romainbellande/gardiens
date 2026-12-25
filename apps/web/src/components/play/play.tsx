@@ -1,22 +1,32 @@
+import type { Character } from "@gardiens/api/character";
 import { useMutation } from "@tanstack/react-query";
+import { BookOpen, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Backstory, CharacterSheet } from "@/components/character-sheet";
 import { adventureQuery, type Chapter } from "@/lib/adventures";
+import { describeCharacter } from "@/lib/characters";
 import { queryClient, trpc } from "@/utils/trpc";
 import { ChoiceForm } from "./choice-form";
 import { Ending } from "./ending";
+import { PastTurns, TakenChoice } from "./past-turns";
+import { SidePanel } from "./side-panel";
 import { describeRoll, SkillTestResult } from "./skill-test-result";
 import { StoryText } from "./story-text";
 
 /** What the last Turn gave, then the Event it led to and what to do there. */
 export function Play({
 	adventure: id,
-	chapter: { turn, lastTurn, event },
+	character,
+	chapter: { turn, pastTurns, event },
 }: {
 	/** Id of the Adventure. */
 	adventure: string;
+	character: Character;
 	chapter: Chapter;
 }) {
+	// A finished story opens as a book to read again, from its first page.
+	const [isFinishedBook] = useState(event.ending !== null);
 	const { queryKey } = adventureQuery(id);
 	const play = useMutation(
 		trpc.adventure.playTurn.mutationOptions({
@@ -37,6 +47,7 @@ export function Play({
 
 	/** The Turn whose die is to be seen rolling, if it takes one. */
 	const [animated, setAnimated] = useState<number>();
+	const lastTurn = pastTurns.at(-1);
 	const roll = lastTurn?.roll;
 	// A Turn confirmed on this page, unlike the one it opened on.
 	const isFresh =
@@ -73,6 +84,35 @@ export function Play({
 		});
 	}, [turn, isRolling, isElsewhere]);
 
+	const panels = (
+		// The key closes them when the story moves on.
+		<div key={`panels-${turn}`} className="flex flex-wrap gap-3">
+			{pastTurns.length > 0 && !isFinishedBook && (
+				<SidePanel
+					action="Relire l’histoire"
+					icon={BookOpen}
+					title="Votre histoire"
+				>
+					<PastTurns turns={pastTurns} />
+				</SidePanel>
+			)}
+			<SidePanel action="Votre fiche" icon={UserRound} title="Votre fiche">
+				<div className="flex flex-col gap-10">
+					<div className="flex flex-col gap-2">
+						<p className="font-heading text-3xl font-medium wrap-anywhere">
+							{character.name}
+						</p>
+						<p className="text-muted-foreground wrap-anywhere">
+							{describeCharacter(character)}
+						</p>
+					</div>
+					<CharacterSheet sheet={character.sheet} />
+					<Backstory text={character.backstory} />
+				</div>
+			</SidePanel>
+		</div>
+	);
+
 	return (
 		<section ref={page} className="flex scroll-mt-6 flex-col gap-8">
 			{/* Always there, or screen readers miss the change. The key has them read a
@@ -88,19 +128,22 @@ export function Play({
 					Voici où elle en est.
 				</p>
 			)}
-			{lastTurn && (
-				<p className="text-muted-foreground max-w-measure text-base/relaxed wrap-anywhere">
-					Votre choix :{" "}
-					<span className="font-serif italic">{lastTurn.choice}</span>
-				</p>
-			)}
-			{roll && (
-				<SkillTestResult
-					key={lastTurn.number}
-					roll={roll}
-					isRolling={isRolling}
-					onSettled={() => setAnimated(undefined)}
-				/>
+			{isFinishedBook ? (
+				<div className="mb-6">
+					<PastTurns turns={pastTurns} />
+				</div>
+			) : (
+				<>
+					{lastTurn && <TakenChoice text={lastTurn.choice} />}
+					{roll && (
+						<SkillTestResult
+							key={lastTurn.number}
+							roll={roll}
+							isRolling={isRolling}
+							onSettled={() => setAnimated(undefined)}
+						/>
+					)}
+				</>
 			)}
 			{!isRolling && (
 				<>
@@ -112,10 +155,13 @@ export function Play({
 						{event.ending ? "Dénouement" : `Passage ${turn}`}
 					</h2>
 					{event.ending ? (
-						<Ending text={event.text} outcome={event.ending} />
+						<Ending text={event.text} outcome={event.ending}>
+							{panels}
+						</Ending>
 					) : (
 						<>
 							<StoryText text={event.text} />
+							{panels}
 							<ChoiceForm
 								key={turn}
 								choices={event.choices}

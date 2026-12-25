@@ -1,4 +1,4 @@
-import { SKILLS } from "@gardiens/api/srd";
+import { ABILITIES, SKILLS } from "@gardiens/api/srd";
 import { Button } from "@gardiens/ui/components/button";
 
 import { OptionForm } from "@/components/option-form";
@@ -34,7 +34,8 @@ export function ChoiceForm({
 							Risqué : un dé décidera de l’issue. Compétence :{" "}
 							<span className="text-foreground font-medium">
 								{SKILLS[skill].label}
-							</span>
+							</span>{" "}
+							({ABILITIES[SKILLS[skill].ability]})
 						</>
 					),
 				}))}
