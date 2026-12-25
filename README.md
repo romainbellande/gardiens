@@ -95,6 +95,12 @@ test("...", async () => {
 
 Each file gets its own empty set of tables, deleted at the end, so files can run in parallel. An interrupted run can leave a `test_...` schema behind in the test database, which is harmless.
 
+## Lores
+
+The worlds of the game are Markdown files in `apps/server/lores`. To add one, add a file and restart the server, which refuses to start on an invalid Lore and says what is wrong. The format is described in [docs/lores.md](docs/lores.md).
+
+A production build reads the same folder: deploy `apps/server/lores` next to `apps/server/dist`.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.
@@ -143,6 +149,7 @@ gardiens/
 ├── apps/
 │   ├── web/         # Frontend application (React + TanStack Router)
 │   └── server/      # Backend API (Hono, TRPC)
+│       └── lores/   # The worlds of the game, one Markdown file each
 ├── packages/
 │   ├── ui/          # Shared shadcn/ui components and styles
 │   ├── api/         # API layer / business logic
