@@ -3,8 +3,8 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import type { Context } from "./context";
 
 export const t = initTRPC.context<Context>().create({
-	// The message of an error nobody planned can hold a whole SQL query, the next
-	// Event included, and in development its stack repeats it.
+	// The message of an error nobody planned can hold the text of an SQL query, and
+	// in development its stack repeats it.
 	errorFormatter: ({ shape, error }) =>
 		error.code === "INTERNAL_SERVER_ERROR"
 			? {
