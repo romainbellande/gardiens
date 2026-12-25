@@ -7,3 +7,5 @@ export function fetchLores() {
 		staleTime: "static",
 	});
 }
+
+export type Lore = Awaited<ReturnType<typeof fetchLores>>[number];
