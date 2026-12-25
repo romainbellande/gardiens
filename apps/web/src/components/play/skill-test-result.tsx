@@ -88,7 +88,7 @@ function SkipButton({ onClick }: { onClick: () => void }) {
 			ref={button}
 			variant="outline"
 			onClick={onClick}
-			className="place-self-center"
+			className="self-start justify-self-center sm:self-center"
 		>
 			Passer l’animation
 		</Button>
