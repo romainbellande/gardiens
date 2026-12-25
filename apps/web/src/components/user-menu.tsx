@@ -18,7 +18,10 @@ export default function UserMenu({ email }: { email: string }) {
 	const navigate = useNavigate();
 
 	async function signOut() {
-		const { error } = await authClient.signOut();
+		// Without a network the client throws instead of returning an error.
+		const { error } = await authClient
+			.signOut()
+			.catch(() => ({ error: { status: 0 } }));
 		if (error) {
 			toast.error("La déconnexion a échoué. Réessayez.");
 			return;
