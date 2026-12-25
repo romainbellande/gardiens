@@ -78,6 +78,8 @@ test.each([
 	["a backstory that is too long", { backstory: "é".repeat(4001) }],
 	["a disallowed skill", { classSkills: ["acrobatics", "arcana"] }],
 	["a race of another Lore", { race: "Gens du port" }],
+	["a name nobody can see", { name: "\u200b\u3164" }],
+	["a backstory nobody can read", { backstory: "\u0000\n\u200b" }],
 ])("a Character with %s is refused and not saved", async (_, change) => {
 	const player = await api.signIn();
 
@@ -98,6 +100,25 @@ test("a backstory can have 4,000 characters, and spaces around texts are dropped
 			backstory: `${backstory}\n\n`,
 		}),
 	).toMatchObject({ name: "Oudra", backstory });
+});
+
+test("control characters, which cannot be saved, are dropped from texts", async () => {
+	const player = await api.signIn();
+
+	expect(
+		await player.character.create({
+			...MONK,
+			name: "Ou\u0000dra\r\nla\tGrise",
+			backstory: "La mine\u0000 a pris\u001b :\r\n\tson frère.",
+		}),
+	).toMatchObject({
+		name: "Oudra la Grise",
+		backstory: "La mine a pris :\n\tson frère.",
+	});
+	// These also hold invisible characters, which matter.
+	expect(
+		await player.character.create({ ...MONK, name: "👩‍🌾 نامه‌ای" }),
+	).toMatchObject({ name: "👩‍🌾 نامه‌ای" });
 });
 
 test("without the rules service nothing is saved, and the Player can try again", async () => {
@@ -156,9 +177,11 @@ test("another Player's Character is not found, like one that does not exist", as
 	await expect(player.character.get({ id })).rejects.toMatchObject({
 		code: "NOT_FOUND",
 	});
-	await expect(player.character.get({ id: "inconnu" })).rejects.toMatchObject({
-		code: "NOT_FOUND",
-	});
+	for (const unknown of ["inconnu", crypto.randomUUID(), "a\u0000"]) {
+		await expect(player.character.get({ id: unknown })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+	}
 });
 
 test("Characters need a session", async () => {
