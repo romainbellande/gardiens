@@ -1,0 +1,1 @@
+ALTER TABLE "turn" ADD COLUMN "chapter" integer DEFAULT 1 NOT NULL;
