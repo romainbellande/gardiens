@@ -2,15 +2,7 @@ import type { Database } from "@gardiens/db";
 import { adventure, chapter } from "@gardiens/db/schema/adventure";
 import { user } from "@gardiens/db/schema/auth";
 import { TRPCError } from "@trpc/server";
-import {
-	and,
-	DrizzleQueryError,
-	eq,
-	not,
-	type SQL,
-	sql,
-	sum,
-} from "drizzle-orm";
+import { and, eq, not, type SQL, sql, sum } from "drizzle-orm";
 
 import { type ChapterDraft, readChapter, sealChapter } from "./chapter";
 import { FRAMES, type Frame } from "./chapter-frames";
@@ -250,10 +242,8 @@ function log(
 	what: string,
 	error?: unknown,
 ) {
-	// Drizzle's own message quotes the values of the query, the story included.
-	const reason = error instanceof DrizzleQueryError ? error.cause : error;
 	console.error(
 		`Adventure ${adventureId}, generation ${generation}: ${what}`,
-		...(reason === undefined ? [] : [reason]),
+		...(error === undefined ? [] : [error]),
 	);
 }
