@@ -20,7 +20,8 @@ export function createAuth(
 			schema,
 		}),
 		trustedOrigins: [env.CORS_ORIGIN, ...desktopOrigins],
-		emailAndPassword: { enabled: true },
+		// Accounts are created by the seed command only, see ensurePlayer.
+		emailAndPassword: { enabled: true, disableSignUp: true },
 		secret: env.BETTER_AUTH_SECRET,
 		baseURL: env.BETTER_AUTH_URL,
 		advanced: {
@@ -34,4 +35,38 @@ export function createAuth(
 	});
 }
 
-export type Session = ReturnType<typeof createAuth>["$Infer"]["Session"];
+export type Auth = ReturnType<typeof createAuth>;
+
+export type Session = Auth["$Infer"]["Session"];
+
+/**
+ * Makes sure a Player with this email can sign in, creating what is missing.
+ *
+ * Safe to repeat: an existing Player keeps their current password.
+ */
+export async function ensurePlayer(
+	auth: Auth,
+	player: { email: string; password: string; name: string },
+): Promise<"created" | "unchanged"> {
+	const { internalAdapter, password } = await auth.$context;
+	const existing = await internalAdapter.findUserByEmail(player.email, {
+		includeAccounts: true,
+	});
+	if (existing?.accounts.some(({ providerId }) => providerId === "credential"))
+		return "unchanged";
+
+	const hash = await password.hash(player.password);
+	const user =
+		existing?.user ??
+		(await internalAdapter.createUser(
+			{ name: player.name, email: player.email, emailVerified: true },
+			{ method: "email-password" },
+		));
+	await internalAdapter.linkAccount({
+		userId: user.id,
+		accountId: user.id,
+		providerId: "credential",
+		password: hash,
+	});
+	return "created";
+}
