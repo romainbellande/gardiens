@@ -1,0 +1,167 @@
+import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
+
+import { createStoryModel } from "../src/story-model";
+import { validReply } from "./chapters";
+import { createCharacter, newKey, settled } from "./play";
+import { setupApi } from "./setup";
+
+const API_KEY = "not-a-real-key";
+
+type Request = { path: string; key: string | null; body: unknown };
+
+/** What the provider received, and how it answers. */
+let requests: Request[] = [];
+let answer: () => Response | Promise<Response>;
+
+const provider = Bun.serve({
+	port: 0,
+	fetch: async (request) => {
+		requests.push({
+			path: new URL(request.url).pathname,
+			key: request.headers.get("authorization"),
+			body: await request.json(),
+		});
+		return answer();
+	},
+});
+
+const api = await setupApi({
+	storyModel: createStoryModel({
+		apiKey: API_KEY,
+		baseUrl: `${provider.url}v1`,
+		model: "conteur",
+		timeoutMs: 300,
+	}),
+});
+
+const errorLog = spyOn(console, "error");
+const infoLog = spyOn(console, "info");
+beforeEach(() => {
+	requests = [];
+	for (const log of [errorLog, infoLog]) {
+		log.mockReset();
+		log.mockImplementation(() => {});
+	}
+});
+afterAll(async () => {
+	errorLog.mockRestore();
+	infoLog.mockRestore();
+	await provider.stop(true);
+});
+
+/** A reply as it is streamed, in pieces. */
+function stream(text: string, finishReason: string | null) {
+	const pieces = text.match(/[\s\S]{1,500}/g) ?? [];
+	const chunks: unknown[] = pieces.map((content) => ({
+		choices: [{ index: 0, delta: { content }, finish_reason: null }],
+	}));
+	if (finishReason) {
+		chunks.push({
+			choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+		});
+		chunks.push({
+			choices: [],
+			usage: { prompt_tokens: 8000, completion_tokens: 9000 },
+		});
+	}
+	const events = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`);
+	return new Response(`${events.join("")}data: [DONE]\n\n`, {
+		headers: { "content-type": "text/event-stream" },
+	});
+}
+
+/** The status of a new Adventure once the provider has answered like this. */
+async function statusAfter(respond: typeof answer) {
+	answer = respond;
+	const player = await api.signIn();
+	const character = await createCharacter(player);
+	const { id } = await player.adventure.create({
+		key: newKey(),
+		character: character.id,
+	});
+	return (await settled(player, id)).status;
+}
+
+function logged() {
+	return [errorLog, infoLog]
+		.flatMap((log) => log.mock.calls.flat())
+		.map((part) => Bun.inspect(part))
+		.join("\n");
+}
+
+test("the provider gets the settings and options of the game", async () => {
+	const reply = JSON.stringify(validReply());
+
+	expect(await statusAfter(() => stream(reply, "stop"))).toBe("in_progress");
+
+	expect(requests).toEqual([
+		{
+			path: "/v1/chat/completions",
+			key: `Bearer ${API_KEY}`,
+			body: expect.objectContaining({
+				model: "conteur",
+				response_format: { type: "json_object" },
+				reasoning_effort: "low",
+				max_completion_tokens: 32_000,
+			}),
+		},
+	]);
+	expect(logged()).toContain("8000 tokens in, 9000 out");
+});
+
+test("a reply stopped by the token limit is not a Chapter", async () => {
+	const reply = JSON.stringify(validReply());
+
+	expect(await statusAfter(() => stream(reply, "length"))).toBe(
+		"generation_failed",
+	);
+	expect(logged()).toContain("cut off");
+});
+
+test("a connection lost in the middle of a reply is a failure", async () => {
+	const half = JSON.stringify(validReply()).slice(0, 1200);
+
+	expect(await statusAfter(() => stream(half, null))).toBe("generation_failed");
+	expect(logged()).toContain("in the middle");
+});
+
+test("a refusal is logged by its code, without the provider's words, and is not repeated", async () => {
+	const status = await statusAfter(() =>
+		Response.json(
+			{ error: { message: `Bad key: ${API_KEY}`, code: "invalid_api_key" } },
+			{ status: 503 },
+		),
+	);
+
+	expect(status).toBe("generation_failed");
+	expect(logged()).toContain("503");
+	expect(logged()).toContain("invalid_api_key");
+	expect(logged()).not.toContain(API_KEY);
+	expect(requests).toHaveLength(1);
+});
+
+test("a provider that never answers does not hold the Adventure", async () => {
+	expect(await statusAfter(() => new Promise(() => {}))).toBe(
+		"generation_failed",
+	);
+	expect(logged()).toContain("more than 0.3 s");
+});
+
+test("a reply that stops coming does not hold the Adventure", async () => {
+	const stuck = new ReadableStream({
+		start: (controller) => {
+			controller.enqueue(
+				new TextEncoder().encode(
+					'data: {"choices":[{"index":0,"delta":{"content":"{"},"finish_reason":null}]}\n\n',
+				),
+			);
+		},
+	});
+	const status = await statusAfter(
+		() =>
+			new Response(stuck, { headers: { "content-type": "text/event-stream" } }),
+	);
+
+	expect(status).toBe("generation_failed");
+	expect(logged()).toContain("more than 0.3 s");
+});

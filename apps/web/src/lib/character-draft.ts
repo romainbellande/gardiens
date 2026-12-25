@@ -4,6 +4,7 @@ import {
 	NAME_MAX_LENGTH,
 	nameSchema,
 } from "@gardiens/api/character";
+import { newCreationKey } from "@gardiens/api/creation-key";
 import { BACKGROUND_KEYS, CLASS_KEYS, SKILL_KEYS } from "@gardiens/api/srd";
 import z from "zod";
 
@@ -12,7 +13,7 @@ import type { Lore } from "./lores";
 
 const draftSchema = z.object({
 	/** Tells the server that it already saved this very draft. */
-	key: z.string().default(newKey).catch(newKey),
+	key: z.string().default(newCreationKey).catch(newCreationKey),
 	race: z.string().optional().catch(undefined),
 	class: z.enum(CLASS_KEYS).optional().catch(undefined),
 	background: z.enum(BACKGROUND_KEYS).optional().catch(undefined),
@@ -34,12 +35,6 @@ const draftSchema = z.object({
 });
 
 // Not `crypto.randomUUID`, which browsers only offer over HTTPS.
-function newKey() {
-	return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
-}
-
 /** What the Player has picked and written so far for a Character of one Lore. */
 export type CharacterDraft = z.infer<typeof draftSchema>;
 
@@ -64,7 +59,8 @@ export function updateDraft(
 	const before = readDraft(playerId, lore);
 	const draft = { ...before, ...changes };
 	// Once anything differs, it is another Character than the one last sent.
-	if (JSON.stringify(draft) !== JSON.stringify(before)) draft.key = newKey();
+	if (JSON.stringify(draft) !== JSON.stringify(before))
+		draft.key = newCreationKey();
 	sessionStorage.setItem(keyOf(playerId, lore), JSON.stringify(draft));
 	return draft;
 }

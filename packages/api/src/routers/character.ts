@@ -10,6 +10,7 @@ import {
 	type Sheet,
 } from "../character";
 import type { Context } from "../context";
+import { creationKeySchema } from "../creation-key";
 import { protectedProcedure, router } from "../index";
 import { BACKGROUND_KEYS, CLASS_KEYS, SKILL_KEYS } from "../srd";
 import {
@@ -17,6 +18,7 @@ import {
 	rankAbilities,
 	storyQuestions,
 } from "../story-questions";
+import { findLore } from "./lore";
 
 const skillChoiceSchema = z.object({
 	class: z.enum(CLASS_KEYS),
@@ -33,24 +35,16 @@ const picksSchema = skillChoiceSchema.extend({
 });
 
 const newCharacterSchema = picksSchema.extend({
-	/** 128 random bits, new for each Character the Player wants. */
-	key: z.hex().length(32),
+	key: creationKeySchema,
 	name: nameSchema,
 	backstory: backstorySchema,
 });
-
-function findLore({ lores }: Pick<Context, "lores">, slug: string) {
-	const lore = lores.get(slug);
-	if (!lore)
-		throw new TRPCError({ code: "NOT_FOUND", message: "No such Lore" });
-	return lore;
-}
 
 async function computeSheet(
 	ctx: Pick<Context, "lores" | "rules">,
 	picks: z.infer<typeof picksSchema>,
 ): Promise<Sheet> {
-	const race = findLore(ctx, picks.lore).races.find(
+	const race = findLore(ctx.lores, picks.lore).races.find(
 		({ name }) => name === picks.race,
 	);
 	if (!race) {
@@ -111,7 +105,7 @@ export const characterRouter = router({
 	list: protectedProcedure
 		.input(z.object({ lore: z.string() }))
 		.query(async ({ ctx, input }) => {
-			const { slug } = findLore(ctx, input.lore);
+			const { slug } = findLore(ctx.lores, input.lore);
 			const characters = await ctx.db.query.character.findMany({
 				where: { playerId: ctx.session.user.id, lore: slug },
 				orderBy: { createdAt: "desc" },
