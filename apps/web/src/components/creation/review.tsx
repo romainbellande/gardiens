@@ -24,7 +24,7 @@ export function Review({
 	firstQuestion: string;
 	onCreated: (id: string) => void;
 }) {
-	const { name, backstory, ...picks } = character;
+	const { key, name, backstory, ...picks } = character;
 	const preview = useQuery({
 		...trpc.character.previewSheet.queryOptions(picks),
 		...RULES_QUERY,
@@ -107,9 +107,7 @@ export function Review({
 							</p>
 							{creation.isError && (
 								<p role="alert" className="text-destructive max-w-measure">
-									{creation.error.data?.code === "SERVICE_UNAVAILABLE"
-										? "Le service qui connaît les règles ne répond pas. Votre personnage n’est pas encore créé, mais vos choix sont conservés : réessayez dans un instant."
-										: "Votre personnage n’a pas pu être créé. Vos choix sont conservés : vérifiez votre connexion, puis réessayez."}
+									{explainFailure(creation.error.data?.code)}
 								</p>
 							)}
 							<Button
@@ -133,4 +131,16 @@ export function Review({
 			</RulesAnswer>
 		</>
 	);
+}
+
+/** The code is missing when no answer came, which leaves the outcome unknown. */
+function explainFailure(code?: string) {
+	switch (code) {
+		case undefined:
+			return "Le serveur n’a pas répondu, et votre personnage est peut-être déjà créé. Vérifiez votre connexion, puis réessayez : il ne sera pas créé deux fois.";
+		case "SERVICE_UNAVAILABLE":
+			return "Le service qui connaît les règles ne répond pas. Votre personnage n’est pas encore créé, mais vos choix sont conservés : réessayez dans un instant.";
+		default:
+			return "Votre personnage n’a pas pu être créé. Vos choix sont conservés : réessayez dans un instant.";
+	}
 }

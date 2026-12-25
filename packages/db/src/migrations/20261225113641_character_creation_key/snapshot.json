@@ -1,0 +1,83 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "bad822a5-3c61-4c15-87e8-783188325017",
+  "prevIds": [
+    "89c8f4a7-9f97-4db2-b107-f8b92d7a9ff4"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "character",
+        "creation_key"
+      ],
+      "writes": [
+        "s|col|public.character.creation_key",
+        "n|col|public.character.creation_key",
+        "e|col|public.character.creation_key"
+      ],
+      "reads": [
+        "n|tbl|public.character",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "character"
+      ],
+      "writes": [
+        "s|uq|public.character.character_player_creation_key",
+        "n|uq|public.character.character_player_creation_key",
+        "e|uq|public.character.character_player_creation_key",
+        "n|con|public.character.character_player_creation_key",
+        "n|rel|public.character_player_creation_key"
+      ],
+      "reads": [
+        "n|tbl|public.character",
+        "n|sch|public",
+        "n|col|public.character.player_id",
+        "n|col|public.character.creation_key"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "character",
+        "name": "creation_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "character",
+        "name": "character_player_creation_key",
+        "nameExplicit": true,
+        "columns": [
+          "player_id",
+          "creation_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}
