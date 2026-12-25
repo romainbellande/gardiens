@@ -80,7 +80,7 @@ export function Review({
 							<Link
 								to="/adventures/new/$lore/character/$step"
 								params={{ lore: picks.lore, step }}
-								search={{ revise: true }}
+								search={{ revise: step }}
 								aria-label={`Modifier : ${label}`}
 								className="text-primary focus-visible:ring-ring py-1 underline underline-offset-4 outline-none focus-visible:ring-2"
 							>
