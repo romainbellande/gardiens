@@ -13,6 +13,9 @@ apps/web/src/routeTree.gen.ts
 local.db
 local.db-*
 
+# dnd-mcp, fetched and built by `bun run dnd-mcp:setup`
+.dnd-mcp
+
 # Environment variables
 .env
 .env*.local
