@@ -1,0 +1,45 @@
+import { afterAll } from "bun:test";
+import { createAuth, type Session } from "@gardiens/auth";
+import { createTestDatabase } from "@gardiens/db/testing";
+
+import { appRouter } from "../src/routers/index";
+
+const AUTH_CONFIG = {
+	BETTER_AUTH_URL: "http://localhost:3000",
+	BETTER_AUTH_SECRET: "test-only-secret-of-at-least-32-characters",
+	CORS_ORIGIN: "http://localhost:3001",
+};
+
+/**
+ * The game's API as its clients see it, called in-process on a real Postgres.
+ *
+ * Call it once at the top of a test file: `const api = await setupApi();`. The
+ * file gets its own empty database, deleted when its tests are done.
+ */
+export async function setupApi() {
+	const { db, drop } = await createTestDatabase();
+	afterAll(drop);
+	const auth = createAuth(AUTH_CONFIG, db);
+
+	const callAs = (session: Session | null) =>
+		appRouter.createCaller({ db, session });
+
+	return {
+		/** A caller without a session. */
+		visitor: callAs(null),
+		/** A caller signed in as a new Player, different on each call. */
+		signIn: async () => {
+			const { internalAdapter } = await auth.$context;
+			const user = await internalAdapter.createUser(
+				{
+					name: "Joueur",
+					email: `joueur-${crypto.randomUUID()}@example.com`,
+					emailVerified: false,
+				},
+				{ method: "email-password" },
+			);
+			const session = await internalAdapter.createSession(user.id);
+			return callAs({ session, user });
+		},
+	};
+}
