@@ -14,7 +14,7 @@ import { SidePanel } from "./side-panel";
 import { describeRoll, SkillTestResult } from "./skill-test-result";
 import { StoryText } from "./story-text";
 
-/** What the last Turn gave, then the Event it led to and what to do there. */
+/** The last Choice and what followed, then the Event it led to and what to do there. */
 export function Play({
 	adventure: id,
 	character,
@@ -68,17 +68,19 @@ export function Play({
 		page.current?.scrollIntoView();
 	}, [turn]);
 
-	// The focus waits for the Event. On a short screen the result fills the page, so
-	// scroll just enough to show that the story goes on, and keep the result in view.
-	const heading = useRef<HTMLHeadingElement>(null);
+	// The focus waits for the end of the roll, then goes where the story goes on: to
+	// the consequence. On a short screen the result fills the page, so scroll just
+	// enough to show what follows, and keep as much of the result as fits.
+	const consequence = useRef<HTMLDivElement>(null);
+	const consequenceHeading = useRef<HTMLHeadingElement>(null);
 	const lastReached = useRef(turn);
 	useEffect(() => {
 		if (isRolling || lastReached.current === turn) return;
 		lastReached.current = turn;
-		heading.current?.focus({ preventScroll: true });
+		consequenceHeading.current?.focus({ preventScroll: true });
 		// The notice at the top says why the page changed: leave it there.
 		if (isElsewhere) return;
-		heading.current?.scrollIntoView({
+		consequence.current?.scrollIntoView({
 			block: "nearest",
 			behavior: prefersStillness() ? "instant" : "smooth",
 		});
@@ -143,15 +145,28 @@ export function Play({
 							onSettled={() => setAnimated(undefined)}
 						/>
 					)}
+					{lastTurn && !isRolling && (
+						// The space below shows the title of the Event, so that the Player sees
+						// that the page goes on.
+						<div
+							ref={consequence}
+							className="relative scroll-mt-6 scroll-mb-20"
+						>
+							<h2
+								ref={consequenceHeading}
+								tabIndex={-1}
+								className="sr-only outline-none"
+							>
+								Ce qui s’ensuit
+							</h2>
+							<StoryText text={lastTurn.consequence} />
+						</div>
+					)}
 				</>
 			)}
 			{!isRolling && (
 				<>
-					<h2
-						ref={heading}
-						tabIndex={-1}
-						className="scroll-mt-6 scroll-mb-24 text-2xl font-medium outline-none"
-					>
+					<h2 className="text-2xl font-medium">
 						{event.ending ? "Dénouement" : `Passage ${turn}`}
 					</h2>
 					{event.ending ? (
