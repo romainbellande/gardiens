@@ -179,6 +179,12 @@ test.each([
 		"### Indice : Le port",
 		"### Indice",
 	],
+	[
+		"a single clue",
+		/### Indice : La lanterne[\s\S]*?(?=## Mystère)/,
+		"",
+		'needs at least 2 "### Indice"',
+	],
 	["no mystery", /## Mystère[\s\S]*/, "", "## Mystère"],
 	["a misspelt heading", "## Mystère", "## Mistère", "## Mistère"],
 	["a heading at the wrong level", "### Enjeux", "#### Enjeux", "#### Enjeux"],
