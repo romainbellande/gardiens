@@ -585,7 +585,7 @@ test("Adventures need a session", async () => {
 	);
 });
 
-test("the list has every Adventure with its status, the newest first", async () => {
+test("the list has every Adventure with its status and title, the newest first", async () => {
 	const { player, character, adventure } = await startWith(
 		replyWith(validReply()),
 	);
@@ -609,9 +609,10 @@ test("the list has every Adventure with its status, the newest first", async () 
 			...summary,
 			id: failed.id,
 			status: "generation_failed",
+			title: null,
 			createdAt: expect.any(Date),
 		},
-		{ ...summary, createdAt: expect.any(Date) },
+		{ ...summary, title: "La lanterne froide", createdAt: expect.any(Date) },
 	]);
 });
 
