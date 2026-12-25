@@ -14,30 +14,55 @@ import type { StoryMessage } from "./story-model";
 const { events, choices, destinations, path, endings, skillTests } =
 	CHAPTER_LIMITS;
 
+type Difficulty = (typeof DIFFICULTIES)[number];
+type Outcome = (typeof OUTCOMES)[number];
+/** Where a Choice leads. For a Skill Test: its difficulty, success and failure. */
+type Exit = string | [Difficulty, string, string];
+
 /**
- * Without a frame to fill, the model spends its whole reply looking for a graph
- * that follows the rules. With one that only gives the links, it writes one
- * Choice per link, which makes too few. Most Endings follow from a single Event,
- * or their text has to cover causes that do not go together.
+ * Every link of a Chapter. Without them, the model spends its whole reply looking
+ * for a graph that follows the rules. Most Endings follow from a single Event, or
+ * their text has to cover causes that do not go together.
  */
-const FRAME = `1a: 2a | 2b | 2c | test 2c / 2a
-2a: 3a | 3b | test 3a / 3b
-2b: 3a | 3b | 3c
-2c: 3b | 3c | test 3c / 3b
-3a: 4a | 4b | test 4b / 4a
-3b: 4a | 4c | test 4a / 4c
-3c: 4b | 4c | test 4c / 4b
-4a: 5a | 5b | test 5b / 5a
-4b: 5a | 5c | test 5a / 5c
-4c: 5b | 5c | test 5c / 5b
-5a: 6a | 6b | test 6a / 6b
-5b: 6a | 6c | test 6a / 6c
-5c: 6d | 6e | test 6d / 6e
-6a: ending victory
-6b: ending other
-6c: ending death
-6d: ending other
-6e: ending death`;
+const FRAME: Record<string, Exit[] | Outcome> = {
+	"1a": ["2a", "2b", "2c", [10, "2c", "2a"]],
+	"2a": ["3a", "3b", [10, "3a", "3b"]],
+	"2b": ["3a", "3b", "3c"],
+	"2c": ["3b", "3c", [15, "3c", "3b"]],
+	"3a": ["4a", "4b", [10, "4b", "4a"]],
+	"3b": ["4a", "4c", [15, "4a", "4c"]],
+	"3c": ["4b", "4c", [15, "4c", "4b"]],
+	"4a": ["5a", "5b", [15, "5b", "5a"]],
+	"4b": ["5a", "5c", [10, "5a", "5c"]],
+	"4c": ["5b", "5c", [15, "5c", "5b"]],
+	"5a": ["6a", "6b", [15, "6a", "6b"]],
+	"5b": ["6a", "6c", [15, "6a", "6c"]],
+	"5c": ["6d", "6e", [20, "6d", "6e"]],
+	"6a": "victory",
+	"6b": "other",
+	"6c": "death",
+	"6d": "other",
+	"6e": "death",
+};
+
+/**
+ * The frame as the JSON to fill in. Given the links alone, the model forgets
+ * Choices and fields, or changes where they lead.
+ */
+const FRAME_JSON = Object.entries(FRAME)
+	.map(([id, next]) => {
+		const isEnding = typeof next === "string";
+		const choices = isEnding ? [] : next.map(showExit);
+		return `    { "id": "${id}", "ending": ${isEnding ? `"${next}"` : null}, "text": "...", "choices": [${choices.join(",")}${isEnding ? "" : "\n    "}] }`;
+	})
+	.join(",\n");
+
+function showExit(exit: Exit) {
+	if (typeof exit === "string")
+		return `\n      { "text": "...", "to": "${exit}" }`;
+	const [difficulty, success, failure] = exit;
+	return `\n      { "text": "...", "test": { "skill": "...", "difficulty": ${difficulty}, "success": "${success}", "failure": "${failure}" } }`;
+}
 
 const INSTRUCTIONS = `You are the author of a gamebook in the tradition of "The Book Where You Are the Hero". You write one complete Chapter for one reader, in French.
 
@@ -73,43 +98,31 @@ The server rejects the Chapter if one of these rules is broken:
 - At least ${endings.min} Endings, each with its outcome: ${OUTCOMES.join(", ")}.
 - At least ${skillTests.min} Skill Test. Its success and its failure lead to different Events.
 
-This frame keeps all of them, with 18 Events. Use it as it is: it is already checked, so spend your effort on the story. The number in an id is the step of the story.
-
-${FRAME}
-
-A line gives every Choice of an Event: the Event it leads to, or, for a Skill Test, the Event of its success, then the one of its failure. So each Event of steps 1 to 5 has 3 Choices or more, even when two of them lead to the same place for different reasons. You may turn a test into a plain Choice to one of its two Events, or add a Choice. Write all 18 Events, in this order.
+The JSON to fill in, below, already keeps all of them, so spend your effort on the story. The number in an id is the step of the story. Two Choices of an Event may lead to the same place, for different reasons.
 
 Several paths meet at the same Event, and the reader comes to it from any of them. Its first sentence tells how the hero gets there from the place before, in words that fit every Choice that leads to it. After that, an Event only relies on what is true on every path that leads there, and never says "si vous l'avez" to cover several cases. Each step should happen at one moment of the story, its Events being different places or situations. Never assume that the reader has met someone, holds an item or knows a fact unless every path gives it. When in doubt, introduce it again in a few words.
 
 # Reply
 
-Reply with one JSON object and nothing else. Texts are plain, without Markdown or HTML.
+Reply with this JSON object, filled in, and nothing else:
 
 {
   "plan": [
     "1a: place and situation / 2a: what the hero does to get there / 2b: ... / 2c: ...",
-    "6a: what the hero did just before / what comes of it"
+    "6a: every Choice and test result that leads here / the one result they share"
   ],
-  "title": "title of the Chapter, 2 to 6 words, without spoilers",
+  "title": "...",
   "start": "1a",
   "events": [
-    {
-      "id": "1a",
-      "ending": null,
-      "text": "...",
-      "choices": [
-        { "text": "...", "to": "2a" },
-        { "text": "...", "to": "2b" },
-        { "text": "...", "test": { "skill": "stealth", "difficulty": 10, "success": "2c", "failure": "2a" } }
-      ]
-    },
-    { "id": "6a", "ending": "victory", "text": "...", "choices": [] }
+${FRAME_JSON}
   ]
 }
 
-Every Event has these four fields, in this order. "ending" is null for the Events of steps 1 to 5, and one of ${OUTCOMES.join(", ")} for those of step 6.
-"skill" is one of: ${SKILL_KEYS.join(", ")}.
-Do not draft or plan the Chapter before you reply: "plan" is the place for that. It has one short line per Event, as shown. An Event of step 6 follows from the very Choices that lead to it: a hero who opens the sluices does not read an Ending where they stayed closed. Settle that in the plan, then write each Event once, following it. Every Choice has its "text", and either its "to" or its whole "test".`;
+- Keep every Event and every Choice, in this order, with its id, its "ending", its "to", its "success" and its "failure" exactly as they are. Add none, remove none.
+- Replace every "..." with a text, plain, without Markdown or HTML. The title has 2 to 6 words. It comes from this hero's own story, and gives nothing away.
+- "skill" is one of: ${SKILL_KEYS.join(", ")}.
+- "difficulty" may change to suit what the hero attempts, but only to ${DIFFICULTIES.join(", ")}. No other number exists.
+- "plan" has one short line per Event, as shown. It is the only place to plan or draft: do not do it before you reply. An Event of step 6 follows from the very Choices that lead to it: a hero who opens the sluices does not read an Ending where they stayed closed. When a plain Choice and a failed Skill Test share an Ending, choose them so that both bring the same result, and tell that result without saying which one the hero took. Settle that in the plan, then write each Event once, following it.`;
 
 /** What the story model needs to write the first Chapter of an Adventure. */
 export function writeChapterPrompt(

@@ -121,6 +121,17 @@ function skillTest(reply: Reply) {
 	return found;
 }
 
+/** Makes a plain Choice a Skill Test. */
+function tryInstead(
+	reply: Reply,
+	[id, position]: [string, number],
+	test: { success: string; failure: string; difficulty?: number },
+) {
+	const changed = choice(reply, id, position);
+	delete changed.to;
+	changed.test = { skill: "arcana", difficulty: 10, ...test };
+}
+
 /** More Events: up to 3 in the second step, then the others in the third. */
 function addEvents(reply: Reply, count: number) {
 	for (let index = 0; index < count; index++) {
@@ -161,6 +172,11 @@ test.each<[string, (reply: Reply) => void, string]>([
 		(r) => {
 			choice(r, "4b", 1).to = "2b";
 		},
+		'"4b" → "2b" → "3b" → "4b"',
+	],
+	[
+		"a loop that only a failed test closes",
+		(r) => tryInstead(r, ["4b", 1], { success: "5a", failure: "2b" }),
 		'"4b" → "2b" → "3b" → "4b"',
 	],
 	[
@@ -216,6 +232,11 @@ test.each<[string, (reply: Reply) => void, string]>([
 		},
 		'only 3 Events. It needs at least 4: "1a" → "2a" → "5b"',
 	],
+	[
+		"a path of 3 Events through a failed test",
+		(r) => tryInstead(r, ["2a", 1], { success: "3a", failure: "5b" }),
+		'only 3 Events. It needs at least 4: "1a" → "2a" → "5b"',
+	],
 	["a path of 9 Events", (r) => lengthen(r, 4), "has 9 Events"],
 	[
 		"one Ending",
@@ -245,6 +266,11 @@ test.each<[string, (reply: Reply) => void, string]>([
 		"difficulty is 12",
 	],
 	[
+		"a difficulty above the scale",
+		(r) => (skillTest(r).difficulty = 25),
+		"difficulty is 25",
+	],
+	[
 		"a test that leads to one Event either way",
 		(r) => (skillTest(r).failure = "2c"),
 		"success and failure",
@@ -263,6 +289,7 @@ test.each<[string, (reply: Reply) => void, string]>([
 	],
 	["no title", (r) => (r.title = " "), "title"],
 	["an Event without text", (r) => delete event(r, "3b").text, "no text"],
+	["a text left to fill in", (r) => (event(r, "3b").text = "..."), "no text"],
 	["a Choice without text", (r) => (choice(r, "3b", 2).text = ""), "no text"],
 ])("a Chapter with %s is refused", async (_, change, problem) => {
 	const reply = validReply();
@@ -331,6 +358,14 @@ test("the size of a Chapter can reach every limit", async () => {
 	const reply = validReply();
 	lengthen(reply, 3);
 	addEvents(reply, 5);
+	// A path of 4 Events.
+	choice(reply, "2b", 1).to = "4a";
+	tryInstead(reply, ["4a", 1], { success: "5a", failure: "5b", difficulty: 5 });
+	tryInstead(reply, ["4b", 1], {
+		success: "5a",
+		failure: "5b",
+		difficulty: 20,
+	});
 
 	const { adventure } = await startWith(replyWith(reply));
 
@@ -427,27 +462,13 @@ test("the model gets the whole Lore, the Character and the rules", async () => {
 	expect(prompt).not.toContain((await player.player.me()).email);
 });
 
-test("a model that fills the frame it is given writes a valid Chapter", async () => {
-	const { adventure } = await startWith(async (messages) => {
-		const prompt = messages.map(({ content }) => content).join("\n");
-		const events = [...prompt.matchAll(/^(\d[a-z]): (.*)$/gm)].map(
-			([, id = "", exits = ""]) => {
-				const ending = /^ending (.*)$/.exec(exits)?.[1];
-				if (ending) return { id, text: "Fin.", ending };
-				const choices = exits.split(" | ").map((exit) => {
-					const [, success, failure] = /^test (.*) \/ (.*)$/.exec(exit) ?? [];
-					return success
-						? {
-								text: "Vous tentez.",
-								test: { skill: "arcana", difficulty: 10, success, failure },
-							}
-						: { text: "Vous avancez.", to: exit };
-				});
-				return { id, text: "Encore.", choices };
-			},
-		);
-		const reply = { title: "Le cadre", start: "1a", events };
-		return { text: JSON.stringify(reply), isCutOff: false };
+test("a model that fills in the JSON it is given writes a valid Chapter", async () => {
+	const { adventure } = await startWith(async ([instructions]) => {
+		const frame = /^\{\n[\s\S]*^\}$/m.exec(instructions?.content ?? "")?.[0];
+		const text = frame
+			?.replaceAll('"skill": "..."', '"skill": "arcana"')
+			.replaceAll('"..."', '"Encore."');
+		return { text: text ?? "", isCutOff: false };
 	});
 
 	expect(logged()).toBe("");

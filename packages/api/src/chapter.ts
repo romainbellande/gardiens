@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { SKILL_KEYS } from "./srd";
 import type { StoryReply } from "./story-model";
-import { cleanText, VISIBLE } from "./text";
+import { cleanText } from "./text";
 
 /** Size and shape of a Chapter. Starting values, to tune by playing. */
 export const CHAPTER_LIMITS = {
@@ -91,10 +91,10 @@ const looseId = z
 	.transform((value) => String(value).trim())
 	.catch("");
 
-/** A text, or "" when there is nothing to read. */
+/** A text, or "" when there is nothing to read, like the "..." of the prompt. */
 const looseText = z
 	.string()
-	.transform((value) => (VISIBLE.test(value) ? typeset(cleanText(value)) : ""))
+	.transform((value) => (/\p{L}/u.test(value) ? typeset(cleanText(value)) : ""))
 	.catch("");
 
 /**
