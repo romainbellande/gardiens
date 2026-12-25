@@ -33,6 +33,8 @@
 			"!**/*.md",
 			"!**/src/env.ts",
 			"!**/.tanstack",
+			"!**/.dnd-mcp",
+			"!packages/api/test/fixtures/dnd-mcp.json",
 			"!packages/db/src/migrations"
 		]
 	},

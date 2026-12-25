@@ -42,6 +42,7 @@
 		"db:watch": "turbo run db:watch -F @gardiens/db --",
 		"db:stop": "turbo run db:stop -F @gardiens/db --",
 		"db:down": "turbo run db:down -F @gardiens/db --",
+		"dnd-mcp:setup": "bun run --filter server dnd-mcp:setup",
 		"env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/server/ && varlock codegen --path ./packages/db/",
 		"postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./apps/server/ && varlock codegen --path ./packages/db/",
 		"auth:generate": "cd apps/server && bun run auth:generate",
