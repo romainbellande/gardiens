@@ -2,7 +2,13 @@ import { initTRPC, TRPCError } from "@trpc/server";
 
 import type { Context } from "./context";
 
-export const t = initTRPC.context<Context>().create();
+export const t = initTRPC.context<Context>().create({
+	// The message of an error nobody planned can hold a whole SQL query.
+	errorFormatter: ({ shape, error }) =>
+		error.code === "INTERNAL_SERVER_ERROR"
+			? { ...shape, message: "Internal server error" }
+			: shape,
+});
 
 export const router = t.router;
 

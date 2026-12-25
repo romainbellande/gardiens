@@ -31,9 +31,12 @@ app.use(
 		createContext: (_opts, context) => {
 			return createContext({ context });
 		},
-		// Players only learn that the rules are unavailable: say why here.
+		// Players only learn that something failed: say why here.
 		onError: ({ error, path }) => {
-			if (error.code === "SERVICE_UNAVAILABLE") {
+			if (
+				error.code === "SERVICE_UNAVAILABLE" ||
+				error.code === "INTERNAL_SERVER_ERROR"
+			) {
 				console.error(`${path}: ${error.message}.`, error.cause);
 			}
 		},
