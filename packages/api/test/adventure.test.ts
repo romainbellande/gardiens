@@ -450,7 +450,12 @@ test("the model gets the whole Lore, the Character and the rules", async () => {
 	for (const fact of ["Oudra", "Orcs du puits", "Moine", "Soldat"]) {
 		expect(prompt).toContain(fact);
 	}
-	for (const fact of ["Dextérité 17 (+3)", "Charisme 8 (-1)", "stealth"]) {
+	for (const fact of [
+		"Dextérité 17 (+3)",
+		"Charisme 8 (-1)",
+		// With its label: the instructions list every skill by its key alone.
+		"stealth (Discrétion)",
+	]) {
 		expect(prompt).toContain(fact);
 	}
 	const [, backstory] = prompt.split("# Backstory");
