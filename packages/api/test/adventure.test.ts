@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
+import { FRAMES } from "../src/chapter-frames";
 import {
 	type StoryMessage,
 	type StoryModel,
@@ -463,17 +464,29 @@ test("the model gets the whole Lore, the Character and the rules", async () => {
 	expect(prompt).not.toContain((await player.player.me()).email);
 });
 
-test("a model that fills in the JSON it is given writes a valid Chapter", async () => {
-	const { adventure } = await startWith(async ([instructions]) => {
+test("each Adventure of a Player has another shape, and filling it in gives a valid Chapter", async () => {
+	const frames: string[] = [];
+	storyModel = async ([instructions]) => {
 		const frame = /^\{\n[\s\S]*^\}$/m.exec(instructions?.content ?? "")?.[0];
+		frames.push(frame ?? "");
 		const text = frame
 			?.replaceAll('"skill": "..."', '"skill": "arcana"')
 			.replaceAll('"..."', '"Encore."');
 		return { text: text ?? "", isCutOff: false };
-	});
+	};
+	const player = await api.signIn();
+	const character = await createCharacter(player);
 
-	expect(logged()).toBe("");
-	expect(adventure.status).toBe("in_progress");
+	for (const _ of FRAMES) {
+		const { id } = await player.adventure.create({
+			key: newKey(),
+			character: character.id,
+		});
+		const { status } = await settled(player, id);
+		expect(logged()).toBe("");
+		expect(status).toBe("in_progress");
+	}
+	expect(new Set(frames).size).toBe(FRAMES.length);
 });
 
 test("a Player only sees their own Adventures", async () => {

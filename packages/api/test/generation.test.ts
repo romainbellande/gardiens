@@ -162,6 +162,29 @@ test("the Player can retry a failed generation, with three new attempts", async 
 	expect(await player.adventure.list()).toHaveLength(1);
 });
 
+test("the shape of the Chapter changes with each generation, not with a repair", async () => {
+	const { player, character, id } = await start(
+		replyWith(brokenReply("Un.")),
+		noReply,
+	);
+	await settled(player, id);
+	replies = [chapterCalled("Le second souffle")];
+	await player.adventure.retry({ id });
+	await settled(player, id);
+	const next = await player.adventure.create({
+		key: newKey(),
+		character: character.id,
+	});
+	await settled(player, next.id);
+
+	const [first, second, third, ...later] = requests.map(
+		([instructions]) => instructions?.content,
+	);
+	expect([second, third]).toEqual([first, first]);
+	expect(later).toHaveLength(2);
+	expect(new Set([first, ...later]).size).toBe(3);
+});
+
 test("a retry can fail, and be followed by another", async () => {
 	const { player, id } = await startAndFail();
 
