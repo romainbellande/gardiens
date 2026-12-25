@@ -34,7 +34,6 @@ const draftSchema = z.object({
 	backstory: z.string().default("").catch(""),
 });
 
-// Not `crypto.randomUUID`, which browsers only offer over HTTPS.
 /** What the Player has picked and written so far for a Character of one Lore. */
 export type CharacterDraft = z.infer<typeof draftSchema>;
 
