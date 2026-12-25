@@ -1,13 +1,10 @@
 import { z } from "zod";
 
 import { ABILITY_KEYS, BACKGROUND_KEYS, CLASS_KEYS, SKILL_KEYS } from "./srd";
+import { cleanText, VISIBLE } from "./text";
 
 export const NAME_MAX_LENGTH = 60;
 export const BACKSTORY_MAX_LENGTH = 4000;
-
-/** At least one character that shows, not only blanks and invisible ones. */
-const VISIBLE =
-	/[^\s\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 /** The name a Player gives, on one line. Its only errors are "empty" and "too long". */
 export const nameSchema = z
@@ -20,11 +17,7 @@ export const nameSchema = z
 /** The backstory a Player writes. Its only errors are "empty" and "too long". */
 export const backstorySchema = z
 	.string()
-	// Postgres refuses NUL, and no other control character belongs in a text.
-	.overwrite((backstory) =>
-		backstory.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]/gu, ""),
-	)
-	.trim()
+	.overwrite(cleanText)
 	.regex(VISIBLE)
 	.max(BACKSTORY_MAX_LENGTH);
 
