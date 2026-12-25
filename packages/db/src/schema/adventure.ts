@@ -1,0 +1,72 @@
+import {
+	index,
+	integer,
+	jsonb,
+	pgEnum,
+	pgTable,
+	primaryKey,
+	text,
+	timestamp,
+	unique,
+} from "drizzle-orm/pg-core";
+
+import { user } from "./auth";
+import { character } from "./character";
+
+export const adventureStatus = pgEnum("adventure_status", [
+	"generating",
+	"generation_failed",
+	"in_progress",
+	"completed",
+]);
+
+/** One Player's way through a Lore with one Character. */
+export const adventure = pgTable(
+	"adventure",
+	{
+		id: text("id")
+			.primaryKey()
+			.$defaultFn(() => crypto.randomUUID()),
+		playerId: text("player_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		/** Slug of the Lore. */
+		lore: text("lore").notNull(),
+		characterId: text("character_id")
+			.notNull()
+			.references(() => character.id, { onDelete: "cascade" }),
+		status: adventureStatus("status").default("generating").notNull(),
+		/** Id, within the Chapter, of the Event the Player is reading. Null until there is a Chapter. */
+		currentEvent: text("current_event"),
+		/** Chosen by the client, so that asking twice does not start two Adventures. */
+		creationKey: text("creation_key").notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+	},
+	(table) => [
+		index("adventure_player_idx").on(table.playerId, table.createdAt),
+		unique("adventure_player_creation_key").on(
+			table.playerId,
+			table.creationKey,
+		),
+	],
+);
+
+/** Written once, whole, and never changed. The API checks the document on reading. */
+export const chapter = pgTable(
+	"chapter",
+	{
+		adventureId: text("adventure_id")
+			.notNull()
+			.references(() => adventure.id, { onDelete: "cascade" }),
+		/** From 1. */
+		number: integer("number").notNull(),
+		/** The Events and Choices, secrets included. */
+		document: jsonb("document").notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+	},
+	(table) => [primaryKey({ columns: [table.adventureId, table.number] })],
+);

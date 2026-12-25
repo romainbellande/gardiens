@@ -1,0 +1,516 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "017ec53e-3652-4961-8a5b-122a76594496",
+  "prevIds": [
+    "bad822a5-3c61-4c15-87e8-783188325017"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "adventure_status"
+      ],
+      "writes": [
+        "s|enum|public.adventure_status",
+        "n|enum|public.adventure_status",
+        "e|enum|public.adventure_status",
+        "n|type|public.adventure_status"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "adventure"
+      ],
+      "writes": [
+        "s|tbl|public.adventure",
+        "n|tbl|public.adventure",
+        "e|tbl|public.adventure",
+        "n|rel|public.adventure",
+        "n|type|public.adventure",
+        "n|rel|public.adventure_pkey",
+        "n|rel|public.adventure_player_creation_key"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.adventure_status"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "chapter"
+      ],
+      "writes": [
+        "s|tbl|public.chapter",
+        "n|tbl|public.chapter",
+        "e|tbl|public.chapter",
+        "n|rel|public.chapter",
+        "n|type|public.chapter",
+        "n|rel|public.chapter_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "adventure",
+        "adventure_player_idx"
+      ],
+      "writes": [
+        "s|idx|public.adventure_player_idx",
+        "n|idx|public.adventure_player_idx",
+        "e|idx|public.adventure_player_idx",
+        "n|rel|public.adventure_player_idx"
+      ],
+      "reads": [
+        "n|tbl|public.adventure",
+        "n|sch|public",
+        "n|col|public.adventure.player_id",
+        "n|col|public.adventure.created_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "adventure"
+      ],
+      "writes": [
+        "s|fk|public.adventure.adventure_player_id_user_id_fkey",
+        "n|fk|public.adventure.adventure_player_id_user_id_fkey",
+        "e|fk|public.adventure.adventure_player_id_user_id_fkey",
+        "n|con|public.adventure.adventure_player_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.adventure",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.adventure.player_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "adventure"
+      ],
+      "writes": [
+        "s|fk|public.adventure.adventure_character_id_character_id_fkey",
+        "n|fk|public.adventure.adventure_character_id_character_id_fkey",
+        "e|fk|public.adventure.adventure_character_id_character_id_fkey",
+        "n|con|public.adventure.adventure_character_id_character_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.adventure",
+        "n|sch|public",
+        "n|tbl|public.character",
+        "n|sch|public",
+        "n|col|public.adventure.character_id",
+        "n|col|public.character.id",
+        "e|uniqueness|public.character.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chapter"
+      ],
+      "writes": [
+        "s|fk|public.chapter.chapter_adventure_id_adventure_id_fkey",
+        "n|fk|public.chapter.chapter_adventure_id_adventure_id_fkey",
+        "e|fk|public.chapter.chapter_adventure_id_adventure_id_fkey",
+        "n|con|public.chapter.chapter_adventure_id_adventure_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chapter",
+        "n|sch|public",
+        "n|tbl|public.adventure",
+        "n|sch|public",
+        "n|col|public.chapter.adventure_id",
+        "n|col|public.adventure.id",
+        "e|uniqueness|public.adventure.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "adventure",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "chapter",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "adventure_status",
+        "values": [
+          "generating",
+          "generation_failed",
+          "in_progress",
+          "completed"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "player_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "lore",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "character_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "status",
+        "type": "adventure_status",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'generating'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "current_event",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "creation_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chapter",
+        "name": "adventure_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chapter",
+        "name": "number",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chapter",
+        "name": "document",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chapter",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "adventure_player_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "player_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "adventure_player_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "player_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "adventure_character_id_character_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "character_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "character",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chapter",
+        "name": "chapter_adventure_id_adventure_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "adventure_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "adventure",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chapter",
+        "name": "chapter_pkey",
+        "columns": [
+          "adventure_id",
+          "number"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "adventure_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "adventure_player_creation_key",
+        "nameExplicit": true,
+        "columns": [
+          "player_id",
+          "creation_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}
