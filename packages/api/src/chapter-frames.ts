@@ -2,11 +2,14 @@ import type { DIFFICULTIES, OUTCOMES } from "./chapter";
 
 type Difficulty = (typeof DIFFICULTIES)[number];
 type Outcome = (typeof OUTCOMES)[number];
-/** Where a Choice leads. For a Skill Test: its difficulty, success and failure. */
-type Exit = string | [Difficulty, string, string];
+
+/** Where a plain Choice leads, or one result of a Skill Test. */
+type Exit = { to: string };
+
+type Choice = Exit | { difficulty: Difficulty; success: Exit; failure: Exit };
 
 /** What an Event is for, in any Lore, and then its Choices or what it ends on. */
-type Step = [purpose: string, next: Exit[] | Outcome];
+type Step = { purpose: string } & ({ choices: Choice[] } | { ending: Outcome });
 
 /**
  * Every Event and link of a Chapter, the start first, each Event after those that
@@ -25,263 +28,520 @@ export type Frame = Record<string, Step>;
 
 /** The first decision picks a side. Only a success crosses over to the other. */
 const TWO_ROADS: Frame = {
-	"1a": [
-		"The hero arrives, for a reason taken from the backstory, and learns what threatens and when. One person from each faction wants their help.",
-		["2a", "2b", [10, "3b", "2b"]],
-	],
-	"2a": [
-		"With the first faction, at its own place: who leads it, the task it gives the hero, and what that task will cost someone.",
-		["3a", "3b", [10, "4a", "3a"]],
-	],
-	"2b": [
-		"With the other faction, at its own place: who leads it, the task it gives the hero, and what that task will cost someone.",
-		["3c", "3d", [10, "4c", "3c"]],
-	],
-	"3a": [
-		"A dangerous place. What the hero sees there proves the first faction right. A clue.",
-		["4a", "4b", [15, "4c", "4b"]],
-	],
-	"3b": [
-		"Someone shows the hero what the first faction hides. A clue.",
-		["4a", "4b", [10, "4c", "4a"]],
-	],
-	"3c": [
-		"Another dangerous place. What the hero sees there proves the other faction right. A clue.",
-		["4c", "4d", [15, "4b", "4d"]],
-	],
-	"3d": [
-		"Someone shows the hero what the other faction hides. A clue.",
-		["4c", "4d", [10, "4a", "4d"]],
-	],
-	"4a": [
-		"Where the conflict is decided, face to face with the villain, who still believes they can win the hero over. A clue is in sight.",
-		["5b", "5g", [10, "5a", "5h"]],
-	],
-	"4b": [
-		"Alone in front of the danger of the Lore, which is about to take one person whom the reader can care about.",
-		["5i", "5d", [10, "5c", "5d"]],
-	],
-	"4c": [
-		"Where the danger of the Lore comes from. A clue is in sight. What each faction wants done could be done here, now.",
-		["5b", "5f", [10, "5e", "5d"]],
-	],
-	"4d": [
-		"The hero is locked up. The villain comes in person, and makes an offer that touches the backstory.",
-		["5g", "5f", [15, "5a", "5h"]],
-	],
-	"5a": [
-		"The villain has to face the truth, and the conflict ends there.",
-		"victory",
-	],
-	"5b": ["The first faction gets what it wanted. Who pays.", "other"],
-	"5c": [
-		"That person is saved, and the conflict goes on without the hero.",
-		"other",
-	],
-	"5d": ["The danger of the Lore takes the hero.", "death"],
-	"5e": ["The truth stops the danger where it was born.", "victory"],
-	"5f": ["The other faction gets what it wanted. Who pays.", "other"],
-	"5g": [
-		"The hero leaves with what the villain gave, and without something dearer.",
-		"other",
-	],
-	"5h": ["The hero defied the villain, and dies of it.", "death"],
-	"5i": ["That person is lost. What the hero has to live with.", "other"],
+	"1a": {
+		purpose:
+			"The hero arrives, for a reason taken from the backstory, and learns what threatens and when. One person from each faction wants their help.",
+		choices: [
+			{ to: "2a" },
+			{ to: "2b" },
+			{ difficulty: 10, success: { to: "3b" }, failure: { to: "2b" } },
+		],
+	},
+	"2a": {
+		purpose:
+			"With the first faction, at its own place: who leads it, the task it gives the hero, and what that task will cost someone.",
+		choices: [
+			{ to: "3a" },
+			{ to: "3b" },
+			{ difficulty: 10, success: { to: "4a" }, failure: { to: "3a" } },
+		],
+	},
+	"2b": {
+		purpose:
+			"With the other faction, at its own place: who leads it, the task it gives the hero, and what that task will cost someone.",
+		choices: [
+			{ to: "3c" },
+			{ to: "3d" },
+			{ difficulty: 10, success: { to: "4c" }, failure: { to: "3c" } },
+		],
+	},
+	"3a": {
+		purpose:
+			"A dangerous place. What the hero sees there proves the first faction right. A clue.",
+		choices: [
+			{ to: "4a" },
+			{ to: "4b" },
+			{ difficulty: 15, success: { to: "4c" }, failure: { to: "4b" } },
+		],
+	},
+	"3b": {
+		purpose: "Someone shows the hero what the first faction hides. A clue.",
+		choices: [
+			{ to: "4a" },
+			{ to: "4b" },
+			{ difficulty: 10, success: { to: "4c" }, failure: { to: "4a" } },
+		],
+	},
+	"3c": {
+		purpose:
+			"Another dangerous place. What the hero sees there proves the other faction right. A clue.",
+		choices: [
+			{ to: "4c" },
+			{ to: "4d" },
+			{ difficulty: 15, success: { to: "4b" }, failure: { to: "4d" } },
+		],
+	},
+	"3d": {
+		purpose: "Someone shows the hero what the other faction hides. A clue.",
+		choices: [
+			{ to: "4c" },
+			{ to: "4d" },
+			{ difficulty: 10, success: { to: "4a" }, failure: { to: "4d" } },
+		],
+	},
+	"4a": {
+		purpose:
+			"Where the conflict is decided, face to face with the villain, who still believes they can win the hero over. A clue is in sight.",
+		choices: [
+			{ to: "5b" },
+			{ to: "5g" },
+			{ difficulty: 10, success: { to: "5a" }, failure: { to: "5h" } },
+		],
+	},
+	"4b": {
+		purpose:
+			"Alone in front of the danger of the Lore, which is about to take one person whom the reader can care about.",
+		choices: [
+			{ to: "5i" },
+			{ to: "5d" },
+			{ difficulty: 10, success: { to: "5c" }, failure: { to: "5d" } },
+		],
+	},
+	"4c": {
+		purpose:
+			"Where the danger of the Lore comes from. A clue is in sight. What each faction wants done could be done here, now.",
+		choices: [
+			{ to: "5b" },
+			{ to: "5f" },
+			{ difficulty: 10, success: { to: "5e" }, failure: { to: "5d" } },
+		],
+	},
+	"4d": {
+		purpose:
+			"The hero is locked up. The villain comes in person, and makes an offer that touches the backstory.",
+		choices: [
+			{ to: "5g" },
+			{ to: "5f" },
+			{ difficulty: 15, success: { to: "5a" }, failure: { to: "5h" } },
+		],
+	},
+	"5a": {
+		purpose: "The villain has to face the truth, and the conflict ends there.",
+		ending: "victory",
+	},
+	"5b": {
+		purpose: "The first faction gets what it wanted. Who pays.",
+		ending: "other",
+	},
+	"5c": {
+		purpose: "That person is saved, and the conflict goes on without the hero.",
+		ending: "other",
+	},
+	"5d": {
+		purpose: "The danger of the Lore takes the hero.",
+		ending: "death",
+	},
+	"5e": {
+		purpose: "The truth stops the danger where it was born.",
+		ending: "victory",
+	},
+	"5f": {
+		purpose: "The other faction gets what it wanted. Who pays.",
+		ending: "other",
+	},
+	"5g": {
+		purpose:
+			"The hero leaves with what the villain gave, and without something dearer.",
+		ending: "other",
+	},
+	"5h": {
+		purpose: "The hero defied the villain, and dies of it.",
+		ending: "death",
+	},
+	"5i": {
+		purpose: "That person is lost. What the hero has to live with.",
+		ending: "other",
+	},
 };
 
 /** One long way to the villain, which a success shortens, with early Endings. */
 const LONG_ROAD: Frame = {
-	"1a": [
-		"The hero arrives, for a reason taken from the backstory, and learns what threatens and when.",
-		["2a", "2b", [10, "3b", "2b"]],
-	],
-	"2a": [
-		"Someone with a goal of their own offers to help, for a price.",
-		["3a", "3b", [10, "4a", "3b"]],
-	],
-	"2b": [
-		"A place where strangers are not welcome, and what its people would rather hide.",
-		["3a", "3b", [15, "4a", "3a"]],
-	],
-	"3a": ["A dangerous place, and a clue.", ["4a", "5b", [10, "5a", "4a"]]],
-	"3b": [
-		"Another dangerous place, and the same clue in another form.",
-		["4a", "5b", [10, "5a", "5b"]],
-	],
-	"4a": [
-		"Someone whom the villain has silenced knows more than they say, and begs the hero to take them far from here. Another clue.",
-		["5a", "4b", [10, "6a", "5b"]],
-	],
-	"4b": [
-		"The hero is far away, with the one who begged. What they will never know.",
-		"other",
-	],
-	"5a": [
-		"The way on demands the special rule of the Lore, and its cost, paid from the backstory. What it takes is there.",
-		["6a", "6a", "6b"],
-	],
-	"5b": [
-		"The danger of the Lore bars the way. Someone offers the hero what they came for, if they stop here.",
-		["6a", "5c", [15, "7a", "6c"]],
-	],
-	"5c": [
-		"The hero has what they came for, and stops. What becomes of the others.",
-		"other",
-	],
-	"6a": [
-		"The threat begins, in front of everyone. A clue that goes with the others. The way to the villain is about to close, and people here need help.",
-		["7a", "7b", [15, "8a", "7b"]],
-	],
-	"6b": [
-		"The special rule took more than the hero could give. What is left of them.",
-		"other",
-	],
-	"6c": ["The danger of the Lore takes the hero.", "death"],
-	"7a": [
-		"Face to face with the villain, who has reasons, and tells them.",
-		["8b", "8d", [10, "8a", "8c"]],
-	],
-	"7b": [
-		"The hero saw to something else, and comes too late to the villain. What the villain has done.",
-		"other",
-	],
-	"8a": ["The truth is told, and the conflict ends.", "victory"],
-	"8b": ["The hero lets the villain win. What it is like after.", "other"],
-	"8c": ["The hero dies, and leaves something behind.", "death"],
-	"8d": [
-		"The hero and the villain strike a bargain. What each gives up, and who was not asked.",
-		"other",
-	],
+	"1a": {
+		purpose:
+			"The hero arrives, for a reason taken from the backstory, and learns what threatens and when.",
+		choices: [
+			{ to: "2a" },
+			{ to: "2b" },
+			{ difficulty: 10, success: { to: "3b" }, failure: { to: "2b" } },
+		],
+	},
+	"2a": {
+		purpose: "Someone with a goal of their own offers to help, for a price.",
+		choices: [
+			{ to: "3a" },
+			{ to: "3b" },
+			{ difficulty: 10, success: { to: "4a" }, failure: { to: "3b" } },
+		],
+	},
+	"2b": {
+		purpose:
+			"A place where strangers are not welcome, and what its people would rather hide.",
+		choices: [
+			{ to: "3a" },
+			{ to: "3b" },
+			{ difficulty: 15, success: { to: "4a" }, failure: { to: "3a" } },
+		],
+	},
+	"3a": {
+		purpose: "A dangerous place, and a clue.",
+		choices: [
+			{ to: "4a" },
+			{ to: "5b" },
+			{ difficulty: 10, success: { to: "5a" }, failure: { to: "4a" } },
+		],
+	},
+	"3b": {
+		purpose: "Another dangerous place, and the same clue in another form.",
+		choices: [
+			{ to: "4a" },
+			{ to: "5b" },
+			{ difficulty: 10, success: { to: "5a" }, failure: { to: "5b" } },
+		],
+	},
+	"4a": {
+		purpose:
+			"Someone whom the villain has silenced knows more than they say, and begs the hero to take them far from here. Another clue.",
+		choices: [
+			{ to: "5a" },
+			{ to: "4b" },
+			{ difficulty: 10, success: { to: "6a" }, failure: { to: "5b" } },
+		],
+	},
+	"4b": {
+		purpose:
+			"The hero is far away, with the one who begged. What they will never know.",
+		ending: "other",
+	},
+	"5a": {
+		purpose:
+			"The way on demands the special rule of the Lore, and its cost, paid from the backstory. What it takes is there.",
+		choices: [{ to: "6a" }, { to: "6a" }, { to: "6b" }],
+	},
+	"5b": {
+		purpose:
+			"The danger of the Lore bars the way. Someone offers the hero what they came for, if they stop here.",
+		choices: [
+			{ to: "6a" },
+			{ to: "5c" },
+			{ difficulty: 15, success: { to: "7a" }, failure: { to: "6c" } },
+		],
+	},
+	"5c": {
+		purpose:
+			"The hero has what they came for, and stops. What becomes of the others.",
+		ending: "other",
+	},
+	"6a": {
+		purpose:
+			"The threat begins, in front of everyone. A clue that goes with the others. The way to the villain is about to close, and people here need help.",
+		choices: [
+			{ to: "7a" },
+			{ to: "7b" },
+			{ difficulty: 15, success: { to: "8a" }, failure: { to: "7b" } },
+		],
+	},
+	"6b": {
+		purpose:
+			"The special rule took more than the hero could give. What is left of them.",
+		ending: "other",
+	},
+	"6c": {
+		purpose: "The danger of the Lore takes the hero.",
+		ending: "death",
+	},
+	"7a": {
+		purpose: "Face to face with the villain, who has reasons, and tells them.",
+		choices: [
+			{ to: "8b" },
+			{ to: "8d" },
+			{ difficulty: 10, success: { to: "8a" }, failure: { to: "8c" } },
+		],
+	},
+	"7b": {
+		purpose:
+			"The hero saw to something else, and comes too late to the villain. What the villain has done.",
+		ending: "other",
+	},
+	"8a": {
+		purpose: "The truth is told, and the conflict ends.",
+		ending: "victory",
+	},
+	"8b": {
+		purpose: "The hero lets the villain win. What it is like after.",
+		ending: "other",
+	},
+	"8c": {
+		purpose: "The hero dies, and leaves something behind.",
+		ending: "death",
+	},
+	"8d": {
+		purpose:
+			"The hero and the villain strike a bargain. What each gives up, and who was not asked.",
+		ending: "other",
+	},
 };
 
 /** Three places to search, more or less deeply, before one scene for all. */
 const GATHERING: Frame = {
-	"1a": [
-		"The hero arrives, for a reason taken from the backstory, and learns what threatens and when. Three places may hold an answer.",
-		["2a", "2b", "2c"],
-	],
-	"2a": [
-		"The first place, and the person who keeps it. A clue, and something hidden further in.",
-		["2b", "4a", [10, "3a", "4a"]],
-	],
-	"2b": [
-		"The second place, and the person who keeps it. A clue, and something hidden further in.",
-		["2c", "4a", [10, "3b", "4a"]],
-	],
-	"2c": [
-		"The third place, the most dangerous, and who is found there. A clue, and something hidden further in.",
-		["4a", "4a", [15, "3c", "4a"]],
-	],
-	"3a": [
-		"What the first place hid: another clue, and a way to reach the villain alone.",
-		["5a", "4a", [15, "5c", "4a"]],
-	],
-	"3b": [
-		"What the second place hid: another clue, and a way to the faction that is about to act.",
-		["5b", "4a", [15, "5a", "4a"]],
-	],
-	"3c": [
-		"What the third place hid: another clue, and a way to where the danger comes from.",
-		["5c", "4a", [15, "5b", "4a"]],
-	],
-	"4a": [
-		"An alarm, a ceremony or a trial brings everyone to one place, both factions included, and the hero is in the crowd. Another clue is shown to all.",
-		["5a", "5b", "5c"],
-	],
-	"5a": ["Alone with the villain.", ["6b", "6c", [10, "6a", "6b"]]],
-	"5b": [
-		"With the faction that is about to do something that cannot be undone.",
-		["6d", "6f", [10, "6c", "6d"]],
-	],
-	"5c": [
-		"Where the danger of the Lore comes from, beyond any help. What a faction wants done could be done here.",
-		["6d", "6f", [10, "6e", "6g"]],
-	],
-	"6a": [
-		"The villain has to face the truth, and the conflict ends there.",
-		"victory",
-	],
-	"6b": ["The villain wins, and the hero lives with it.", "other"],
-	"6c": [
-		"Nobody does what cannot be undone, and nobody knows the truth. What this peace costs everyone.",
-		"other",
-	],
-	"6d": [
-		"What could not be undone is done. What it saves, and what it destroys.",
-		"other",
-	],
-	"6e": ["The truth stops the danger where it was born.", "victory"],
-	"6f": [
-		"The danger is held back for a time, by a sacrifice of the hero.",
-		"other",
-	],
-	"6g": ["The danger of the Lore takes the hero.", "death"],
+	"1a": {
+		purpose:
+			"The hero arrives, for a reason taken from the backstory, and learns what threatens and when. Three places may hold an answer.",
+		choices: [{ to: "2a" }, { to: "2b" }, { to: "2c" }],
+	},
+	"2a": {
+		purpose:
+			"The first place, and the person who keeps it. A clue, and something hidden further in.",
+		choices: [
+			{ to: "2b" },
+			{ to: "4a" },
+			{ difficulty: 10, success: { to: "3a" }, failure: { to: "4a" } },
+		],
+	},
+	"2b": {
+		purpose:
+			"The second place, and the person who keeps it. A clue, and something hidden further in.",
+		choices: [
+			{ to: "2c" },
+			{ to: "4a" },
+			{ difficulty: 10, success: { to: "3b" }, failure: { to: "4a" } },
+		],
+	},
+	"2c": {
+		purpose:
+			"The third place, the most dangerous, and who is found there. A clue, and something hidden further in.",
+		choices: [
+			{ to: "4a" },
+			{ to: "4a" },
+			{ difficulty: 15, success: { to: "3c" }, failure: { to: "4a" } },
+		],
+	},
+	"3a": {
+		purpose:
+			"What the first place hid: another clue, and a way to reach the villain alone.",
+		choices: [
+			{ to: "5a" },
+			{ to: "4a" },
+			{ difficulty: 15, success: { to: "5c" }, failure: { to: "4a" } },
+		],
+	},
+	"3b": {
+		purpose:
+			"What the second place hid: another clue, and a way to the faction that is about to act.",
+		choices: [
+			{ to: "5b" },
+			{ to: "4a" },
+			{ difficulty: 15, success: { to: "5a" }, failure: { to: "4a" } },
+		],
+	},
+	"3c": {
+		purpose:
+			"What the third place hid: another clue, and a way to where the danger comes from.",
+		choices: [
+			{ to: "5c" },
+			{ to: "4a" },
+			{ difficulty: 15, success: { to: "5b" }, failure: { to: "4a" } },
+		],
+	},
+	"4a": {
+		purpose:
+			"An alarm, a ceremony or a trial brings everyone to one place, both factions included, and the hero is in the crowd. Another clue is shown to all.",
+		choices: [{ to: "5a" }, { to: "5b" }, { to: "5c" }],
+	},
+	"5a": {
+		purpose: "Alone with the villain.",
+		choices: [
+			{ to: "6b" },
+			{ to: "6c" },
+			{ difficulty: 10, success: { to: "6a" }, failure: { to: "6b" } },
+		],
+	},
+	"5b": {
+		purpose:
+			"With the faction that is about to do something that cannot be undone.",
+		choices: [
+			{ to: "6d" },
+			{ to: "6f" },
+			{ difficulty: 10, success: { to: "6c" }, failure: { to: "6d" } },
+		],
+	},
+	"5c": {
+		purpose:
+			"Where the danger of the Lore comes from, beyond any help. What a faction wants done could be done here.",
+		choices: [
+			{ to: "6d" },
+			{ to: "6f" },
+			{ difficulty: 10, success: { to: "6e" }, failure: { to: "6g" } },
+		],
+	},
+	"6a": {
+		purpose: "The villain has to face the truth, and the conflict ends there.",
+		ending: "victory",
+	},
+	"6b": {
+		purpose: "The villain wins, and the hero lives with it.",
+		ending: "other",
+	},
+	"6c": {
+		purpose:
+			"Nobody does what cannot be undone, and nobody knows the truth. What this peace costs everyone.",
+		ending: "other",
+	},
+	"6d": {
+		purpose:
+			"What could not be undone is done. What it saves, and what it destroys.",
+		ending: "other",
+	},
+	"6e": {
+		purpose: "The truth stops the danger where it was born.",
+		ending: "victory",
+	},
+	"6f": {
+		purpose: "The danger is held back for a time, by a sacrifice of the hero.",
+		ending: "other",
+	},
+	"6g": {
+		purpose: "The danger of the Lore takes the hero.",
+		ending: "death",
+	},
 };
 
 /** Three short stories behind the first decision. A success opens a way between. */
 const THREE_DOORS: Frame = {
-	"1a": [
-		"The hero arrives, for a reason taken from the backstory, and learns what threatens and when. Three people each want something from them, and there is only time for one.",
-		["2a", "2b", "2c"],
-	],
-	"2a": [
-		"With the first person: someone humble, who saw something and does not know what it means. A clue.",
-		["4a", "3a", [10, "4b", "3a"]],
-	],
-	"2b": [
-		"With the second person: someone who serves the villain and doubts. A clue.",
-		["4b", "3b", [15, "4c", "3b"]],
-	],
-	"2c": [
-		"With the third person: someone who has lost everything and wants to act now. A clue.",
-		["4c", "3c", [10, "4b", "3c"]],
-	],
-	"3a": [
-		"A dangerous place on the way, which takes something from whoever crosses it.",
-		["4a", "4a", [10, "4c", "4d"]],
-	],
-	"3b": [
-		"The villain’s people have found out that someone talks, and an innocent is about to pay for it.",
-		["4b", "4b", "5h"],
-	],
-	"3c": [
-		"The way on demands the special rule of the Lore, and its cost, paid from the backstory. What it takes is there.",
-		["4c", "4c", [15, "4b", "5i"]],
-	],
-	"4a": [
-		"The first person faces the one who wronged them. Another clue.",
-		["5b", "5d", [10, "5a", "5b"]],
-	],
-	"4b": [
-		"In the villain’s own room, with a key item of the Lore within reach. Another clue.",
-		["5d", "5h", [10, "5c", "5h"]],
-	],
-	"4c": [
-		"Where the danger of the Lore comes from. Another clue. What the third person wants done could be done here, and so could what the special rule of the Lore allows.",
-		["5f", "5i", [10, "5e", "5g"]],
-	],
-	"4d": ["The dangerous place keeps the hero.", "death"],
-	"5a": [
-		"The first person gets back what was taken, and the conflict ends with it.",
-		"victory",
-	],
-	"5b": ["The first person is safe, and the villain wins.", "other"],
-	"5c": ["The key item proves the truth in front of everyone.", "victory"],
-	"5d": ["The hero takes the villain’s side, for a reason.", "other"],
-	"5e": ["The truth stops the danger where it was born.", "victory"],
-	"5f": [
-		"The third person gets what they wanted. What it saves, and what it destroys.",
-		"other",
-	],
-	"5g": ["The danger of the Lore takes the hero.", "death"],
-	"5h": [
-		"The villain holds the hero, someone else goes free, and the threat goes on.",
-		"other",
-	],
-	"5i": [
-		"The special rule took more than the hero could give. What is left of them.",
-		"other",
-	],
+	"1a": {
+		purpose:
+			"The hero arrives, for a reason taken from the backstory, and learns what threatens and when. Three people each want something from them, and there is only time for one.",
+		choices: [{ to: "2a" }, { to: "2b" }, { to: "2c" }],
+	},
+	"2a": {
+		purpose:
+			"With the first person: someone humble, who saw something and does not know what it means. A clue.",
+		choices: [
+			{ to: "4a" },
+			{ to: "3a" },
+			{ difficulty: 10, success: { to: "4b" }, failure: { to: "3a" } },
+		],
+	},
+	"2b": {
+		purpose:
+			"With the second person: someone who serves the villain and doubts. A clue.",
+		choices: [
+			{ to: "4b" },
+			{ to: "3b" },
+			{ difficulty: 15, success: { to: "4c" }, failure: { to: "3b" } },
+		],
+	},
+	"2c": {
+		purpose:
+			"With the third person: someone who has lost everything and wants to act now. A clue.",
+		choices: [
+			{ to: "4c" },
+			{ to: "3c" },
+			{ difficulty: 10, success: { to: "4b" }, failure: { to: "3c" } },
+		],
+	},
+	"3a": {
+		purpose:
+			"A dangerous place on the way, which takes something from whoever crosses it.",
+		choices: [
+			{ to: "4a" },
+			{ to: "4a" },
+			{ difficulty: 10, success: { to: "4c" }, failure: { to: "4d" } },
+		],
+	},
+	"3b": {
+		purpose:
+			"The villain’s people have found out that someone talks, and an innocent is about to pay for it.",
+		choices: [{ to: "4b" }, { to: "4b" }, { to: "5h" }],
+	},
+	"3c": {
+		purpose:
+			"The way on demands the special rule of the Lore, and its cost, paid from the backstory. What it takes is there.",
+		choices: [
+			{ to: "4c" },
+			{ to: "4c" },
+			{ difficulty: 15, success: { to: "4b" }, failure: { to: "5i" } },
+		],
+	},
+	"4a": {
+		purpose: "The first person faces the one who wronged them. Another clue.",
+		choices: [
+			{ to: "5b" },
+			{ to: "5d" },
+			{ difficulty: 10, success: { to: "5a" }, failure: { to: "5b" } },
+		],
+	},
+	"4b": {
+		purpose:
+			"In the villain’s own room, with a key item of the Lore within reach. Another clue.",
+		choices: [
+			{ to: "5d" },
+			{ to: "5h" },
+			{ difficulty: 10, success: { to: "5c" }, failure: { to: "5h" } },
+		],
+	},
+	"4c": {
+		purpose:
+			"Where the danger of the Lore comes from. Another clue. What the third person wants done could be done here, and so could what the special rule of the Lore allows.",
+		choices: [
+			{ to: "5f" },
+			{ to: "5i" },
+			{ difficulty: 10, success: { to: "5e" }, failure: { to: "5g" } },
+		],
+	},
+	"4d": {
+		purpose: "The dangerous place keeps the hero.",
+		ending: "death",
+	},
+	"5a": {
+		purpose:
+			"The first person gets back what was taken, and the conflict ends with it.",
+		ending: "victory",
+	},
+	"5b": {
+		purpose: "The first person is safe, and the villain wins.",
+		ending: "other",
+	},
+	"5c": {
+		purpose: "The key item proves the truth in front of everyone.",
+		ending: "victory",
+	},
+	"5d": {
+		purpose: "The hero takes the villain’s side, for a reason.",
+		ending: "other",
+	},
+	"5e": {
+		purpose: "The truth stops the danger where it was born.",
+		ending: "victory",
+	},
+	"5f": {
+		purpose:
+			"The third person gets what they wanted. What it saves, and what it destroys.",
+		ending: "other",
+	},
+	"5g": {
+		purpose: "The danger of the Lore takes the hero.",
+		ending: "death",
+	},
+	"5h": {
+		purpose:
+			"The villain holds the hero, someone else goes free, and the threat goes on.",
+		ending: "other",
+	},
+	"5i": {
+		purpose:
+			"The special rule took more than the hero could give. What is left of them.",
+		ending: "other",
+	},
 };
 
 /** Clearly different shapes, so that playing again does not feel the same. */
@@ -306,51 +566,51 @@ export const FRAMES = [
 export function showFrame(frame: Frame): string {
 	const waysIn = findWaysIn(frame);
 	return Object.entries(frame)
-		.map(([id, [purpose, next]]) => {
-			const isEnding = typeof next === "string";
+		.map(([id, step]) => {
 			const lines = [
 				`"id": "${id}"`,
-				`"purpose": ${JSON.stringify(purpose)}`,
+				`"purpose": ${JSON.stringify(step.purpose)}`,
 				`"from": ${JSON.stringify(waysIn.get(id) ?? [])}`,
-				`"ending": ${isEnding ? `"${next}"` : null}`,
+				`"ending": ${"ending" in step ? `"${step.ending}"` : null}`,
 				`"text": "..."`,
-				isEnding
+				"ending" in step
 					? `"choices": []`
-					: `"choices": [\n${next.map((exit) => showExit(frame, exit)).join(",\n")}\n      ]`,
+					: `"choices": [\n${step.choices.map((choice) => showChoice(frame, choice)).join(",\n")}\n      ]`,
 			];
 			return `    {\n      ${lines.join(",\n      ")}\n    }`;
 		})
 		.join(",\n");
 }
 
-function showExit(frame: Frame, exit: Exit) {
-	if (typeof exit === "string") {
-		return `        { "to": "${exit}", "where": "...", "text": "...", "consequence": "..." }`;
+function showChoice(frame: Frame, choice: Choice) {
+	if ("to" in choice) {
+		return `        { "to": "${choice.to}", "where": "...", "text": "...", "consequence": "..." }`;
 	}
-	const [difficulty, success, failure] = exit;
+	const { difficulty, success, failure } = choice;
+	const next = frame[success.to];
 	// Where the model gives the answer to the mystery away.
 	const hint =
-		frame[success]?.[1] === "victory"
+		next && "ending" in next && next.ending === "victory"
 			? ` "hint": "acts on a clue. Neither the Choice nor its success says what the clue proves",`
 			: "";
 	return `        { "skill": "...", "difficulty": ${difficulty},${hint} "text": "...",
-          "success": { "to": "${success}", "where": "...", "consequence": "..." },
-          "failure": { "to": "${failure}", "where": "...", "consequence": "..." } }`;
+          "success": { "to": "${success.to}", "where": "...", "consequence": "..." },
+          "failure": { "to": "${failure.to}", "where": "...", "consequence": "..." } }`;
 }
 
 /** For each Event, every Choice and result that leads to it, in words. */
 function findWaysIn(frame: Frame) {
 	const waysIn = new Map<string, string[]>();
-	const add = (id: string, way: string) =>
-		waysIn.set(id, [...(waysIn.get(id) ?? []), way]);
-	for (const [id, [, next]] of Object.entries(frame)) {
-		if (typeof next === "string") continue;
-		for (const [index, exit] of next.entries()) {
-			const choice = `${id}, Choice ${index + 1}`;
-			if (typeof exit === "string") add(exit, choice);
+	const add = ({ to }: Exit, way: string) =>
+		waysIn.set(to, [...(waysIn.get(to) ?? []), way]);
+	for (const [id, step] of Object.entries(frame)) {
+		if ("ending" in step) continue;
+		for (const [index, choice] of step.choices.entries()) {
+			const name = `${id}, Choice ${index + 1}`;
+			if ("to" in choice) add(choice, name);
 			else {
-				add(exit[1], `${choice} succeeds`);
-				add(exit[2], `${choice} fails`);
+				add(choice.success, `${name} succeeds`);
+				add(choice.failure, `${name} fails`);
 			}
 		}
 	}
