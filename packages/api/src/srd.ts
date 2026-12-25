@@ -55,12 +55,12 @@ export const CLASSES = {
 	"srd-2024_druid": {
 		label: "Druide",
 		description:
-			"Votre magie vient de la nature : les bêtes, les plantes et l’orage vous écoutent.",
+			"Votre magie vient de la nature : les bêtes, les plantes et l’orage vous écoutent.",
 	},
 	"srd-2024_sorcerer": {
 		label: "Ensorceleur",
 		description:
-			"Personne ne vous a enseigné la magie : elle coule dans vos veines depuis la naissance.",
+			"Personne ne vous a enseigné la magie : elle coule dans vos veines depuis la naissance.",
 	},
 	"srd-2024_fighter": {
 		label: "Guerrier",
@@ -75,7 +75,7 @@ export const CLASSES = {
 	"srd-2024_monk": {
 		label: "Moine",
 		description:
-			"Votre corps est votre arme : de la discipline, de la vitesse et des coups portés à mains nues.",
+			"Votre corps est votre arme : de la discipline, de la vitesse et des coups portés à mains nues.",
 	},
 	"srd-2024_warlock": {
 		label: "Occultiste",
@@ -95,7 +95,7 @@ export const CLASSES = {
 	"srd-2024_rogue": {
 		label: "Roublard",
 		description:
-			"Discrétion, adresse et ruse : vous agissez là où personne ne regarde.",
+			"Discrétion, adresse et ruse : vous agissez là où personne ne regarde.",
 	},
 } as const;
 

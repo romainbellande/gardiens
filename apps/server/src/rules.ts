@@ -10,9 +10,7 @@ import { createRules } from "@gardiens/api/rules";
  */
 export const rules = createRules(
 	createDndMcp({
-		entry: fileURLToPath(
-			new URL("../.dnd-mcp/dist/index.js", import.meta.url),
-		),
+		entry: fileURLToPath(new URL("../.dnd-mcp/dist/index.js", import.meta.url)),
 		// It fetches the SRD from a public API, one page after the other. The first
 		// call usually takes one or two seconds, the next ones a few milliseconds.
 		timeoutMs: 20_000,
