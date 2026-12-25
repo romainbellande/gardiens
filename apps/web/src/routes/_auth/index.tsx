@@ -1,10 +1,12 @@
+import { buttonVariants } from "@gardiens/ui/components/button";
 import {
 	Empty,
+	EmptyContent,
 	EmptyDescription,
 	EmptyHeader,
 	EmptyTitle,
 } from "@gardiens/ui/components/empty";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_auth/")({
 	head: () => ({ meta: [{ title: "Vos aventures – Gardiens" }] }),
@@ -25,6 +27,11 @@ function HomePage() {
 						que vous en aurez commencé une.
 					</EmptyDescription>
 				</EmptyHeader>
+				<EmptyContent>
+					<Link to="/adventures/new" className={buttonVariants()}>
+						Commencer une aventure
+					</Link>
+				</EmptyContent>
 			</Empty>
 		</div>
 	);
