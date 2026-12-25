@@ -30,7 +30,7 @@
 			"!.agents",
 			"!.claude",
 			"!skills-lock.json",
-			"!prd.md",
+			"!**/*.md",
 			"!**/src/env.ts",
 			"!**/.tanstack",
 			"!packages/db/src/migrations"
