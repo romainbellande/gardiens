@@ -34,6 +34,9 @@ queryClient.setDefaultOptions({
 	queries: {
 		retry: (failures, error) => !isRefused(error) && failures < 3,
 	},
+	// By default, what the Player asks for while offline waits without a word, then
+	// is sent when the network is back. It has to fail at once instead, and say so.
+	mutations: { networkMode: "always" },
 });
 
 // A session that ends while a page is open: running the route guards again sends
