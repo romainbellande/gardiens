@@ -1,7 +1,7 @@
 import { SKILLS } from "@gardiens/api/srd";
-import { buttonVariants } from "@gardiens/ui/components/button";
+import { Button } from "@gardiens/ui/components/button";
 import { Skeleton } from "@gardiens/ui/components/skeleton";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
 	createFileRoute,
 	Link,
@@ -15,6 +15,7 @@ import {
 	adventureQuery,
 	fetchAdventure,
 } from "@/lib/adventures";
+import { queryClient, trpc } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/adventures/$adventure")({
 	loader: async ({ params }) => {
@@ -60,14 +61,13 @@ function AdventurePage() {
 		router.invalidate({ filter: ({ routeId }) => routeId === Route.id });
 	}, [isOutdated, router]);
 
-	// The end of the wait removes the link that may have had the focus.
+	// A new status removes the link or the button that may have had the focus.
 	const heading = useRef<HTMLHeadingElement>(null);
-	const wasGenerating = useRef(false);
+	const lastStatus = useRef(status);
 	useEffect(() => {
-		if (wasGenerating.current && document.activeElement === document.body) {
-			heading.current?.focus();
-		}
-		wasGenerating.current = status === "generating";
+		if (lastStatus.current === status) return;
+		lastStatus.current = status;
+		if (document.activeElement === document.body) heading.current?.focus();
 	}, [status]);
 
 	return (
@@ -94,7 +94,7 @@ function AdventurePage() {
 					<div className="text-story max-w-measure flex flex-col gap-4 font-serif">
 						<p>
 							L’histoire naît de ce monde, de votre personnage et de son passé.
-							Il lui faut une à deux minutes, parfois un peu plus.
+							Il lui faut souvent une à deux minutes, et cinq au plus.
 						</p>
 						<p>
 							Vous pouvez quitter cette page : votre aventure vous attendra
@@ -138,22 +138,46 @@ function Writing() {
 	);
 }
 
-function Failure({ adventure: { lore, character } }: { adventure: Adventure }) {
+function Failure({ adventure: { id, character } }: { adventure: Adventure }) {
+	const { queryKey } = adventureQuery(id);
+	const retry = useMutation(
+		trpc.adventure.retry.mutationOptions({
+			// Shows the wait, even if this attempt is about to fail as well.
+			onSuccess: async () => {
+				await queryClient.cancelQueries({ queryKey });
+				queryClient.setQueryData(
+					queryKey,
+					(shown) => shown && { ...shown, status: "generating" as const },
+				);
+			},
+			// The writing may have started all the same, here or in another tab.
+			onError: () => queryClient.invalidateQueries({ queryKey }),
+		}),
+	);
+
 	return (
 		<div className="flex flex-col items-start gap-6">
 			<p className="text-story max-w-measure font-serif wrap-anywhere">
-				L’histoire reçue n’était pas jouable, ou le conteur n’a pas répondu.{" "}
-				{character.name} n’a rien perdu : une autre aventure peut commencer dès
-				maintenant avec ce personnage.
+				Le conteur n’a pas répondu, ou son histoire n’était pas jouable. Votre
+				aventure et {character.name} sont bien enregistrés : vous pouvez
+				demander un nouveau chapitre.
 			</p>
+			{retry.isError && (
+				<p role="alert" className="text-destructive max-w-measure">
+					{retry.error.data
+						? "L’écriture n’a pas pu reprendre. Réessayez dans un instant."
+						: "Le serveur n’a pas répondu. Vérifiez votre connexion, puis réessayez."}
+				</p>
+			)}
 			<div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-				<Link
-					to="/adventures/new/$lore/with/$character"
-					params={{ lore: lore.slug, character: character.id }}
-					className={buttonVariants()}
+				<Button
+					size="lg"
+					onClick={() => retry.mutate({ id })}
+					disabled={retry.isPending}
+					focusableWhenDisabled
 				>
-					Commencer une autre aventure
-				</Link>
+					{retry.isPending ? "L’écriture reprend…" : "Réessayer"}
+				</Button>
 				<BackHome />
 			</div>
 		</div>
