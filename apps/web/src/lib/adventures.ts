@@ -1,0 +1,57 @@
+import type { AppRouter } from "@gardiens/api/routers/index";
+import { TRPCClientError } from "@trpc/client";
+import type { inferRouterOutputs } from "@trpc/server";
+
+import { queryClient, trpc } from "@/utils/trpc";
+
+export type Adventure = inferRouterOutputs<AppRouter>["adventure"]["get"];
+
+// Long enough for a page to use what its loader has just fetched.
+const staleTime = 1000;
+const meta = { showsItsError: true };
+
+/** The Player's Adventures, asked for again as long as a Chapter is being written. */
+export const adventuresQuery = () => ({
+	...trpc.adventure.list.queryOptions(undefined, {
+		refetchInterval: ({ state }) =>
+			state.data?.some(({ status }) => status === "generating") && 5000,
+	}),
+	staleTime,
+	meta,
+});
+
+/** One Adventure, asked for again as long as its Chapter is being written. */
+export const adventureQuery = (id: string) => ({
+	...trpc.adventure.get.queryOptions(
+		{ id },
+		{
+			refetchInterval: ({ state }) =>
+				state.data?.status === "generating" && 2000,
+		},
+	),
+	staleTime,
+	meta,
+});
+
+/** One of the Player's Adventures, or null when they have no such Adventure. */
+export async function fetchAdventure(id: string): Promise<Adventure | null> {
+	try {
+		return await queryClient.query({
+			...trpc.adventure.get.queryOptions({ id }),
+			staleTime,
+			meta,
+		});
+	} catch (error) {
+		if (error instanceof TRPCClientError && error.data?.code === "NOT_FOUND")
+			return null;
+		throw error;
+	}
+}
+
+export function fetchAdventures() {
+	return queryClient.query({
+		...trpc.adventure.list.queryOptions(),
+		staleTime,
+		meta,
+	});
+}

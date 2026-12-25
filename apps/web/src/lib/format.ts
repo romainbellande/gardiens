@@ -16,3 +16,13 @@ const lists = new Intl.ListFormat("fr-FR");
 export function formatList(items: string[]) {
 	return lists.format(items);
 }
+
+const dates = new Intl.DateTimeFormat("fr-FR", {
+	dateStyle: "long",
+	timeStyle: "short",
+});
+
+/** "25 décembre 2026 à 14:05", where the Player is */
+export function formatDate(date: string) {
+	return dates.format(new Date(date));
+}
