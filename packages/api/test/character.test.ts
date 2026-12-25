@@ -134,7 +134,8 @@ test("every ability can come first, and varied answers give varied rankings", as
 	}
 	// Out of the 720 orders of six abilities.
 	expect(new Set(rankings.map(String)).size).toBeGreaterThan(600);
-});
+	// It asks for 4,096 sheets, which takes a few seconds.
+}, 60_000);
 
 test("every question needs one of its answers", async () => {
 	const player = await api.signIn();
