@@ -151,7 +151,10 @@ function Failure({ adventure: { id, character } }: { adventure: Adventure }) {
 				);
 			},
 			// The writing may have started all the same, here or in another tab.
-			onError: () => queryClient.invalidateQueries({ queryKey }),
+			// Not awaited, or the error would only show after the last try.
+			onError: () => {
+				queryClient.invalidateQueries({ queryKey });
+			},
 		}),
 	);
 
