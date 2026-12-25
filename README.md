@@ -56,6 +56,12 @@ This project uses PostgreSQL with Drizzle ORM. Tables are created by the migrati
 
 > **The migrations need an empty database.** A `gardiens` database left over from the earlier version of this project has tables with the same names, so `db:migrate` fails on it. Create a new database under another name, as above, and point `DATABASE_URL` at it. Do not drop the old database unless you are sure nobody needs its data: that cannot be undone.
 
+5. Set up the rules service, see [Rules](#rules):
+
+   ```bash
+   bun run dnd-mcp:setup
+   ```
+
 ### The Player account
 
 Registration is closed: the server refuses sign-up requests, and `bun run db:seed` is the only way to create an account. It reads `PLAYER_EMAIL` and `PLAYER_PASSWORD`, which only this command needs, so the server starts without them.
@@ -79,7 +85,7 @@ With Postgres running, one command runs every test:
 bun run test
 ```
 
-The tests call the tRPC router in-process against a real Postgres. They use their own database, `gardiens_test`, which they create and migrate themselves. They read neither `.env` files nor `DATABASE_URL`. To use another server, set `TEST_DATABASE_URL`; the database name must end in `_test`.
+The tests call the tRPC router in-process against a real Postgres, without network access: they replay recorded answers of the rules service. They use their own database, `gardiens_test`, which they create and migrate themselves. They read neither `.env` files nor `DATABASE_URL`. To use another server, set `TEST_DATABASE_URL`; the database name must end in `_test`.
 
 A test file starts with `setupApi()` from `packages/api/test/setup.ts`:
 
@@ -100,6 +106,24 @@ Each file gets its own empty set of tables, deleted at the end, so files can run
 The worlds of the game are Markdown files in `apps/server/lores`. To add one, add a file and restart the server, which refuses to start on an invalid Lore and says what is wrong. The format is described in [docs/lores.md](docs/lores.md).
 
 A production build reads the same folder: deploy `apps/server/lores` next to `apps/server/dist`.
+
+## Rules
+
+Character sheets are computed by [dnd-mcp](https://github.com/heffrey78/dnd-mcp), a program that reads the rules from the public [Open5e](https://open5e.com) API. The server starts it as a child process when a Player first needs a sheet, starts it again if it dies, and never passes it the server's own environment variables. Creating a Character therefore needs network access.
+
+`bun run dnd-mcp:setup` puts it in `apps/server/.dnd-mcp`, which Git ignores. The command needs Git, Node.js and npm. It checks out commit `3a82eccaaa79ede41906104ccb85141a94568af6`, installs the exact versions of its lockfile without running any package script, and builds it. Running it again does nothing, unless the pinned commit in `apps/server/src/setup-dnd-mcp.ts` has changed. Without it, the server starts but cannot compute a sheet.
+
+A production build looks for the same folder: deploy `apps/server/.dnd-mcp` next to `apps/server/dist`, on a machine that has Node.js.
+
+dnd-mcp declares the MIT licence in its `package.json`, but its repository has no licence file. Confirm this with its author before distributing the game together with it.
+
+Only `packages/api/src/rules.ts` reads its answers. The tests replay answers recorded from the real program. To record them again, run this command, then look at `git diff` to see what changed:
+
+```bash
+bun run --filter @gardiens/api dnd-mcp:record
+```
+
+The French names of abilities, skills, classes and backgrounds are in `packages/api/src/srd.ts`, by SRD key. They are those of the [official French SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/FR_SRD_CC_v5.2.1.pdf).
 
 ## UI Customization
 
@@ -149,7 +173,8 @@ gardiens/
 ├── apps/
 │   ├── web/         # Frontend application (React + TanStack Router)
 │   └── server/      # Backend API (Hono, TRPC)
-│       └── lores/   # The worlds of the game, one Markdown file each
+│       ├── lores/     # The worlds of the game, one Markdown file each
+│       └── .dnd-mcp/  # The rules service, fetched by `bun run dnd-mcp:setup`
 ├── packages/
 │   ├── ui/          # Shared shadcn/ui components and styles
 │   ├── api/         # API layer / business logic
@@ -168,6 +193,7 @@ gardiens/
 - `bun run db:generate`: Generate a migration after a schema change
 - `bun run db:migrate`: Apply the migrations
 - `bun run db:seed`: Create the Player account
+- `bun run dnd-mcp:setup`: Fetch and build the rules service, see [Rules](#rules)
 - `bun run db:push`: Push the schema without a migration. For throwaway databases only: `db:migrate` fails afterwards
 - `bun run db:studio`: Open database studio UI
 - `bun run check`: Run Biome formatting and linting
