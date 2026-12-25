@@ -5,7 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { CharacterSheet } from "@/components/character-sheet";
+import { Backstory, CharacterSheet } from "@/components/character-sheet";
 import { describeCharacter, fetchCharacter } from "@/lib/characters";
 import { fetchLores } from "@/lib/lores";
 import { trpc } from "@/utils/trpc";
@@ -53,12 +53,7 @@ function ChosenCharacterPage() {
 				<p className="text-muted-foreground">{describeCharacter(character)}</p>
 			</div>
 			<Start character={character} />
-			<section className="flex flex-col gap-3">
-				<h2 className="text-2xl font-medium">Son passé</h2>
-				<p className="text-story max-w-measure font-serif wrap-anywhere whitespace-pre-line">
-					{character.backstory}
-				</p>
-			</section>
+			<Backstory text={character.backstory} />
 			<CharacterSheet sheet={character.sheet} />
 		</div>
 	);

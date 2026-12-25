@@ -14,7 +14,16 @@ const OUTCOMES: Record<Outcome, { label: string; className?: string }> = {
 };
 
 /** The last page of the story, and the way to another one. */
-export function Ending({ text, outcome }: { text: string; outcome: Outcome }) {
+export function Ending({
+	text,
+	outcome,
+	children,
+}: {
+	text: string;
+	outcome: Outcome;
+	/** What else to look at before leaving. */
+	children: React.ReactNode;
+}) {
 	const { label, className } = OUTCOMES[outcome];
 
 	return (
@@ -25,6 +34,7 @@ export function Ending({ text, outcome }: { text: string; outcome: Outcome }) {
 				</p>
 				<StoryText text={text} />
 			</div>
+			{children}
 			<div className="flex flex-col items-start gap-5">
 				<p className="text-muted-foreground max-w-measure text-base/relaxed">
 					Votre aventure est terminée. D’autres choix, ou d’autres jets de dé,

@@ -104,8 +104,8 @@ export const adventureRouter = router({
 	}),
 
 	/**
-	 * What the Player can know now: the last Turn, the Event it led to and what its
-	 * Choices say, or no Chapter until there is one.
+	 * What the Player can know now: their Character, the Turns they played, the Event
+	 * these led to and what its Choices say, or no Chapter until there is one.
 	 */
 	get: protectedProcedure
 		.input(z.object({ id: z.string() }))
@@ -137,7 +137,7 @@ export const adventureRouter = router({
 					.where(eq(adventure.id, id))
 					.for("update");
 				const found = await findAdventure(tx, playerId, id);
-				const [lastTurn] = found.turns;
+				const lastTurn = found.turns.at(-1);
 				if (
 					lastTurn?.number === input.turn &&
 					lastTurn.choice === input.choice
@@ -194,8 +194,8 @@ export const adventureRouter = router({
 type Found = Awaited<ReturnType<typeof findAdventure>>;
 
 /**
- * One of the Player's own Adventures, with its last Turn, and with `statusNow` to
- * read instead of `status`. Anyone else's is not found.
+ * One of the Player's own Adventures, with its Turns in order, and with `statusNow`
+ * to read instead of `status`. Anyone else's is not found.
  */
 async function findAdventure(
 	db: Pick<Context["db"], "query">,
@@ -210,7 +210,7 @@ async function findAdventure(
 			with: {
 				character: true,
 				chapters: { where: { number: 1 } },
-				turns: { orderBy: { number: "desc" }, limit: 1 },
+				turns: { orderBy: { number: "asc" } },
 			},
 			extras: { statusNow },
 		}));
@@ -230,7 +230,7 @@ function showAdventure(lores: Context["lores"], found: Found) {
 		id: found.id,
 		status: found.statusNow,
 		lore: describeLore(lores, found.lore),
-		character: heroSchema.parse(found.character),
+		character: characterSchema.parse(found.character),
 		chapter: showChapter(found),
 	};
 }
@@ -243,14 +243,13 @@ function showAdventure(lores: Context["lores"], found: Found) {
 function showChapter({ chapters: [stored], turns, currentEvent }: Found) {
 	if (!stored) return null;
 	const { title, events } = chapterSchema.parse(stored.document);
-	const [lastTurn] = turns;
 	const { text, ending, choices } = findEvent(events, currentEvent);
 	return {
 		title,
 		/** Number of the Turn to play next, from 1. */
-		turn: nextNumber(lastTurn),
-		/** What led to the Event, or null at the start. */
-		lastTurn: lastTurn ? showTurn(events, lastTurn) : null,
+		turn: nextNumber(turns.at(-1)),
+		/** What led to the Event, from the first Turn to the last. */
+		pastTurns: turns.map((played) => showTurn(events, played)),
 		event: {
 			text,
 			/** What the Ending brings, or null for any other Event. */
@@ -265,12 +264,15 @@ function showChapter({ chapters: [stored], turns, currentEvent }: Found) {
 	};
 }
 
+/** A Turn to reread. The Choices the Player did not take stay out of it. */
 function showTurn(events: Chapter["events"], played: Found["turns"][number]) {
-	const { choices } = findEvent(events, played.event);
+	const { text, choices } = findEvent(events, played.event);
 	const choice = choices.find(({ id }) => id === played.choice);
 	if (!choice) throw new Error("The Chapter lacks a Choice that was played");
 	return {
 		number: played.number,
+		/** Text of the Event. */
+		event: text,
 		/** Text of the Choice. */
 		choice: choice.text,
 		/** Null for a plain Choice. */

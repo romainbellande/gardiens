@@ -114,7 +114,9 @@ function AdventurePage() {
 			</div>
 			{status === "generating" && <Writing />}
 			{status === "generation_failed" && <Failure adventure={adventure} />}
-			{chapter && <Play adventure={id} chapter={chapter} />}
+			{chapter && (
+				<Play key={id} adventure={id} character={character} chapter={chapter} />
+			)}
 		</div>
 	);
 }

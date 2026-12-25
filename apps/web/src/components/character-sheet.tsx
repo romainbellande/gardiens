@@ -81,6 +81,18 @@ export function CharacterSheet({
 	);
 }
 
+/** The past the Player gave their Character. */
+export function Backstory({ text }: { text: string }) {
+	return (
+		<section className="flex flex-col gap-3">
+			<h2 className="text-2xl font-medium">Son passé</h2>
+			<p className="text-story max-w-measure font-serif wrap-anywhere whitespace-pre-line">
+				{text}
+			</p>
+		</section>
+	);
+}
+
 /** In the alphabetical order of their French names. */
 export function sortSkills(skills: readonly Skill[]) {
 	return skills.toSorted((a, b) =>

@@ -6,7 +6,7 @@ import { queryClient, trpc } from "@/utils/trpc";
 
 export type Adventure = inferRouterOutputs<AppRouter>["adventure"]["get"];
 export type Chapter = NonNullable<Adventure["chapter"]>;
-export type Turn = NonNullable<Chapter["lastTurn"]>;
+export type Turn = Chapter["pastTurns"][number];
 
 // Long enough for a page to use what its loader has just fetched.
 const staleTime = 1000;

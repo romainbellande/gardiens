@@ -64,13 +64,7 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 		id,
 		status: "generating",
 		lore: { slug: "la-mine-chantante", title: "La Mine chantante" },
-		character: {
-			id: character.id,
-			name: "Oudra",
-			race: "Orcs du puits",
-			class: "srd-2024_monk",
-			background: "srd-2024_soldier",
-		},
+		character,
 		chapter: null,
 	} as const;
 	expect(await player.adventure.get({ id })).toEqual(expected);
@@ -94,7 +88,7 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 		chapter: {
 			title: "La lanterne froide",
 			turn: 1,
-			lastTurn: null,
+			pastTurns: [],
 			event: {
 				text: "Le port est noir.\n\nUn passeur vous attend.",
 				ending: null,
@@ -539,7 +533,14 @@ test("the list has every Adventure with its status, the newest first", async () 
 	});
 	await settled(player, failed.id);
 
-	const { chapter: _, ...summary } = adventure;
+	const { chapter: _, ...shown } = adventure;
+	const {
+		lore: _lore,
+		backstory: _backstory,
+		sheet: _sheet,
+		...hero
+	} = character;
+	const summary = { ...shown, character: hero };
 	expect(await player.adventure.list()).toEqual([
 		{
 			...summary,
