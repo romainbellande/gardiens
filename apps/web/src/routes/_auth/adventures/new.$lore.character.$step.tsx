@@ -1,4 +1,3 @@
-import { BACKGROUNDS, CLASSES } from "@gardiens/api/srd";
 import { Button, buttonVariants } from "@gardiens/ui/components/button";
 import { cn } from "@gardiens/ui/lib/utils";
 import {
@@ -7,67 +6,93 @@ import {
 	notFound,
 	redirect,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import z from "zod";
 
-import { type Option, OptionList } from "@/components/option-list";
-import { SheetPreview } from "@/components/sheet-preview";
+import { IdentityForm } from "@/components/creation/identity-form";
+import { PickForm, StoryForm } from "@/components/creation/pick-form";
+import { Review } from "@/components/creation/review";
+import { SkillsForm } from "@/components/creation/skills-form";
+import { clearDraft, readDraft, updateDraft } from "@/lib/character-draft";
 import {
-	type CharacterDraft,
-	readDraft,
-	updateDraft,
-} from "@/lib/character-draft";
+	isDone,
+	listSteps,
+	neighbourOf,
+	SECTIONS,
+	type Section,
+	type Step,
+} from "@/lib/character-steps";
+import { fetchStoryQuestions } from "@/lib/characters";
 import { fetchLores } from "@/lib/lores";
 
-const STEPS = ["race", "class", "background", "sheet"] as const;
-type Step = (typeof STEPS)[number];
-/** The steps where the Player picks one option. */
-type PickStep = Exclude<Step, "sheet">;
+/** The story has one title and one text per scene, from the server. */
+type PlainSection = Exclude<Section, "story">;
 
-const TITLES: Record<Step, string> = {
+const TITLES: Record<PlainSection, string> = {
 	race: "Choisissez votre peuple",
 	class: "Choisissez votre classe",
 	background: "Choisissez votre historique",
+	skills: "Choisissez vos compétences",
+	identity: "Qui êtes-vous ?",
 	sheet: "Votre fiche",
 };
 
-const INTRODUCTIONS: Record<Step, string> = {
+const INTRODUCTIONS: Record<PlainSection, string> = {
 	race: "Vous êtes de ce monde. Voici ceux qui l’habitent.",
 	class:
 		"Votre classe dit comment vous affrontez le danger : par la force, la ruse ou la magie.",
 	background:
 		"L’historique est la vie que vous meniez avant cette histoire. Vous en gardez des talents.",
+	skills:
+		"Quand vous tenterez quelque chose de risqué, vous réussirez plus souvent si vous avez la bonne compétence.",
+	identity:
+		"Un nom, et la vie qui a précédé la première page. L’histoire s’appuiera sur ce que vous écrivez ici.",
 	sheet:
 		"Voici ce que valent vos choix quand il faudra lancer le dé. Vous pouvez encore les modifier.",
-};
-
-const MISSING: Record<PickStep, string> = {
-	race: "Choisissez un peuple pour continuer.",
-	class: "Choisissez une classe pour continuer.",
-	background: "Choisissez un historique pour continuer.",
 };
 
 export const Route = createFileRoute(
 	"/_auth/adventures/new/$lore/character/$step",
 )({
-	loader: async ({ params, context }) => {
-		const lores = await fetchLores();
+	validateSearch: z.object({
+		/** The Player comes from the sheet, to change one thing. */
+		revise: z.boolean().optional().catch(undefined),
+	}),
+	loaderDeps: ({ search: { revise } }) => ({ revise }),
+	loader: async ({ params, context, deps }) => {
+		const [lores, questions] = await Promise.all([
+			fetchLores(),
+			fetchStoryQuestions(),
+		]);
 		const lore = lores.find(({ slug }) => slug === params.lore);
-		const step = STEPS.find((name) => name === params.step);
+		const steps = listSteps(questions);
+		const step = steps.find(({ name }) => name === params.step);
 		if (!lore || !step) throw notFound();
 
 		// A step makes no sense before the ones it follows, as after a bookmark.
 		const draft = readDraft(context.player.id, lore);
-		const missing = STEPS.slice(0, STEPS.indexOf(step)).find(
-			(name) => name !== "sheet" && !draft[name],
-		);
+		const missing = steps
+			.slice(0, steps.indexOf(step))
+			.find((earlier) => !isDone(earlier, draft));
 		if (missing) {
 			throw redirect({
 				to: "/adventures/new/$lore/character/$step",
-				params: { lore: lore.slug, step: missing },
+				params: { lore: lore.slug, step: missing.name },
+				search: deps,
 				replace: true,
 			});
 		}
-		return { lore, step, draft };
+		// Going back in the browser can lead here with nothing left to change. A new
+		// class or background may leave only the skills to pick again.
+		const isRevising =
+			deps.revise === true &&
+			steps.every(
+				(other) =>
+					other === step ||
+					other.section === "skills" ||
+					other.section === "sheet" ||
+					isDone(other, draft),
+			);
+		return { lore, steps, step, draft, isRevising };
 	},
 	// The draft changes without the address changing.
 	staleTime: 0,
@@ -76,15 +101,20 @@ export const Route = createFileRoute(
 	head: ({ loaderData }) => ({
 		meta: [
 			{
-				title: `${loaderData ? TITLES[loaderData.step] : "Page introuvable"} – Gardiens`,
+				title: `${loaderData ? titleOf(loaderData.step) : "Page introuvable"} – Gardiens`,
 			},
 		],
 	}),
 	component: CharacterPage,
 });
 
+function titleOf({ section, question }: Step) {
+	return section === "story" ? question?.title : TITLES[section];
+}
+
 function CharacterPage() {
-	const { lore, step, draft } = Route.useLoaderData();
+	const { lore, step } = Route.useLoaderData();
+	const { section, question } = step;
 
 	return (
 		<div className="flex flex-col gap-8">
@@ -98,155 +128,132 @@ function CharacterPage() {
 						Changer de monde
 					</Link>
 				</div>
-				<Progress step={step} />
+				<Progress />
 				<h1 id="question" className="text-3xl font-medium">
-					{TITLES[step]}
+					{titleOf(step)}
 				</h1>
+				{section === "story" && (
+					<p className="text-muted-foreground max-w-measure text-base/relaxed">
+						Une scène de votre passé. Ce que vous décidez façonne vos
+						caractéristiques.
+					</p>
+				)}
 				<p className="text-story max-w-measure font-serif">
-					{INTRODUCTIONS[step]}
+					{section === "story" ? question?.scene : INTRODUCTIONS[section]}
 				</p>
 			</div>
-			{step === "sheet" ? (
-				<SheetStep draft={draft} />
-			) : (
-				<PickForm key={step} step={step} />
-			)}
+			<StepBody key={step.name} />
 		</div>
 	);
 }
 
-function Progress({ step }: { step: Step }) {
-	const position = STEPS.indexOf(step) + 1;
+function Progress() {
+	const { steps, step } = Route.useLoaderData();
+	const scenes = steps.filter(({ section }) => section === "story");
 
 	return (
 		<div className="flex flex-col gap-2">
 			<p className="text-muted-foreground">
-				Étape {position} sur {STEPS.length}
+				Étape {SECTIONS.indexOf(step.section) + 1} sur {SECTIONS.length}
+				{step.section === "story" &&
+					`, scène ${scenes.indexOf(step) + 1} sur ${scenes.length}`}
 			</p>
 			<div aria-hidden className="bg-border h-1">
 				<div
 					className="bg-primary h-full"
-					style={{ width: `${(position / STEPS.length) * 100}%` }}
+					style={{
+						width: `${((steps.indexOf(step) + 1) / steps.length) * 100}%`,
+					}}
 				/>
 			</div>
 		</div>
 	);
 }
 
-function PickForm({ step }: { step: PickStep }) {
-	const { lore, draft } = Route.useLoaderData();
+function StepBody() {
+	const { lore, steps, step, draft, isRevising } = Route.useLoaderData();
 	const { player } = Route.useRouteContext();
 	const navigate = Route.useNavigate();
-	const [value, setValue] = useState(draft[step]);
-	const [error, setError] = useState<string>();
 
-	const options: Option<string>[] = {
-		race: () =>
-			lore.races.map(({ name, description }) => ({
-				value: name,
-				label: name,
-				description,
-			})),
-		class: () => toOptions(CLASSES),
-		background: () => toOptions(BACKGROUNDS),
-	}[step]();
-	const position = STEPS.indexOf(step);
-	const previous = STEPS[position - 1];
-	const next = STEPS[position + 1] ?? "sheet";
+	const { race, class: characterClass, background, skills } = draft;
+	const next = neighbourOf(step, steps, 1, isRevising);
+	const previous = neighbourOf(step, steps, -1, isRevising);
 
-	return (
-		<form
-			noValidate
-			className="flex flex-col gap-8"
-			onSubmit={(event) => {
-				event.preventDefault();
-				if (value) {
-					navigate({ params: { lore: lore.slug, step: next } });
-					return;
-				}
-				setError(MISSING[step]);
-				event.currentTarget
-					.querySelector<HTMLInputElement>("input[type=radio]")
-					?.focus();
-			}}
+	const wayBack = previous && (
+		<Link
+			from={Route.fullPath}
+			to="."
+			params={{ lore: lore.slug, step: previous.name }}
+			search
+			className={cn(buttonVariants({ variant: "outline" }))}
 		>
-			<OptionList
-				name={step}
-				labelledBy="question"
-				options={options}
-				value={value}
-				error={error}
-				onChange={(picked) => {
-					setValue(picked);
-					setError(undefined);
-					updateDraft(player.id, lore, { [step]: picked });
-				}}
-			/>
+			Revenir
+		</Link>
+	);
+
+	const form = {
+		lore,
+		wayBack,
+		draft,
+		save: (changes: Partial<typeof draft>) =>
+			updateDraft(player.id, lore, changes),
+		onDone: () => {
+			if (next)
+				navigate({
+					params: { lore: lore.slug, step: next.name },
+					search: true,
+				});
+		},
+		actions: (
 			<div className="flex flex-wrap gap-3">
 				<Button type="submit">
-					{next === "sheet" ? "Voir votre fiche" : "Continuer"}
+					{next?.section === "sheet" ? "Voir votre fiche" : "Continuer"}
 				</Button>
-				{previous && (
-					<Link
-						from={Route.fullPath}
-						to="."
-						params={{ lore: lore.slug, step: previous }}
-						className={cn(buttonVariants({ variant: "outline" }))}
-					>
-						Revenir
-					</Link>
-				)}
+				{wayBack}
 			</div>
-		</form>
-	);
-}
+		),
+	};
 
-function toOptions(
-	table: Record<string, { label: string; description: string }>,
-): Option<string>[] {
-	return Object.entries(table).map(([value, texts]) => ({ value, ...texts }));
-}
-
-function SheetStep({ draft }: { draft: CharacterDraft }) {
-	const { lore } = Route.useLoaderData();
-	const { race, class: characterClass, background } = draft;
+	switch (step.section) {
+		case "race":
+		case "class":
+		case "background":
+			return <PickForm section={step.section} {...form} />;
+		case "story":
+			return step.question && <StoryForm question={step.question} {...form} />;
+	}
 	// The loader sends the Player back when one of them is missing.
 	if (!race || !characterClass || !background) return null;
-
-	const picks = [
-		{ step: "race", label: "Peuple", value: race },
-		{ step: "class", label: "Classe", value: CLASSES[characterClass].label },
-		{
-			step: "background",
-			label: "Historique",
-			value: BACKGROUNDS[background].label,
-		},
-	];
-
-	return (
-		<>
-			<dl className="flex flex-col divide-y border-y">
-				{picks.map(({ step, label, value }) => (
-					<div key={step} className="flex items-baseline gap-4 py-3">
-						<dt className="text-muted-foreground w-20 shrink-0">{label}</dt>
-						<dd className="flex flex-1 items-baseline justify-between gap-4">
-							<span className="font-medium">{value}</span>
-							<Link
-								from={Route.fullPath}
-								to="."
-								params={{ lore: lore.slug, step }}
-								aria-label={`Modifier : ${label}`}
-								className="text-primary focus-visible:ring-ring py-1 underline underline-offset-4 outline-none focus-visible:ring-2"
-							>
-								Modifier
-							</Link>
-						</dd>
-					</div>
-				))}
-			</dl>
-			<SheetPreview
-				picks={{ lore: lore.slug, race, class: characterClass, background }}
-			/>
-		</>
-	);
+	const picks = { class: characterClass, background };
+	switch (step.section) {
+		case "skills":
+			return <SkillsForm picks={picks} {...form} />;
+		case "identity":
+			return <IdentityForm {...form} />;
+		case "sheet":
+			return (
+				<Review
+					character={{
+						...picks,
+						lore: lore.slug,
+						race,
+						answers: draft.answers ?? {},
+						classSkills: skills?.picked ?? [],
+						name: draft.name,
+						backstory: draft.backstory,
+					}}
+					firstQuestion={
+						steps.find(({ section }) => section === "story")?.name ?? ""
+					}
+					onCreated={async (character) => {
+						await navigate({
+							to: "/adventures/new/$lore/with/$character",
+							params: { lore: lore.slug, character },
+							replace: true,
+						});
+						clearDraft(player.id, lore);
+					}}
+				/>
+			);
+	}
 }

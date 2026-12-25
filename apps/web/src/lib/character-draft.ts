@@ -1,17 +1,32 @@
-import { BACKGROUND_KEYS, CLASS_KEYS } from "@gardiens/api/srd";
+import { BACKSTORY_MAX_LENGTH, NAME_MAX_LENGTH } from "@gardiens/api/character";
+import { BACKGROUND_KEYS, CLASS_KEYS, SKILL_KEYS } from "@gardiens/api/srd";
 import z from "zod";
 
-import type { fetchLores } from "./lores";
-
-type Lore = Awaited<ReturnType<typeof fetchLores>>[number];
+import { formatNumber } from "./format";
+import type { Lore } from "./lores";
 
 const draftSchema = z.object({
 	race: z.string().optional().catch(undefined),
 	class: z.enum(CLASS_KEYS).optional().catch(undefined),
 	background: z.enum(BACKGROUND_KEYS).optional().catch(undefined),
+	/** By the key of the story question. */
+	answers: z.record(z.string(), z.string()).optional().catch(undefined),
+	/** They depend on the class and background, which the Player can still change. */
+	skills: z
+		.object({
+			class: z.enum(CLASS_KEYS),
+			background: z.enum(BACKGROUND_KEYS),
+			picked: z.array(z.enum(SKILL_KEYS)),
+			/** How many are left to pick. */
+			missing: z.number(),
+		})
+		.optional()
+		.catch(undefined),
+	name: z.string().default("").catch(""),
+	backstory: z.string().default("").catch(""),
 });
 
-/** What the Player has picked so far for a Character of one Lore. */
+/** What the Player has picked and written so far for a Character of one Lore. */
 export type CharacterDraft = z.infer<typeof draftSchema>;
 
 // It lasts as long as the tab, so that a reload or a session that ends does not
@@ -21,8 +36,7 @@ const keyOf = (playerId: string, lore: Lore) =>
 
 export function readDraft(playerId: string, lore: Lore): CharacterDraft {
 	const stored = sessionStorage.getItem(keyOf(playerId, lore));
-	if (!stored) return {};
-	const draft = draftSchema.parse(JSON.parse(stored));
+	const draft = draftSchema.parse(stored ? JSON.parse(stored) : {});
 	// The Lore may have changed since.
 	if (!lore.races.some(({ name }) => name === draft.race)) delete draft.race;
 	return draft;
@@ -31,8 +45,43 @@ export function readDraft(playerId: string, lore: Lore): CharacterDraft {
 export function updateDraft(
 	playerId: string,
 	lore: Lore,
-	changes: CharacterDraft,
+	changes: Partial<CharacterDraft>,
 ) {
 	const draft = { ...readDraft(playerId, lore), ...changes };
 	sessionStorage.setItem(keyOf(playerId, lore), JSON.stringify(draft));
+}
+
+export function clearDraft(playerId: string, lore: Lore) {
+	sessionStorage.removeItem(keyOf(playerId, lore));
+}
+
+/** Whether the skills suit the class and background, and none is missing. */
+export function hasSkills({
+	skills,
+	class: characterClass,
+	background,
+}: CharacterDraft) {
+	return (
+		skills?.missing === 0 &&
+		skills.class === characterClass &&
+		skills.background === background
+	);
+}
+
+/** What is wrong with the name and backstory, if anything. */
+export function checkIdentity({
+	name,
+	backstory,
+}: Pick<CharacterDraft, "name" | "backstory">) {
+	const errors: { name?: string; backstory?: string } = {};
+	if (!name.trim()) errors.name = "Donnez un nom à votre personnage.";
+	else if (name.trim().length > NAME_MAX_LENGTH) {
+		errors.name = `Choisissez un nom de ${NAME_MAX_LENGTH} caractères au plus.`;
+	}
+	if (!backstory.trim()) {
+		errors.backstory = "Racontez son passé, même en une phrase.";
+	} else if (backstory.trim().length > BACKSTORY_MAX_LENGTH) {
+		errors.backstory = `Raccourcissez ce texte : ${formatNumber(BACKSTORY_MAX_LENGTH)} caractères au plus.`;
+	}
+	return errors;
 }

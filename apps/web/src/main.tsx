@@ -7,7 +7,7 @@ import Loader from "./components/loader";
 import { NotFoundPage, PageError } from "./components/page-error";
 import { isUnauthorized } from "./lib/session";
 import { routeTree } from "./routeTree.gen";
-import { queryClient, trpc } from "./utils/trpc";
+import { isRefused, queryClient, trpc } from "./utils/trpc";
 
 const router = createRouter({
 	routeTree,
@@ -32,7 +32,7 @@ declare module "@tanstack/react-router" {
 
 queryClient.setDefaultOptions({
 	queries: {
-		retry: (failures, error) => !isUnauthorized(error) && failures < 3,
+		retry: (failures, error) => !isRefused(error) && failures < 3,
 	},
 });
 
