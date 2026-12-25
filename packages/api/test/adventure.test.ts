@@ -93,8 +93,11 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 		status: "in_progress",
 		chapter: {
 			title: "La lanterne froide",
+			turn: 1,
+			lastTurn: null,
 			event: {
 				text: "Le port est noir.\n\nUn passeur vous attend.",
+				ending: null,
 				choices: expect.any(Array),
 			},
 		},

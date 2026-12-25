@@ -1,13 +1,15 @@
-import { adventure } from "@gardiens/db/schema/adventure";
+import { adventure, turn } from "@gardiens/db/schema/adventure";
 import { TRPCError } from "@trpc/server";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { chapterSchema } from "../chapter";
+import { type Chapter, chapterSchema } from "../chapter";
 import { characterSchema } from "../character";
 import type { Context } from "../context";
 import { creationKeySchema } from "../creation-key";
 import { retryGeneration, startGeneration, statusNow } from "../generation";
 import { protectedProcedure, router } from "../index";
+import { type Roll, rollSchema, rollSkillTest } from "../skill-test";
 import { findCharacter } from "./character";
 import { findLore } from "./lore";
 
@@ -15,6 +17,15 @@ const newAdventureSchema = z.object({
 	key: creationKeySchema,
 	/** Id of one of the Player's Characters. The Lore is the Character's. */
 	character: z.string(),
+});
+
+const newTurnSchema = z.object({
+	/** Id of the Adventure. */
+	id: z.string(),
+	/** The Turn the Player believes they are playing, from `chapter.turn`. */
+	turn: z.number(),
+	/** Id of a Choice of the current Event. */
+	choice: z.string(),
 });
 
 const heroSchema = characterSchema.pick({
@@ -93,36 +104,114 @@ export const adventureRouter = router({
 	}),
 
 	/**
-	 * What the Player can know now: the Event they have reached and what its
+	 * What the Player can know now: the last Turn, the Event it led to and what its
 	 * Choices say, or no Chapter until there is one.
 	 */
 	get: protectedProcedure
 		.input(z.object({ id: z.string() }))
-		.query(async ({ ctx, input }) => {
-			const found = await findAdventure(ctx.db, ctx.session.user.id, input.id);
-			const { id, statusNow, lore, character, currentEvent } = found;
-			const [stored] = found.chapters;
-			return {
-				id,
-				status: statusNow,
-				lore: describeLore(ctx.lores, lore),
-				character: heroSchema.parse(character),
-				chapter: stored ? showChapter(stored.document, currentEvent) : null,
-			};
+		.query(async ({ ctx, input }) =>
+			showAdventure(
+				ctx.lores,
+				await findAdventure(ctx.db, ctx.session.user.id, input.id),
+			),
+		),
+
+	/**
+	 * Confirms a Choice, rolls the die if it is a Skill Test, and gives the
+	 * Adventure as `get` does. Safe to ask again while no other Turn was played:
+	 * the same Choice gives the result it already had. CONFLICT when the Player is
+	 * not where they believe, `get` tells where they are.
+	 */
+	playTurn: protectedProcedure
+		.input(newTurnSchema)
+		.mutation(async ({ ctx, input }) => {
+			const playerId = ctx.session.user.id;
+			const { id } = await findAdventure(ctx.db, playerId, input.id);
+
+			return ctx.db.transaction(async (tx) => {
+				// Makes simultaneous confirmations wait for each other, so that only one
+				// rolls the die. They then see the Turn it saved.
+				await tx
+					.select({ id: adventure.id })
+					.from(adventure)
+					.where(eq(adventure.id, id))
+					.for("update");
+				const found = await findAdventure(tx, playerId, id);
+				const [lastTurn] = found.turns;
+				if (
+					lastTurn?.number === input.turn &&
+					lastTurn.choice === input.choice
+				) {
+					return showAdventure(ctx.lores, found);
+				}
+
+				const number = nextNumber(lastTurn);
+				const [stored] = found.chapters;
+				if (
+					found.status !== "in_progress" ||
+					!stored ||
+					input.turn !== number
+				) {
+					throw new TRPCError({
+						code: "CONFLICT",
+						message: "This is not the current Turn",
+					});
+				}
+				const { events } = chapterSchema.parse(stored.document);
+				const event = findEvent(events, found.currentEvent);
+				const choice = event.choices.find(({ id }) => id === input.choice);
+				if (!choice) {
+					throw new TRPCError({
+						code: "BAD_REQUEST",
+						message: "This Choice is not on the current Event",
+					});
+				}
+
+				const { sheet } = characterSchema.parse(found.character);
+				const roll =
+					"test" in choice ? rollSkillTest(ctx.dice, sheet, choice.test) : null;
+				const nextEvent = findEvent(events, destination(choice, roll));
+				await tx.insert(turn).values({
+					adventureId: id,
+					number,
+					event: event.id,
+					choice: choice.id,
+					nextEvent: nextEvent.id,
+					roll,
+				});
+				await tx
+					.update(adventure)
+					.set({
+						currentEvent: nextEvent.id,
+						status: nextEvent.ending ? "completed" : "in_progress",
+					})
+					.where(eq(adventure.id, id));
+				return showAdventure(ctx.lores, await findAdventure(tx, playerId, id));
+			});
 		}),
 });
 
+type Found = Awaited<ReturnType<typeof findAdventure>>;
+
 /**
- * One of the Player's own Adventures, with `statusNow` to read instead of
- * `status`. Anyone else's is not found.
+ * One of the Player's own Adventures, with its last Turn, and with `statusNow` to
+ * read instead of `status`. Anyone else's is not found.
  */
-async function findAdventure(db: Context["db"], playerId: string, id: string) {
+async function findAdventure(
+	db: Pick<Context["db"], "query">,
+	playerId: string,
+	id: string,
+) {
 	// Some texts that are not an id make Postgres fail instead of finding nothing.
 	const found =
 		z.uuid().safeParse(id).success &&
 		(await db.query.adventure.findFirst({
 			where: { id, playerId },
-			with: { character: true, chapters: { where: { number: 1 } } },
+			with: {
+				character: true,
+				chapters: { where: { number: 1 } },
+				turns: { orderBy: { number: "desc" }, limit: 1 },
+			},
 			extras: { statusNow },
 		}));
 	if (!found) {
@@ -136,20 +225,37 @@ function describeLore(lores: Context["lores"], slug: string) {
 	return { slug, title: lores.get(slug)?.title ?? slug };
 }
 
+function showAdventure(lores: Context["lores"], found: Found) {
+	return {
+		id: found.id,
+		status: found.statusNow,
+		lore: describeLore(lores, found.lore),
+		character: heroSchema.parse(found.character),
+		chapter: showChapter(found),
+	};
+}
+
 /**
  * The part of a Chapter that may leave the server. Where the Choices lead and the
- * difficulty of their tests stay behind, and so does the id of the Event, which
- * the model chose and which can tell where in the story it stands.
+ * difficulty of the tests still to roll stay behind, and so does the id of the
+ * Events, which the model chose and which can tell where in the story they stand.
  */
-function showChapter(document: unknown, currentEvent: string | null) {
-	const { title, events } = chapterSchema.parse(document);
-	const event = events.find(({ id }) => id === currentEvent);
-	if (!event) throw new Error(`The Chapter has no Event "${currentEvent}"`);
+function showChapter({ chapters: [stored], turns, currentEvent }: Found) {
+	if (!stored) return null;
+	const { title, events } = chapterSchema.parse(stored.document);
+	const [lastTurn] = turns;
+	const { text, ending, choices } = findEvent(events, currentEvent);
 	return {
 		title,
+		/** Number of the Turn to play next, from 1. */
+		turn: nextNumber(lastTurn),
+		/** What led to the Event, or null at the start. */
+		lastTurn: lastTurn ? showTurn(events, lastTurn) : null,
 		event: {
-			text: event.text,
-			choices: event.choices.map((choice) => ({
+			text,
+			/** What the Ending brings, or null for any other Event. */
+			ending,
+			choices: choices.map((choice) => ({
 				id: choice.id,
 				text: choice.text,
 				/** The skill it puts to the test, if any. */
@@ -157,4 +263,35 @@ function showChapter(document: unknown, currentEvent: string | null) {
 			})),
 		},
 	};
+}
+
+function showTurn(events: Chapter["events"], played: Found["turns"][number]) {
+	const { choices } = findEvent(events, played.event);
+	const choice = choices.find(({ id }) => id === played.choice);
+	if (!choice) throw new Error("The Chapter lacks a Choice that was played");
+	return {
+		number: played.number,
+		/** Text of the Choice. */
+		choice: choice.text,
+		/** Null for a plain Choice. */
+		roll: rollSchema.nullable().parse(played.roll),
+	};
+}
+
+function nextNumber(lastTurn: { number: number } | undefined) {
+	return (lastTurn?.number ?? 0) + 1;
+}
+
+function findEvent(events: Chapter["events"], id: string | null) {
+	const event = events.find((candidate) => candidate.id === id);
+	if (!event) throw new Error(`The Chapter has no Event "${id}"`);
+	return event;
+}
+
+function destination(
+	choice: Chapter["events"][number]["choices"][number],
+	roll: Roll | null,
+) {
+	if ("to" in choice) return choice.to;
+	return roll?.isSuccess ? choice.test.success : choice.test.failure;
 }
