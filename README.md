@@ -27,16 +27,40 @@ bun install
 
 ## Database Setup
 
-This project uses PostgreSQL with Drizzle ORM.
+This project uses PostgreSQL with Drizzle ORM. Tables are created by the migrations in `packages/db/src/migrations`.
 
-1. Make sure you have a PostgreSQL database set up.
-2. Update your `apps/server/.env` file with your PostgreSQL connection details.
+1. Start the bundled Postgres with `bun run db:start`, or use your own.
+2. Create an empty database for the game:
 
-3. Apply the schema to your database:
+   ```bash
+   docker exec gardiens-postgres createdb -U postgres gardiens_mvp
+   ```
 
-```bash
-bun run db:push
-```
+3. Fill in `apps/server/.env`. The variables are described in `apps/server/.env.schema`:
+
+   ```bash
+   DATABASE_URL=postgresql://postgres:password@localhost:5432/gardiens_mvp
+   BETTER_AUTH_SECRET=   # at least 32 characters, for example from: openssl rand -base64 32
+   BETTER_AUTH_URL=http://localhost:3000
+   CORS_ORIGIN=http://localhost:3001
+   PLAYER_EMAIL=joueur@example.com
+   PLAYER_PASSWORD=      # 8 to 128 characters
+   ```
+
+4. Create the tables, then the Player account:
+
+   ```bash
+   bun run db:migrate
+   bun run db:seed
+   ```
+
+> **The migrations need an empty database.** A `gardiens` database left over from the earlier version of this project has tables with the same names, so `db:migrate` fails on it. Create a new database under another name, as above, and point `DATABASE_URL` at it. Do not drop the old database unless you are sure nobody needs its data: that cannot be undone.
+
+### The Player account
+
+Registration is closed: the server refuses sign-up requests, and `bun run db:seed` is the only way to create an account. It reads `PLAYER_EMAIL` and `PLAYER_PASSWORD`, which only this command needs, so the server starts without them.
+
+The command is safe to repeat. If the account exists, nothing changes, its password included. To add another Player, run it again with another email.
 
 Then, run the development server:
 
@@ -44,14 +68,39 @@ Then, run the development server:
 bun run dev
 ```
 
-Open [http://localhost:3001](http://localhost:3001) in your browser to see the web application.
+Open [http://localhost:3001](http://localhost:3001) in your browser and sign in with the seeded account.
 The API is running at [http://localhost:3000](http://localhost:3000).
+
+## Tests
+
+With Postgres running, one command runs every test:
+
+```bash
+bun run test
+```
+
+The tests call the tRPC router in-process against a real Postgres. They use their own database, `gardiens_test`, which they create and migrate themselves. They read neither `.env` files nor `DATABASE_URL`. To use another server, set `TEST_DATABASE_URL`; the database name must end in `_test`.
+
+A test file starts with `setupApi()` from `packages/api/test/setup.ts`:
+
+```ts
+const api = await setupApi();
+
+test("...", async () => {
+	const player = await api.signIn(); // a new Player on each call
+	await player.player.me();
+	await api.visitor.player.me(); // no session: refused
+});
+```
+
+Each file gets its own empty set of tables, deleted at the end, so files can run in parallel. An interrupted run can leave a `test_...` schema behind in the test database, which is harmless.
 
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.
 
-- Change design tokens and global styles in `packages/ui/src/styles/globals.css`
+- Change design tokens and global styles in `packages/ui/src/styles/globals.css`. Fonts are bundled from npm packages, nothing is loaded from a third party
+- Titles use `font-heading`, story text uses `font-serif text-story max-w-measure`, and everything else keeps the default sans
 - Update shared primitives in `packages/ui/src/components/*`
 - Adjust shadcn aliases or style config in `packages/ui/components.json` and `apps/web/components.json`
 
@@ -108,9 +157,11 @@ gardiens/
 - `bun run dev:web`: Start only the web application
 - `bun run dev:server`: Start only the server
 - `bun run check-types`: Check TypeScript types across all apps
-- `bun run db:push`: Push schema changes to database
-- `bun run db:generate`: Generate database client/types
-- `bun run db:migrate`: Run database migrations
+- `bun run test`: Run all tests, see [Tests](#tests)
+- `bun run db:generate`: Generate a migration after a schema change
+- `bun run db:migrate`: Apply the migrations
+- `bun run db:seed`: Create the Player account
+- `bun run db:push`: Push the schema without a migration. For throwaway databases only: `db:migrate` fails afterwards
 - `bun run db:studio`: Open database studio UI
 - `bun run check`: Run Biome formatting and linting
 
