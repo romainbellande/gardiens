@@ -45,6 +45,7 @@ This project uses PostgreSQL with Drizzle ORM. Tables are created by the migrati
    CORS_ORIGIN=http://localhost:3001
    PLAYER_EMAIL=joueur@example.com
    PLAYER_PASSWORD=      # 8 to 128 characters
+   MODEL_API_KEY=        # key of the story model, see "Story model"
    ```
 
 4. Create the tables, then the Player account:
@@ -85,7 +86,7 @@ With Postgres running, one command runs every test:
 bun run test
 ```
 
-The tests call the tRPC router in-process against a real Postgres, without network access: they replay recorded answers of the rules service. They use their own database, `gardiens_test`, which they create and migrate themselves. They read neither `.env` files nor `DATABASE_URL`. To use another server, set `TEST_DATABASE_URL`; the database name must end in `_test`.
+The tests call the tRPC router in-process against a real Postgres, without network access: they replay recorded answers of the rules service and use a fake story model, so they need no model key. They use their own database, `gardiens_test`, which they create and migrate themselves. They read neither `.env` files nor `DATABASE_URL`. To use another server, set `TEST_DATABASE_URL`; the database name must end in `_test`.
 
 A test file starts with `setupApi()` from `packages/api/test/setup.ts`:
 
@@ -126,6 +127,21 @@ bun run --filter @gardiens/api dnd-mcp:record
 The French names of abilities, skills, classes and backgrounds are in `packages/api/src/srd.ts`, by SRD key. They are those of the [official French SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/FR_SRD_CC_v5.2.1.pdf).
 
 A Player never assigns ability scores. They answer the scenes of `packages/api/src/story-questions.ts`, whose answers each favour two abilities, and the server ranks the abilities from that. When you change a scene, keep each ability first in as many answers as the others: a test plays every combination and fails when one ability wins too often or too rarely.
+
+## Story model
+
+Starting an Adventure has its first Chapter written by a language model, in the background, in about a minute. The server needs `MODEL_API_KEY` to start. Two more variables have defaults:
+
+- `MODEL_BASE_URL` (`https://api.neuralwatt.com/v1`): any API that follows OpenAI's chat completions, with streaming. The requests also carry `thinking_token_budget`, which vLLM and Neuralwatt know. Another provider may refuse it.
+- `MODEL_NAME` (`deepseek-v4.1-flash`)
+
+The full Lore, the Character's sheet, name and backstory are sent to that provider. The Player's account is not.
+
+- `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply.
+- `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame of 18 Events to fill, which keeps every rule.
+- `packages/api/src/chapter.ts` holds the size limits of a Chapter, `CHAPTER_LIMITS`, and refuses a Chapter that breaks a rule. The server then logs every problem found, and the Adventure shows that its Chapter could not be written.
+
+A test fails when the frame no longer respects the limits. Tune both together.
 
 ## UI Customization
 
