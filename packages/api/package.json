@@ -14,7 +14,6 @@
 		"@gardiens/auth": "workspace:*",
 		"@gardiens/db": "workspace:*",
 		"@modelcontextprotocol/client": "^2.6.0",
-		"@trpc/client": "catalog:",
 		"@trpc/server": "catalog:",
 		"drizzle-orm": "catalog:",
 		"openai": "^7.82.1",
