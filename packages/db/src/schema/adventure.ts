@@ -44,7 +44,7 @@ export const adventure = pgTable(
 		})
 			.defaultNow()
 			.notNull(),
-		/** Id, within the Chapter, of the Event the Player is reading. Null until there is a Chapter. */
+		/** Id, within the current Chapter, of the Event the Player is reading. Null until there is a Chapter. */
 		currentEvent: text("current_event"),
 		/** Chosen by the client, so that asking twice does not start two Adventures. */
 		creationKey: text("creation_key").notNull(),
@@ -68,7 +68,7 @@ export const chapter = pgTable(
 		adventureId: text("adventure_id")
 			.notNull()
 			.references(() => adventure.id, { onDelete: "cascade" }),
-		/** From 1. */
+		/** From 1. The current Chapter is the one with the highest. */
 		number: integer("number").notNull(),
 		/** The Events and Choices, secrets included. */
 		document: jsonb("document").notNull(),
@@ -86,8 +86,16 @@ export const turn = pgTable(
 		adventureId: text("adventure_id")
 			.notNull()
 			.references(() => adventure.id, { onDelete: "cascade" }),
-		/** From 1, without a gap. The key below allows one result for each. */
+		/**
+		 * From 1, without a gap, across the Chapters of the Adventure. The key below
+		 * allows one result for each.
+		 */
 		number: integer("number").notNull(),
+		/**
+		 * Number of its Chapter: the ids below repeat from one Chapter to the next. 1 for
+		 * the Turns saved when an Adventure had only one.
+		 */
+		chapter: integer("chapter").default(1).notNull(),
 		/** Ids within the Chapter: the Event, the Choice made there, and where it led. */
 		event: text("event").notNull(),
 		choice: text("choice").notNull(),

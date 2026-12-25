@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { Roll } from "./skill-test";
 import { SKILL_KEYS } from "./srd";
 import type { StoryReply } from "./story-model";
 import { cleanText } from "./text";
@@ -94,6 +95,21 @@ export function sealChapter(draft: ChapterDraft): Chapter {
 				.sort((a, b) => (a.id < b.id ? -1 : 1)),
 		})),
 	};
+}
+
+export function findEvent({ events }: Chapter, id: string | null) {
+	const event = events.find((candidate) => candidate.id === id);
+	if (!event) throw new Error(`The Chapter has no Event "${id}"`);
+	return event;
+}
+
+/** What a Choice did, and the Event it led to. The roll is that of its test, if any. */
+export function followChoice(
+	choice: Chapter["events"][number]["choices"][number],
+	roll: Roll | null,
+) {
+	if ("to" in choice) return choice;
+	return roll?.isSuccess ? choice.success : choice.failure;
 }
 
 /** An id, or "" when there is none. A number is as good as a text. */

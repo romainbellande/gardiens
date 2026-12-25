@@ -3,7 +3,8 @@ import { TRPCError } from "@trpc/server";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { type Chapter, chapterSchema } from "../chapter";
+import { describeLore, nextNumber, showAdventure } from "../adventure-view";
+import { chapterSchema, findEvent, followChoice } from "../chapter";
 import { characterSchema } from "../character";
 import type { Context } from "../context";
 import { creationKeySchema } from "../creation-key";
@@ -14,7 +15,7 @@ import {
 	statusNow,
 } from "../generation";
 import { protectedProcedure, router } from "../index";
-import { type Roll, rollSchema, rollSkillTest } from "../skill-test";
+import { rollSkillTest } from "../skill-test";
 import { findCharacter } from "./character";
 import { findLore } from "./lore";
 
@@ -106,7 +107,8 @@ export const adventureRouter = router({
 				character: true,
 				chapters: {
 					columns: {},
-					where: { number: 1 },
+					orderBy: { number: "desc" },
+					limit: 1,
 					// Without the rest of the document, which is long and secret.
 					extras: {
 						title: ({ document }) => sql<string>`${document} ->> 'title'`,
@@ -120,7 +122,7 @@ export const adventureRouter = router({
 				id,
 				status: statusNow,
 				lore: describeLore(ctx.lores, lore),
-				/** Of the Chapter, or null until there is one. */
+				/** Of the current Chapter, or null until there is one. */
 				title: chapters[0]?.title ?? null,
 				character: heroSchema.parse(character),
 				createdAt,
@@ -182,8 +184,8 @@ export const adventureRouter = router({
 						message: "This is not the current Turn",
 					});
 				}
-				const { events } = chapterSchema.parse(stored.document);
-				const event = findEvent(events, found.currentEvent);
+				const chapter = chapterSchema.parse(stored.document);
+				const event = findEvent(chapter, found.currentEvent);
 				const choice = event.choices.find(({ id }) => id === input.choice);
 				if (!choice) {
 					throw new TRPCError({
@@ -195,10 +197,11 @@ export const adventureRouter = router({
 				const { sheet } = characterSchema.parse(found.character);
 				const roll =
 					"skill" in choice ? rollSkillTest(ctx.dice, sheet, choice) : null;
-				const nextEvent = findEvent(events, followChoice(choice, roll).to);
+				const nextEvent = findEvent(chapter, followChoice(choice, roll).to);
 				await tx.insert(turn).values({
 					adventureId: id,
 					number,
+					chapter: stored.number,
 					event: event.id,
 					choice: choice.id,
 					nextEvent: nextEvent.id,
@@ -216,11 +219,12 @@ export const adventureRouter = router({
 		}),
 });
 
-type Found = Awaited<ReturnType<typeof findAdventure>>;
+export type Found = Awaited<ReturnType<typeof findAdventure>>;
 
 /**
- * One of the Player's own Adventures, with its Turns in order, and with `statusNow`
- * to read instead of `status`. Anyone else's is not found.
+ * One of the Player's own Adventures, with its current Chapter alone, the Turns of
+ * all of them in order, and `statusNow` to read instead of `status`. Anyone else's
+ * is not found.
  */
 async function findAdventure(
 	db: Pick<Context["db"], "query">,
@@ -234,7 +238,7 @@ async function findAdventure(
 			where: { id, playerId },
 			with: {
 				character: true,
-				chapters: { where: { number: 1 } },
+				chapters: { orderBy: { number: "desc" }, limit: 1 },
 				turns: { orderBy: { number: "asc" } },
 			},
 			extras: { statusNow },
@@ -243,89 +247,4 @@ async function findAdventure(
 		throw new TRPCError({ code: "NOT_FOUND", message: "No such Adventure" });
 	}
 	return found;
-}
-
-/** An Adventure outlives its Lore, whose file someone may remove. */
-function describeLore(lores: Context["lores"], slug: string) {
-	return { slug, title: lores.get(slug)?.title ?? slug };
-}
-
-function showAdventure(lores: Context["lores"], found: Found) {
-	return {
-		id: found.id,
-		status: found.statusNow,
-		lore: describeLore(lores, found.lore),
-		character: characterSchema.parse(found.character),
-		chapter: showChapter(found),
-	};
-}
-
-/**
- * The part of a Chapter that may leave the server. Where the Choices lead and the
- * difficulty of the tests still to roll stay behind, and so does the id of the
- * Events, which the model chose and which can tell where in the story they stand.
- */
-function showChapter({ chapters: [stored], turns, currentEvent }: Found) {
-	if (!stored) return null;
-	const { title, events } = chapterSchema.parse(stored.document);
-	const { text, ending, choices } = findEvent(events, currentEvent);
-	return {
-		title,
-		/** Number of the Turn to play next, from 1. */
-		turn: nextNumber(turns.at(-1)),
-		/** What led to the Event, from the first Turn to the last. */
-		pastTurns: turns.map((played) => showTurn(events, played)),
-		event: {
-			text,
-			/** What the Ending brings, or null for any other Event. */
-			ending,
-			choices: choices.map((choice) => ({
-				id: choice.id,
-				text: choice.text,
-				/** The skill it puts to the test, if any. */
-				skill: "skill" in choice ? choice.skill : null,
-			})),
-		},
-	};
-}
-
-/**
- * A Turn to reread. The Choices the Player did not take stay out of it, and so does
- * what another roll would have brought.
- */
-function showTurn(events: Chapter["events"], played: Found["turns"][number]) {
-	const { text, choices } = findEvent(events, played.event);
-	const choice = choices.find(({ id }) => id === played.choice);
-	if (!choice) throw new Error("The Chapter lacks a Choice that was played");
-	const roll = rollSchema.nullable().parse(played.roll);
-	return {
-		number: played.number,
-		/** Text of the Event. */
-		event: text,
-		/** Text of the Choice. */
-		choice: choice.text,
-		/** Null for a plain Choice. */
-		roll,
-		/** What happened then, on the way to the next Event. */
-		consequence: followChoice(choice, roll).consequence,
-	};
-}
-
-function nextNumber(lastTurn: { number: number } | undefined) {
-	return (lastTurn?.number ?? 0) + 1;
-}
-
-function findEvent(events: Chapter["events"], id: string | null) {
-	const event = events.find((candidate) => candidate.id === id);
-	if (!event) throw new Error(`The Chapter has no Event "${id}"`);
-	return event;
-}
-
-/** What a Choice did, and the Event it led to. The roll is that of its test, if any. */
-function followChoice(
-	choice: Chapter["events"][number]["choices"][number],
-	roll: Roll | null,
-) {
-	if ("to" in choice) return choice;
-	return roll?.isSuccess ? choice.success : choice.failure;
 }
