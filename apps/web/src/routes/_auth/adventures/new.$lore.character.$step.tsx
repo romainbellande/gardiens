@@ -6,6 +6,7 @@ import {
 	notFound,
 	redirect,
 } from "@tanstack/react-router";
+import { useState } from "react";
 import z from "zod";
 
 import { IdentityForm } from "@/components/creation/identity-form";
@@ -54,8 +55,8 @@ export const Route = createFileRoute(
 	"/_auth/adventures/new/$lore/character/$step",
 )({
 	validateSearch: z.object({
-		/** The Player comes from the sheet, to change one thing. */
-		revise: z.boolean().optional().catch(undefined),
+		/** The step the Player came to from the sheet, to change one thing. */
+		revise: z.string().optional().catch(undefined),
 	}),
 	loaderDeps: ({ search: { revise } }) => ({ revise }),
 	loader: async ({ params, context, deps }) => {
@@ -83,16 +84,17 @@ export const Route = createFileRoute(
 		}
 		// Going back in the browser can lead here with nothing left to change. A new
 		// class or background may leave only the skills to pick again.
-		const isRevising =
-			deps.revise === true &&
-			steps.every(
-				(other) =>
-					other === step ||
-					other.section === "skills" ||
-					other.section === "sheet" ||
-					isDone(other, draft),
-			);
-		return { lore, steps, step, draft, isRevising };
+		const isRevising = steps.every(
+			(other) =>
+				other === step ||
+				other.section === "skills" ||
+				other.section === "sheet" ||
+				isDone(other, draft),
+		);
+		const revised = isRevising
+			? steps.find(({ name }) => name === deps.revise)
+			: undefined;
+		return { lore, steps, step, draft, revised };
 	},
 	// The draft changes without the address changing.
 	staleTime: 0,
@@ -171,13 +173,15 @@ function Progress() {
 }
 
 function StepBody() {
-	const { lore, steps, step, draft, isRevising } = Route.useLoaderData();
+	const { lore, steps, step, revised, ...loaded } = Route.useLoaderData();
 	const { player } = Route.useRouteContext();
 	const navigate = Route.useNavigate();
+	// Where the buttons lead depends on what the Player picks on this very step.
+	const [draft, setDraft] = useState(loaded.draft);
 
 	const { race, class: characterClass, background, skills } = draft;
-	const next = neighbourOf(step, steps, 1, isRevising);
-	const previous = neighbourOf(step, steps, -1, isRevising);
+	const next = neighbourOf(step, steps, 1, draft, revised);
+	const previous = neighbourOf(step, steps, -1, draft, revised);
 
 	const wayBack = previous && (
 		<Link
@@ -196,7 +200,7 @@ function StepBody() {
 		wayBack,
 		draft,
 		save: (changes: Partial<typeof draft>) =>
-			updateDraft(player.id, lore, changes),
+			setDraft(updateDraft(player.id, lore, changes)),
 		onDone: () => {
 			if (next)
 				navigate({

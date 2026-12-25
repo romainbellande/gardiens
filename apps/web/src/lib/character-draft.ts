@@ -46,9 +46,10 @@ export function updateDraft(
 	playerId: string,
 	lore: Lore,
 	changes: Partial<CharacterDraft>,
-) {
+): CharacterDraft {
 	const draft = { ...readDraft(playerId, lore), ...changes };
 	sessionStorage.setItem(keyOf(playerId, lore), JSON.stringify(draft));
+	return draft;
 }
 
 export function clearDraft(playerId: string, lore: Lore) {

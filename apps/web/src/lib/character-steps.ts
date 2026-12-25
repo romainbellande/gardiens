@@ -54,17 +54,23 @@ export function isDone({ section, question }: Step, draft: CharacterDraft) {
 }
 
 /**
- * The step after or before this one. A Player who only came to change something
- * goes back to the sheet once the section is over.
+ * The step after or before this one. A Player who only came to change something,
+ * on the step `revised`, goes back to the sheet once the section is over. When the
+ * change undid other choices the sheet is out of reach: they go forward to those,
+ * or back to what they changed.
  */
 export function neighbourOf(
 	step: Step,
 	steps: Step[],
 	offset: 1 | -1,
-	isRevising: boolean,
+	draft: CharacterDraft,
+	revised?: Step,
 ): Step | undefined {
 	const neighbour = steps[steps.indexOf(step) + offset];
-	return isRevising && neighbour?.section !== step.section
-		? steps.at(-1)
-		: neighbour;
+	if (!revised || neighbour?.section === step.section) return neighbour;
+
+	const unfinished = steps.filter((other) => !isDone(other, draft));
+	if (offset === 1) return unfinished.find((other) => other !== step);
+	if (unfinished[0]?.section === "sheet") return unfinished[0];
+	return steps.indexOf(revised) < steps.indexOf(step) ? revised : neighbour;
 }
