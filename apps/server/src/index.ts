@@ -1,6 +1,7 @@
 import { appRouter } from "@gardiens/api/routers/index";
 import { trpcServer } from "@hono/trpc-server";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 
@@ -20,6 +21,10 @@ app.use(
 		credentials: true,
 	}),
 );
+
+// Far more than the longest backstory. Bun alone accepts 128 MB, or any size in
+// chunks, even from someone without a session.
+app.use(bodyLimit({ maxSize: 256 * 1024 }));
 
 app.on(["POST", "GET"], "/api/auth/*", async (c) => auth.handler(c.req.raw));
 
