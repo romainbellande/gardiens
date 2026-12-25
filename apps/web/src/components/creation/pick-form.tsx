@@ -1,7 +1,7 @@
 import { BACKGROUNDS, CLASSES } from "@gardiens/api/srd";
-import { useState } from "react";
 
-import { type Option, OptionList } from "@/components/option-list";
+import { OptionForm } from "@/components/option-form";
+import type { Option } from "@/components/option-list";
 import type { CharacterDraft } from "@/lib/character-draft";
 import type { StoryQuestion } from "@/lib/characters";
 import type { StepFormProps } from "./step-form";
@@ -74,60 +74,6 @@ export function StoryForm({
 				{...form}
 			/>
 		</div>
-	);
-}
-
-function OptionForm({
-	name,
-	labelledBy,
-	options,
-	initial,
-	missing,
-	onPick,
-	onDone,
-	actions,
-}: {
-	name: string;
-	labelledBy: string;
-	options: Option<string>[];
-	initial: string | undefined;
-	/** What to say to a Player who picked nothing. */
-	missing: string;
-	onPick: (value: string) => void;
-} & Pick<StepFormProps, "onDone" | "actions">) {
-	const [value, setValue] = useState(initial);
-	const [error, setError] = useState<string>();
-
-	return (
-		<form
-			noValidate
-			className="flex flex-col gap-8"
-			onSubmit={(event) => {
-				event.preventDefault();
-				if (value) {
-					onDone();
-					return;
-				}
-				setError(missing);
-				event.currentTarget
-					.querySelector<HTMLInputElement>("input[type=radio]")
-					?.focus();
-			}}
-		>
-			<OptionList
-				name={name}
-				labelledBy={labelledBy}
-				options={options}
-				value={value}
-				error={error}
-				onChange={(picked) => {
-					setValue(picked);
-					setError(undefined);
-					onPick(picked);
-				}}
-			/>
-			{actions}
-		</form>
 	);
 }
 
