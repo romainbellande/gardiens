@@ -19,6 +19,13 @@ This project was created with [Better-T-Stack](https://github.com/AmanVarshney01
 
 ## Getting Started
 
+You need:
+
+- [Bun](https://bun.sh) 1.3.14, the version named in `package.json`
+- [Docker](https://docs.docker.com/get-docker/) with Compose, for the bundled Postgres. Not needed if you use your own
+- Git, Node.js (tried with version 24) and npm, for the [rules service](#rules)
+- a key for the [story model](#story-model)
+
 First, install the dependencies:
 
 ```bash
@@ -48,7 +55,7 @@ This project uses PostgreSQL with Drizzle ORM. Tables are created by the migrati
    MODEL_API_KEY=        # key of the story model, see "Story model"
    ```
 
-   The web app expects the server at `http://localhost:3000`. If yours is elsewhere, set `VITE_SERVER_URL` in `apps/web/.env`.
+   To use other ports, see [Ports](#ports).
 
 4. Create the tables, then the Player account:
 
@@ -73,7 +80,7 @@ The `dev` and `start` scripts of the server leave both variables out, with `_VAR
 
 The command is safe to repeat. If the account exists, nothing changes, its password included. To add another Player, run it again with another email.
 
-Then, run the development server:
+## Start the game
 
 ```bash
 bun run dev
@@ -82,9 +89,27 @@ bun run dev
 Open [http://localhost:3001](http://localhost:3001) in your browser and sign in with the seeded account.
 The API is running at [http://localhost:3000](http://localhost:3000).
 
+### Ports
+
+The server listens on `PORT`, 3000 by default, and the development server of the web app on `WEB_PORT`, 3001 by default. Set them in `apps/server/.env` and `apps/web/.env`, or in front of `bun run dev`, `bun run dev:server` or `bun run dev:web`.
+
+The two apps also need each other's address, so change these with the ports:
+
+| For another | also set |
+| --- | --- |
+| `PORT` | `BETTER_AUTH_URL` for the server, `VITE_SERVER_URL` for the web app |
+| `WEB_PORT` | `CORS_ORIGIN` for the server |
+
+For example, all at once:
+
+```bash
+PORT=4100 BETTER_AUTH_URL=http://localhost:4100 VITE_SERVER_URL=http://localhost:4100 \
+WEB_PORT=4101 CORS_ORIGIN=http://localhost:4101 bun run dev
+```
+
 ### Production build
 
-`bun run build`, then `bun run start` in `apps/server`, which sets `NODE_ENV=production`. The web app is the static files of `apps/web/dist`. The address of the server is written into them, so set `VITE_SERVER_URL` before the build.
+`bun run build`, then `bun run start` in `apps/server`, which sets `NODE_ENV=production` and listens on `PORT` too. The web app is the static files of `apps/web/dist`. The address of the server is written into them, so set `VITE_SERVER_URL` before the build.
 
 Only a production server limits sign-in attempts, to 3 in 10 seconds for one address. That address comes from the `X-Forwarded-For` header, and all visitors share one count without it. Before you open the server to the internet, put it behind a proxy that sets this header itself, or a stranger can get around the limit or lock the Player out. See Better Auth's `advanced.ipAddress` options.
 

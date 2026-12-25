@@ -4,9 +4,11 @@ import { varlockVitePlugin } from "@varlock/vite-integration";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+import { ENV } from "./src/env";
+
 export default defineConfig({
 	server: {
-		port: 3001,
+		port: ENV.WEB_PORT,
 	},
 	resolve: {
 		tsconfigPaths: true,
