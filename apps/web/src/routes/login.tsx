@@ -45,6 +45,7 @@ function LoginPage() {
 					markSignedIn();
 					// Drops what a previous Player may have loaded in this tab.
 					queryClient.clear();
+					router.clearCache();
 					router.history.replace(search.redirect ?? "/");
 				}}
 			/>

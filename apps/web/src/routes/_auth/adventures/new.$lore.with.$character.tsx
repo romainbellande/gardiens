@@ -24,6 +24,8 @@ export const Route = createFileRoute(
 		if (!lore || character?.lore !== lore.slug) throw notFound();
 		return { lore, character };
 	},
+	// Another Player may sign in next in this tab.
+	gcTime: 0,
 	head: ({ loaderData }) => ({
 		meta: [
 			{
