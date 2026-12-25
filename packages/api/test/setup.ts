@@ -1,7 +1,9 @@
 import { afterAll } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { createAuth, type Session } from "@gardiens/auth";
 import { createTestDatabase } from "@gardiens/db/testing";
 
+import { loadLores } from "../src/lores";
 import { appRouter } from "../src/routers/index";
 
 const AUTH_CONFIG = {
@@ -10,19 +12,27 @@ const AUTH_CONFIG = {
 	CORS_ORIGIN: "http://localhost:3001",
 };
 
+const SMALL_LORES = fileURLToPath(new URL("./fixtures/lores", import.meta.url));
+
+type Options = {
+	/** Folder of Lore files. Two small Lores by default. */
+	loresFolder?: string;
+};
+
 /**
  * The game's API as its clients see it, called in-process on a real Postgres.
  *
  * Call it once at the top of a test file: `const api = await setupApi();`. The
  * file gets its own empty database, deleted when its tests are done.
  */
-export async function setupApi() {
+export async function setupApi({ loresFolder = SMALL_LORES }: Options = {}) {
+	const lores = loadLores(loresFolder);
 	const { db, drop } = await createTestDatabase();
 	afterAll(drop);
 	const auth = createAuth(AUTH_CONFIG, db);
 
 	const callAs = (session: Session | null) =>
-		appRouter.createCaller({ db, session });
+		appRouter.createCaller({ db, session, lores });
 
 	return {
 		/** A caller without a session. */
