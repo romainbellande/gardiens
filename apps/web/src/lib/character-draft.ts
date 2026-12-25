@@ -1,4 +1,9 @@
-import { BACKSTORY_MAX_LENGTH, NAME_MAX_LENGTH } from "@gardiens/api/character";
+import {
+	BACKSTORY_MAX_LENGTH,
+	backstorySchema,
+	NAME_MAX_LENGTH,
+	nameSchema,
+} from "@gardiens/api/character";
 import { BACKGROUND_KEYS, CLASS_KEYS, SKILL_KEYS } from "@gardiens/api/srd";
 import z from "zod";
 
@@ -75,14 +80,19 @@ export function checkIdentity({
 	backstory,
 }: Pick<CharacterDraft, "name" | "backstory">) {
 	const errors: { name?: string; backstory?: string } = {};
-	if (!name.trim()) errors.name = "Donnez un nom à votre personnage.";
-	else if (name.trim().length > NAME_MAX_LENGTH) {
-		errors.name = `Choisissez un nom de ${NAME_MAX_LENGTH} caractères au plus.`;
+	const nameIssue = nameSchema.safeParse(name).error?.issues[0];
+	if (nameIssue) {
+		errors.name =
+			nameIssue.code === "too_big"
+				? `Choisissez un nom de ${NAME_MAX_LENGTH} caractères au plus.`
+				: "Donnez un nom à votre personnage.";
 	}
-	if (!backstory.trim()) {
-		errors.backstory = "Racontez son passé, même en une phrase.";
-	} else if (backstory.trim().length > BACKSTORY_MAX_LENGTH) {
-		errors.backstory = `Raccourcissez ce texte : ${formatNumber(BACKSTORY_MAX_LENGTH)} caractères au plus.`;
+	const backstoryIssue = backstorySchema.safeParse(backstory).error?.issues[0];
+	if (backstoryIssue) {
+		errors.backstory =
+			backstoryIssue.code === "too_big"
+				? `Raccourcissez ce texte : ${formatNumber(BACKSTORY_MAX_LENGTH)} caractères au plus.`
+				: "Racontez son passé, même en une phrase.";
 	}
 	return errors;
 }

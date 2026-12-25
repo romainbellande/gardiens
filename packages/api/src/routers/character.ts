@@ -3,10 +3,10 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import {
-	BACKSTORY_MAX_LENGTH,
+	backstorySchema,
 	type Character,
 	characterSchema,
-	NAME_MAX_LENGTH,
+	nameSchema,
 	type Sheet,
 } from "../character";
 import type { Context } from "../context";
@@ -33,8 +33,8 @@ const picksSchema = skillChoiceSchema.extend({
 });
 
 const newCharacterSchema = picksSchema.extend({
-	name: z.string().trim().min(1).max(NAME_MAX_LENGTH),
-	backstory: z.string().trim().min(1).max(BACKSTORY_MAX_LENGTH),
+	name: nameSchema,
+	backstory: backstorySchema,
 });
 
 function findLore({ lores }: Pick<Context, "lores">, slug: string) {
@@ -128,7 +128,10 @@ export async function findCharacter(
 	playerId: string,
 	id: string,
 ): Promise<Character> {
-	const found = await db.query.character.findFirst({ where: { id, playerId } });
+	// Some texts that are not an id make Postgres fail instead of finding nothing.
+	const found =
+		z.uuid().safeParse(id).success &&
+		(await db.query.character.findFirst({ where: { id, playerId } }));
 	if (!found) {
 		throw new TRPCError({ code: "NOT_FOUND", message: "No such Character" });
 	}
