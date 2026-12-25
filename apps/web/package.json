@@ -33,8 +33,6 @@
 	},
 	"devDependencies": {
 		"@gardiens/config": "workspace:*",
-		"@tanstack/react-query-devtools": "^5.108.7",
-		"@tanstack/react-router-devtools": "^1.167.5",
 		"@tanstack/router-plugin": "^1.170.1",
 		"@types/node": "^26.6.12",
 		"@types/react": "catalog:",
