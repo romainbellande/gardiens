@@ -3,8 +3,11 @@ import { fileURLToPath } from "node:url";
 import { createAuth, type Session } from "@gardiens/auth";
 import { createTestDatabase } from "@gardiens/db/testing";
 
+import type { CallTool } from "../src/dnd-mcp";
 import { loadLores } from "../src/lores";
 import { appRouter } from "../src/routers/index";
+import { createRules } from "../src/rules";
+import { recordedDndMcp } from "./recorded-dnd-mcp";
 
 const AUTH_CONFIG = {
 	BETTER_AUTH_URL: "http://localhost:3000",
@@ -17,6 +20,8 @@ const SMALL_LORES = fileURLToPath(new URL("./fixtures/lores", import.meta.url));
 type Options = {
 	/** Folder of Lore files. Two small Lores by default. */
 	loresFolder?: string;
+	/** The rules service. Answers recorded from the real one by default. */
+	dndMcp?: CallTool;
 };
 
 /**
@@ -25,14 +30,18 @@ type Options = {
  * Call it once at the top of a test file: `const api = await setupApi();`. The
  * file gets its own empty database, deleted when its tests are done.
  */
-export async function setupApi({ loresFolder = SMALL_LORES }: Options = {}) {
+export async function setupApi({
+	loresFolder = SMALL_LORES,
+	dndMcp = recordedDndMcp,
+}: Options = {}) {
 	const lores = loadLores(loresFolder);
+	const rules = createRules(dndMcp);
 	const { db, drop } = await createTestDatabase();
 	afterAll(drop);
 	const auth = createAuth(AUTH_CONFIG, db);
 
 	const callAs = (session: Session | null) =>
-		appRouter.createCaller({ db, session, lores });
+		appRouter.createCaller({ db, session, lores, rules });
 
 	return {
 		/** A caller without a session. */

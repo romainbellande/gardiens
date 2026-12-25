@@ -7,11 +7,13 @@
 	},
 	"scripts": {
 		"check-types": "tsc --noEmit",
-		"test": "bun test"
+		"test": "bun test",
+		"dnd-mcp:record": "bun run test/record-dnd-mcp.ts"
 	},
 	"dependencies": {
 		"@gardiens/auth": "workspace:*",
 		"@gardiens/db": "workspace:*",
+		"@modelcontextprotocol/client": "^2.6.0",
 		"@trpc/client": "catalog:",
 		"@trpc/server": "catalog:",
 		"zod": "catalog:"

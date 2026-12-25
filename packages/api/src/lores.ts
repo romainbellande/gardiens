@@ -4,19 +4,7 @@ import { YAML } from "bun";
 import { z } from "zod";
 
 import { findBodyProblems } from "./lore-body";
-
-/** The species of the 2024 SRD, by the key the rules service knows them by. */
-const SPECIES = [
-	"srd-2024_dragonborn",
-	"srd-2024_dwarf",
-	"srd-2024_elf",
-	"srd-2024_gnome",
-	"srd-2024_goliath",
-	"srd-2024_halfling",
-	"srd-2024_human",
-	"srd-2024_orc",
-	"srd-2024_tiefling",
-] as const;
+import { SPECIES_KEYS } from "./srd";
 
 const text = (maxLength: number) => z.string().trim().min(1).max(maxLength);
 
@@ -29,7 +17,7 @@ const frontmatterSchema = z.strictObject({
 				/** Identifies the race within its Lore. */
 				name: text(60),
 				description: text(300),
-				species: z.enum(SPECIES),
+				species: z.enum(SPECIES_KEYS),
 			}),
 		)
 		.min(1)

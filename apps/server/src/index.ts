@@ -31,6 +31,12 @@ app.use(
 		createContext: (_opts, context) => {
 			return createContext({ context });
 		},
+		// Players only learn that the rules are unavailable: say why here.
+		onError: ({ error, path }) => {
+			if (error.code === "SERVICE_UNAVAILABLE") {
+				console.error(`${path}: ${error.message}.`, error.cause);
+			}
+		},
 	}),
 );
 
@@ -38,4 +44,9 @@ app.get("/", (c) => {
 	return c.text("OK");
 });
 
-export default app;
+export default {
+	fetch: app.fetch,
+	// Bun drops a connection that stays silent for 10 seconds, but the rules
+	// service may take longer, starting it included.
+	idleTimeout: 60,
+};
