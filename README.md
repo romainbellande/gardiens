@@ -157,6 +157,8 @@ Only `packages/api/src/rules.ts` reads its answers. The numbers of weapons, armo
 
 In an Adventure, the Character becomes a hero with hit points, equipment and an inventory of 20 Items. The Character itself never changes, so each Adventure stores its own hero. As long as nothing has changed, it stores none and the class gives the starting state: `CLASS_GEAR` in `srd-gear.ts`. The rules of the hero are in `packages/api/src/hero.ts`.
 
+Some Events are fights against one enemy, Round after Round. A Round is a Turn, stored with every die. `packages/api/src/combat.ts` plays it from the hero, the enemy and the last Round. Enemies have the numbers of a creature of the same table, and one attack without special effects.
+
 The tests replay answers recorded from the real program. To record them again, run this command, then look at `git diff` to see what changed:
 
 ```bash
@@ -178,10 +180,12 @@ The full Lore, the Character's sheet, name and backstory are sent to that provid
 
 - `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply.
 - `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame to fill in, which keeps every rule.
-- `packages/api/src/chapter-frames.ts` holds the frames: the kind of every Item, every Event with its purpose and its links, where the Items are found, and which Choices need one. Their shapes differ (18 to 20 Events, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame.
+- `packages/api/src/chapter-frames.ts` holds the frames: the kind of every Item, every Event with its purpose and its links, which Events are fights, where the Items are found, and which Choices need one. Their shapes differ (18 to 20 Events, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame.
 - `packages/api/src/chapter-rules.ts` refuses a Chapter that breaks a rule, with the list of every problem. `chapter-item-rules.ts` does so for the Items, and the size limits are in `chapter-limits.ts`.
 
 Several Choices can lead to the same Event, so its text only says what is true for every Player who reaches it. What a Choice did is told by its consequence, a short text shown before the next Event. A Skill Test has two, one for a success and one for a failure. In a frame, a success leads where no plain Choice of the same Event does. The consequence of a Choice that was not taken, or of the other result, never leaves the server.
+
+A fight has three: victory, defeat and flight. The model picks its enemy by name from those of the Lore, and tells what comes before and after, never how the fight went. The server copies the enemy into the Chapter, so an Adventure goes on even if its Lore changes or disappears. A defeat that leads to an Ending with the outcome `death` kills the hero. After any other, the hero goes on with 1 hit point.
 
 The model names and describes the Items of a Chapter, and chooses a weapon or an armour by its SRD key among those that the hero's class is trained to use. Its numbers come from `packages/api/src/srd-gear.ts`, and never from the model. A class that wears no armour gets a potion instead. An Item shows in a consequence, which never says that the hero takes it: what does not fit in the inventory stays nearby. No other text may give the hero an object, or take one away.
 

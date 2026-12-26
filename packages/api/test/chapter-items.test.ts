@@ -623,8 +623,11 @@ test.each(CLASS_KEYS)(
 			key.slice("srd-2024_".length),
 		);
 		const frames: string[] = [];
-		storyModel = async ([instructions]) => {
+		storyModel = async ([instructions, story]) => {
 			const prompt = instructions?.content ?? "";
+			// The last of the list.
+			const [, enemy] =
+				/^# Enemies\n(?:\n?- .*)*\n- (.*?): /m.exec(story?.content ?? "") ?? [];
 			const frame = /^\{\n[\s\S]*^\}$/m.exec(prompt)?.[0] ?? "";
 			frames.push(frame);
 			// The last of the keys that the prompt offers.
@@ -635,6 +638,7 @@ test.each(CLASS_KEYS)(
 					/("kind": "(\w+)".*?"key": )"..."/g,
 					(_, before, kind) => `${before}"${offered(kind)}"`,
 				)
+				.replaceAll('"enemy": "..."', `"enemy": "${enemy}"`)
 				.replaceAll('"skill": "..."', '"skill": "arcana"')
 				.replaceAll('"..."', '"Encore."');
 			return { text: filled, isCutOff: false };

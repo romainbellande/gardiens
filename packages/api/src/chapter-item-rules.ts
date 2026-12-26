@@ -1,6 +1,6 @@
 import { CHAPTER_LIMITS, isOneOf, isWithin } from "./chapter-limits";
 import { traceReach } from "./chapter-paths";
-import { exitsOf, type LooseChapter, type LooseExit } from "./chapter-reply";
+import { type LooseChapter, type LooseExit, waysOutOf } from "./chapter-reply";
 import type { Character } from "./character";
 import { type Hero, listCarried } from "./hero";
 import { ITEM_KINDS } from "./item";
@@ -45,13 +45,7 @@ export function findItemProblems(
 	}
 
 	const ways = events.flatMap((event) =>
-		event.choices.flatMap((choice, index) =>
-			exitsOf(choice).map(({ path, exit }): Way => {
-				const result = path && `, ${path.slice(0, -1)}`;
-				const name = `Event "${event.id}", Choice ${index + 1}${result}`;
-				return { name, from: event.id, exit };
-			}),
-		),
+		waysOutOf(event).map((way): Way => ({ ...way, from: event.id })),
 	);
 	for (const { name, exit } of ways) {
 		if (exit.loot.length > lootLimit.max) {
@@ -73,7 +67,7 @@ export function findItemProblems(
 		);
 		if (id && finds.length === 0) {
 			problems.push(
-				`The Item "${id}" is never found. Put it in the "loot" of a Choice.`,
+				`The Item "${id}" is never found. Put it in the "loot" of a Choice or a fight.`,
 			);
 		}
 		const twice = findPair(

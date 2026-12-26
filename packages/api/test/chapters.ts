@@ -15,11 +15,20 @@ type Choice = {
 	failure?: Exit;
 };
 
+type Fight = {
+	/** Name of an enemy of the Lore. */
+	enemy?: string;
+	victory?: Exit;
+	defeat?: Exit;
+	flight?: Exit;
+};
+
 type Event = {
 	id: string;
 	text?: string;
 	ending?: string;
 	choices?: Choice[];
+	fight?: Fight;
 };
 
 type Item = {
@@ -129,6 +138,27 @@ export function choiceOf(reply: Reply, id: string, position: number) {
 	const found = eventOf(reply, id).choices?.[position - 1];
 	if (!found) throw new Error(`No Choice ${position} in ${id}`);
 	return found;
+}
+
+/**
+ * Makes an Event of the reply a fight instead of a situation with Choices. A text says
+ * `SECRET 3a-victory` for what follows from a victory in 3a.
+ */
+export function putFight(
+	reply: Reply,
+	id: string,
+	enemy: string,
+	{ victory, defeat, flight }: Record<"victory" | "defeat" | "flight", string>,
+) {
+	const event = eventOf(reply, id);
+	delete event.choices;
+	event.fight = {
+		enemy,
+		victory: { to: victory, consequence: `SECRET ${id}-victory` },
+		defeat: { to: defeat, consequence: `SECRET ${id}-defeat` },
+		flight: { to: flight, consequence: `SECRET ${id}-flight` },
+	};
+	return event.fight;
 }
 
 /** Events that each lead to all of the next ones. */

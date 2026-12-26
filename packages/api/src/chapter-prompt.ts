@@ -22,6 +22,7 @@ const {
 	path,
 	endings,
 	skillTests,
+	fights,
 	items,
 	loot,
 } = CHAPTER_LIMITS;
@@ -39,7 +40,7 @@ const writeInstructions = (
 - The reader has never seen the Lore. Say in a few words who people are and what places are, in each Event where a path may meet them for the first time.
 - The hero's race, class, background and backstory must change what happens, and not only be mentioned. Tie something precise from the backstory to the conflict of the Lore, and let some Choices be possible because of who the hero is.
 - Is the hero a man or a woman? Only a pronoun, an agreement or a word of the backstory can tell, never the name or the class. Keep to it everywhere. If there is none, no word of the Chapter tells either, not even what others call the hero: « la fatigue vous gagne », not « vous êtes épuisé ».
-- An Event has 80 to 140 words, in 2 to 4 paragraphs separated by a blank line ("\\n\\n"). It ends on a situation that calls for a decision.
+- An Event has 80 to 140 words, in 2 to 4 paragraphs separated by a blank line ("\\n\\n"). It ends on a situation that calls for a decision, or on the attack of an enemy.
 - An Ending has 90 to 150 words, and tells one precise outcome, for the reader and for the people of the Lore. It goes on from the consequence before it, without telling that act again.
 
 # The mystery
@@ -56,18 +57,26 @@ const writeInstructions = (
 
 - A Choice is one sentence of at most 20 words that says what the hero does: « Vous suivez le berger jusqu’au col. » It does not tell the result.
 - "where" is a note: in 2 to 6 words, the place of the Event that "to" names. The Choice and its consequence set out for that place, and no other.
-- "hint" is a note that some Choices have. Follow it.
+- "hint" is a note that some Choices and fights have. Follow it.
 - A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. The hero may have come another way, without the object or the secret of an earlier Event: « Vous lui montrez la lettre » is wrong when the text above has no letter. Only a Choice with "needs" does otherwise.
 - The Choices of an Event are real alternatives, with different intentions, risks or values. None is obviously right or useless.
 - A Skill Test is a Choice whose success is uncertain. Its sentence says what the hero attempts, and its skill is the one this takes.
 - Difficulty: ${DIFFICULTIES.join(", ")}, for very easy, easy, medium and hard. Vary the skills. Offer some that the hero masters and some that they do not.
-- Never write about dice, difficulty, modifiers, levels, skills, hit points, armour class, damage or Event numbers in the story, the Choices or the consequences.
+- Never write about dice, difficulty, modifiers, levels, skills, hit points, armour class, damage, Rounds or Event numbers in the story, the Choices or the consequences.
 
 # Consequences
 
 - The reader sees a consequence right after their Choice, and then the text of the Event it leads to. In 1 to 3 sentences, 20 to 45 words, it tells what this act brings at once, then has the hero arrive at the place in "where". It stops there: the Event describes the place and the people, and nothing is said twice.
 - It is the only text that knows what the hero has just done, so it is precise: who answers, what moves, what opens or closes, who now trusts or distrusts the hero.
 - A Skill Test has two. That of "success" shows the attempt succeed, and gives the hero something that no plain Choice of the Event gives: a confidence, an ally, time, a way in. That of "failure" shows it fail, and costs the hero someone’s trust, time or an opportunity, never a wound or an object.
+
+# Fights
+
+- An Event with "fight" has no Choices: the hero fights one enemy there, blow by blow, and the game plays it with dice between your texts. You only write what comes before and after.
+- "enemy" is the name of one of the enemies listed after the Lore, copied exactly: the one that belongs in this place. The text of the Event brings it in by this name, shows it as its description does, and says what it wants. It ends as the enemy attacks, before any blow. The enemy comes alone and never talks its way out, and nobody helps either side.
+- A fight has three consequences, written like the others. That of "victory" says that the enemy is beaten, and what this opens. That of "defeat" shows the hero fall: follow its "hint", and if they live, say who or what brings them to "where", and why they were spared. That of "flight" shows the hero break away while the enemy still stands, and what this leaves behind.
+- You do not know how the fight went: it may have been short or long, easy or close. No text says so, nor how badly either side is hurt, nor names the hero’s weapon, armour or spells. The Events after a fight never say whether the hero fought, won or fled, nor whether the enemy still lives.
+- Nothing hurts the hero outside a fight, Endings aside.
 
 # Items
 
@@ -86,13 +95,14 @@ ${listKeys("armour", trainedArmours(key), ARMOURS)}
 The server rejects the Chapter if one of these rules is broken:
 
 - ${events.min} to ${events.max} Events, ids included once each, and one start.
-- An Event has ${choices.min} to ${choices.max} Choices, those with "needs" included, or it is an Ending without Choices. At least ${choices.min} Choices have no "needs", and these lead to at least ${destinations.min} different Events.
-- Every id a Choice leads to exists. Every Event can be reached from the start. No path ever comes back to an Event already read.
+- An Event has ${choices.min} to ${choices.max} Choices, those with "needs" included, or it is a fight or an Ending, without Choices. At least ${choices.min} Choices have no "needs", and these lead to at least ${destinations.min} different Events.
+- A fight has an enemy of the list and its three results. "victory" leads to another Event than "defeat" and "flight". No path has more than ${fights.max} fights.
+- Every id a Choice or a fight leads to exists. Every Event can be reached from the start. No path ever comes back to an Event already read.
 - Every path from the start to an Ending has ${path.min} to ${path.max} Events, both included.
 - At least ${endings.min} Endings, each with its outcome: ${OUTCOMES.join(", ")}.
 - At least ${skillTests.min} Skill Test. Its success and its failure lead to different Events.
-- ${items.min} to ${items.max} Items, ids included once each, with at most ${loot.max} in one "loot". Each is in the "loot" of at least one Choice, and no path finds the same one twice. The Item that a Choice "needs" is a "story" one, found on a path that leads to this Choice.
-- Every plain Choice has its "consequence", and every Skill Test one in "success" and one in "failure".
+- ${items.min} to ${items.max} Items, ids included once each, with at most ${loot.max} in one "loot". Each is in the "loot" of at least one Choice or fight, and no path finds the same one twice. The Item that a Choice "needs" is a "story" one, found on a path that leads to this Choice.
+- Every plain Choice has its "consequence", every Skill Test one in "success" and one in "failure", and every fight one in each of its results.
 
 The JSON to fill in, below, already keeps all of them, so spend your effort on the story.
 
@@ -150,6 +160,10 @@ export function writeChapterPrompt(
 ${lore.pitch}
 
 ${lore.body}
+
+# Enemies
+
+${lore.enemies.map(({ name, description }) => `- ${name}: ${description}`).join("\n")}
 
 # Hero
 

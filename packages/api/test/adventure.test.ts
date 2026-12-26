@@ -106,6 +106,7 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 				text: "Le port est noir.\n\nUn passeur vous attend.",
 				ending: null,
 				choices: expect.any(Array),
+				fight: null,
 			},
 		},
 	});
@@ -490,6 +491,10 @@ test("the model gets the whole Lore, the Character and the rules", async () => {
 	).text();
 	expect(prompt).toContain(lore.split("\n---\n")[1]?.trim() ?? "missing");
 
+	// Apart from the body, which does not list them.
+	expect(prompt).toContain(
+		"- Rat des galeries: Gros comme un chien, il a pris goût à la chair.\n- Mineur ensorcelé: ",
+	);
 	for (const fact of ["Oudra", "Orcs du puits", "Moine", "Soldat"]) {
 		expect(prompt).toContain(fact);
 	}

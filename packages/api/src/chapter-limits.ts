@@ -1,7 +1,7 @@
 /** Size and shape of a Chapter. Starting values, to tune by playing. */
 export const CHAPTER_LIMITS = {
 	events: { min: 12, max: 20 },
-	/** For an Event that is not an Ending. */
+	/** For an Event that is neither an Ending nor a fight. */
 	choices: { min: 3, max: 6 },
 	/** Different Events the Choices of one Event lead to. */
 	destinations: { min: 2 },
@@ -9,6 +9,8 @@ export const CHAPTER_LIMITS = {
 	path: { min: 4, max: 8 },
 	endings: { min: 2 },
 	skillTests: { min: 1 },
+	/** Combat Events on any path. */
+	fights: { max: 2 },
 	items: { min: 3, max: 12 },
 	/** Items that one exit brings. */
 	loot: { max: 3 },

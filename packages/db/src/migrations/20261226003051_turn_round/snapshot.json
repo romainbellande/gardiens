@@ -1,0 +1,102 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f8da1142-e647-439b-89b2-9e0d3ffae24f",
+  "prevIds": [
+    "8d5aac3f-455c-4055-aad9-3400a1a55f04"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "turn",
+        "round"
+      ],
+      "writes": [
+        "s|col|public.turn.round",
+        "n|col|public.turn.round",
+        "e|col|public.turn.round"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "turn",
+        "choice"
+      ],
+      "writes": [
+        "s|colprop|public.turn.choice.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public",
+        "n|col|public.turn.choice"
+      ],
+      "sqlHash": "366331b3e2197192"
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "turn"
+      ],
+      "writes": [
+        "s|ck|public.turn.turn_choice_or_round",
+        "n|ck|public.turn.turn_choice_or_round",
+        "e|ck|public.turn.turn_choice_or_round",
+        "n|con|public.turn.turn_choice_or_round"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public",
+        "n|col|public.turn.choice",
+        "n|col|public.turn.round"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "turn",
+        "name": "round",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "turn",
+        "name": "turn_choice_or_round",
+        "value": "num_nonnulls(\"choice\", \"round\") = 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"turn\",\"choice\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

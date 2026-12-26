@@ -1,30 +1,20 @@
 import { beforeEach, expect, test } from "bun:test";
 
-import type { CallTool } from "../src/dnd-mcp";
-import type { Ability, Class } from "../src/srd";
+import type { Class } from "../src/srd";
 import { createCharacterOf, createLoreOfEveryRace } from "./every-race";
 import { newKey, playTo, settled } from "./play";
-import { recordedDndMcp } from "./recorded-dnd-mcp";
+import { type Modifiers, withModifiers } from "./recorded-dnd-mcp";
 import { setupApi } from "./setup";
 
 /** Ability modifiers that replace those of the recorded builds. */
-let modifiers: Partial<Record<Ability, number>>;
+let modifiers: Modifiers;
 beforeEach(() => {
 	modifiers = {};
 });
 
-const withModifiers: CallTool = async (tool, args) => {
-	const result = await recordedDndMcp(tool, args);
-	if (tool !== "generate_character_build") return result;
-	const { content } = result as { content: [{ type: "text"; text: string }] };
-	const build = JSON.parse(content[0].text);
-	Object.assign(build.abilityScores.modifiers, modifiers);
-	return { content: [{ type: "text", text: JSON.stringify(build) }] };
-};
-
 const api = await setupApi({
 	loresFolder: await createLoreOfEveryRace(),
-	dndMcp: withModifiers,
+	dndMcp: withModifiers(() => modifiers),
 });
 
 /** A new Adventure of a Character of this class: "bard". */
@@ -141,6 +131,7 @@ test.each<Row>([
 			capacity: 20,
 			carried: expect.any(Array),
 			nearby: [],
+			drunk: [],
 		});
 
 		const text = { id: expect.any(String), description: expect.any(String) };
@@ -173,7 +164,7 @@ test.each<Row>([
 	},
 );
 
-type Rule = [string, string, Partial<Record<Ability, number>>, number];
+type Rule = [string, string, Modifiers, number];
 
 test.each<Rule>([
 	["Strength", "fighter", { strength: 1, dexterity: 3 }, 1],
