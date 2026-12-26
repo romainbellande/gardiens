@@ -73,7 +73,7 @@ export const adventure = pgTable(
 	],
 );
 
-/** Written once, whole, and never changed. The API checks the document on reading. */
+/** Written once, whole, and never changed, apart from the Summary that comes later. */
 export const chapter = pgTable(
 	"chapter",
 	{
@@ -82,8 +82,13 @@ export const chapter = pgTable(
 			.references(() => adventure.id, { onDelete: "cascade" }),
 		/** From 1. The current Chapter is the one with the highest. */
 		number: integer("number").notNull(),
-		/** The Events and Choices, secrets included. */
+		/** The Events and Choices, secrets included. The API checks it on reading. */
 		document: jsonb("document").notNull(),
+		/**
+		 * What the Player lived through in it, for the Chapters that follow. Null until the
+		 * next one is asked for.
+		 */
+		summary: text("summary"),
 		createdAt: timestamp("created_at", { withTimezone: true })
 			.defaultNow()
 			.notNull(),
