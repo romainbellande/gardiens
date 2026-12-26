@@ -9,6 +9,8 @@ export type Chapter = NonNullable<Adventure["chapter"]>;
 export type Turn = Chapter["pastTurns"][number];
 export type Hero = Adventure["hero"];
 export type Item = Hero["carried"][number];
+/** As the story brings it: a bag too, which is never carried among the others. */
+export type FoundItem = Turn["loot"][number];
 
 export function hasNoRoom({ carried, capacity }: Hero) {
 	return carried.length >= capacity;
@@ -38,6 +40,13 @@ export const adventureQuery = (id: string) => ({
 		},
 	),
 	staleTime,
+	meta,
+});
+
+/** A Chapter that others followed, in full. Nothing changes it any more. */
+export const pastChapterQuery = (id: string, number: number) => ({
+	...trpc.adventure.rereadChapter.queryOptions({ id, number }),
+	staleTime: Number.POSITIVE_INFINITY,
 	meta,
 });
 

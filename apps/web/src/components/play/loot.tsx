@@ -1,11 +1,11 @@
 import { SheetTrigger } from "@gardiens/ui/components/sheet";
 import { TriangleAlert } from "lucide-react";
 
-import { type Hero, hasNoRoom, type Turn } from "@/lib/adventures";
+import { type FoundItem, type Hero, hasNoRoom } from "@/lib/adventures";
 import { formatList } from "@/lib/format";
+import { describeEffect } from "./item-effect";
 import type { PanelHandle } from "./side-panel";
 
-type Loot = Turn["loot"];
 type NamedItem = { name: string };
 
 /** The Items that the last Turn brought, and those of them still to be taken. */
@@ -15,7 +15,7 @@ export function FoundLoot({
 	canTake,
 	inventory,
 }: {
-	loot: Loot;
+	loot: FoundItem[];
 	hero: Hero;
 	/** Whether the hero can still take what they left. */
 	canTake: boolean;
@@ -28,10 +28,13 @@ export function FoundLoot({
 		<div className="bg-card max-w-measure flex flex-col items-start gap-4 border p-5">
 			<h3 className="text-xl font-medium">Vous avez trouvé</h3>
 			<ul className="flex flex-col gap-3">
-				{loot.map(({ id, name, description }) => (
-					<li key={id} className="wrap-anywhere">
-						<p className="text-lg font-medium">{name}</p>
-						<p className="text-muted-foreground font-serif">{description}</p>
+				{loot.map((item) => (
+					<li key={item.id} className="wrap-anywhere">
+						<p className="text-lg font-medium">{item.name}</p>
+						<p className="tabular-nums">{describeEffect(item)}</p>
+						<p className="text-muted-foreground font-serif">
+							{item.description}
+						</p>
 					</li>
 				))}
 			</ul>
@@ -70,7 +73,7 @@ export function LeftBehind({
 }
 
 /** The Items found earlier in the story, in little room. */
-export function PastLoot({ loot }: { loot: Loot }) {
+export function PastLoot({ loot }: { loot: FoundItem[] }) {
 	return (
 		<p className="text-muted-foreground max-w-measure text-base/relaxed wrap-anywhere">
 			Vous avez trouvé :{" "}
@@ -80,13 +83,18 @@ export function PastLoot({ loot }: { loot: Loot }) {
 }
 
 /** What was found and what is still to be taken, to be heard. */
-export function describeLoot(loot: Loot, hero: Hero, canTake: boolean) {
-	const left = canTake ? describeLeft(loot, hero) : "";
-	return `Vous avez trouvé : ${listNames(loot)}. ${left}`;
+export function describeLoot(loot: FoundItem[], hero: Hero, canTake: boolean) {
+	const bag = loot.find(({ kind }) => kind === "bag");
+	const found = [
+		`Vous avez trouvé : ${listNames(loot)}.`,
+		bag && `${bag.name} : ${describeEffect(bag)}.`,
+		canTake && describeLeft(loot, hero),
+	];
+	return found.filter(Boolean).join(" ");
 }
 
 /** Which of these Items lie near the hero: they did not fit, or were put down since. */
-function describeLeft(loot: Loot, hero: Hero) {
+function describeLeft(loot: FoundItem[], hero: Hero) {
 	const left = loot.filter(({ id }) =>
 		hero.nearby.some((item) => item.id === id),
 	);
