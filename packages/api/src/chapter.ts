@@ -2,11 +2,16 @@ import { z } from "zod";
 
 import { type Hero, listCarried } from "./hero";
 import { type Item, itemSchema } from "./item";
+import type { Lore } from "./lores";
 import type { Roll } from "./skill-test";
 import { SKILL_KEYS } from "./srd";
+import { CREATURE_KEYS } from "./srd-gear";
+import { cleanText, typeset } from "./text";
 
 export const DIFFICULTIES = [5, 10, 15, 20] as const;
 export const OUTCOMES = ["victory", "death", "other"] as const;
+/** How a fight can end. */
+export const FIGHT_RESULTS = ["victory", "defeat", "flight"] as const;
 
 const id = z.string().min(1);
 const text = z.string().min(1);
@@ -15,8 +20,8 @@ const exitSchema = z.object({
 	/** Id of the next Event. */
 	to: id,
 	/**
-	 * What happens at once because of the Choice, or of the result of its test, and
-	 * brings the hero to the next Event. That one only describes what is true for
+	 * What happens at once because of the Choice, or of the result of its test or of a
+	 * fight, and brings the hero to the next Event. That one only describes what is true for
 	 * everyone who arrives, because several exits can lead to it.
 	 */
 	consequence: text,
@@ -24,7 +29,7 @@ const exitSchema = z.object({
 	loot: z.array(id).default([]),
 });
 
-type Exit = z.infer<typeof exitSchema>;
+export type Exit = z.infer<typeof exitSchema>;
 
 const choiceBase = z.object({
 	text,
@@ -46,6 +51,26 @@ const choiceSchema = z.union([
 	}),
 ]);
 
+/** A fight against one enemy, which leads on by its result. */
+const fightSchema = z.object({
+	victory: exitSchema,
+	defeat: exitSchema,
+	flight: exitSchema,
+});
+
+/**
+ * An enemy of the Lore, copied so that an Adventure outlives what the Lore says of it.
+ * The creature gives it its numbers.
+ */
+const enemySchema = z.object({
+	name: text,
+	description: text,
+	creature: z.enum(CREATURE_KEYS),
+});
+
+export type Enemy = z.infer<typeof enemySchema>;
+
+/** An Ending, a Combat Event, or a situation with Choices. */
 const eventSchema = z.object({
 	id,
 	text,
@@ -59,7 +84,13 @@ export const draftSchema = z.object({
 	items: z.array(itemSchema).default([]),
 	/** Id of the first Event. */
 	start: id,
-	events: z.array(eventSchema.extend({ choices: z.array(choiceSchema) })),
+	events: z.array(
+		eventSchema.extend({
+			choices: z.array(choiceSchema),
+			/** With the name of an enemy of the Lore. */
+			fight: fightSchema.extend({ enemy: text }).nullable().default(null),
+		}),
+	),
 });
 
 /** A Chapter that follows every rule, as the model wrote it. */
@@ -69,8 +100,9 @@ export type ChapterDraft = z.infer<typeof draftSchema>;
  * A Chapter as it is stored, secrets included: only the Event a Player has
  * reached may leave the server, without its id and without what its Choices hold
  * beyond their id, text, skill and the name of the Item they need, and without the
- * Choices whose Item the hero lacks. The consequence that did happen may follow, with
- * its loot, once the Choice is played.
+ * Choices whose Item the hero lacks. Of a fight, only the enemy may. The consequence
+ * that did happen may follow, with its loot, once the Choice is played or the fight has
+ * ended.
  *
  * What has a default is missing from the Chapters stored before it existed.
  */
@@ -78,6 +110,10 @@ export const chapterSchema = draftSchema.extend({
 	events: z.array(
 		eventSchema.extend({
 			choices: z.array(z.intersection(z.object({ id }), choiceSchema)),
+			fight: fightSchema
+				.extend({ enemy: enemySchema })
+				.nullable()
+				.default(null),
 		}),
 	),
 });
@@ -87,9 +123,13 @@ export type Chapter = z.infer<typeof chapterSchema>;
 /**
  * Gives every Choice and Item a random id, and sorts the Choices by it. Models tend to
  * write the best Choice first or the risky one last, and to number Events in the
- * order of the Choices that lead to them.
+ * order of the Choices that lead to them. The enemies come from the Lore that the
+ * Chapter was written for.
  */
-export function sealChapter(draft: ChapterDraft): Chapter {
+export function sealChapter(
+	draft: ChapterDraft,
+	{ enemies }: Pick<Lore, "enemies">,
+): Chapter {
 	const itemIds = new Map(
 		draft.items.map(({ id }) => [id, crypto.randomUUID() as string]),
 	);
@@ -102,6 +142,11 @@ export function sealChapter(draft: ChapterDraft): Chapter {
 		...exit,
 		loot: exit.loot.map(sealItem),
 	});
+	const sealEnemy = (name: string) => {
+		const enemy = findEnemy(enemies, name);
+		if (!enemy) throw new Error(`The Lore has no enemy "${name}"`);
+		return enemy;
+	};
 	return {
 		...draft,
 		items: draft.items.map((item) => ({ ...item, id: sealItem(item.id) })),
@@ -121,8 +166,19 @@ export function sealChapter(draft: ChapterDraft): Chapter {
 					needs: choice.needs && (itemIds.get(choice.needs) ?? choice.needs),
 				}))
 				.sort((a, b) => (a.id < b.id ? -1 : 1)),
+			fight: event.fight && {
+				enemy: sealEnemy(event.fight.enemy),
+				victory: sealExit(event.fight.victory),
+				defeat: sealExit(event.fight.defeat),
+				flight: sealExit(event.fight.flight),
+			},
 		})),
 	};
+}
+
+/** The enemy of a Lore that the model named, whose punctuation was corrected. */
+export function findEnemy(enemies: Lore["enemies"], name: string) {
+	return enemies.find((enemy) => typeset(cleanText(enemy.name)) === name);
 }
 
 export function findEvent({ events }: Chapter, id: string | null) {

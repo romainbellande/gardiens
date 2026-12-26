@@ -32,7 +32,7 @@ enemies: # at least two; names are unique within a Lore
 
 `species` gives the race its rules. It is one of `srd-2024_dragonborn`, `srd-2024_dwarf`, `srd-2024_elf`, `srd-2024_gnome`, `srd-2024_goliath`, `srd-2024_halfling`, `srd-2024_human`, `srd-2024_orc` or `srd-2024_tiefling`.
 
-`enemies` are those the hero may have to fight, one at a time. Choose some for the different places and factions of the Lore, and write each description as the hero sees the enemy, without a secret of the body.
+`enemies` are those the hero may have to fight, one at a time. Choose some for the different places and factions of the Lore, and write each description as the hero sees the enemy, without a secret of the body. The story model picks one for each fight, by its name, and a Chapter keeps its own copy: a change here only shows in the Chapters written after it.
 
 `creature` gives the enemy its numbers, and nothing else: your enemy can look like anything. It is one of these:
 

@@ -192,7 +192,7 @@ async function save(db: Database, request: Request, draft: ChapterDraft) {
 		await tx.insert(chapter).values({
 			adventureId: request.adventureId,
 			number: 1,
-			document: sealChapter(draft),
+			document: sealChapter(draft, request.lore),
 		});
 		return true;
 	});
@@ -227,7 +227,12 @@ async function write(
 		let pause = 0;
 		try {
 			const reply = await storyModel(messages, signal);
-			const result = readChapter(reply, request.character, request.hero);
+			const result = readChapter(
+				reply,
+				request.lore,
+				request.character,
+				request.hero,
+			);
 			if (!Array.isArray(result)) return result;
 			log(request, `${failed}, invalid Chapter\n${listProblems(result)}`);
 			messages = [...prompt, ...writeRepairPrompt(reply, result)];

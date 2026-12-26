@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+	check,
 	index,
 	integer,
 	jsonb,
@@ -84,7 +86,7 @@ export const chapter = pgTable(
 	(table) => [primaryKey({ columns: [table.adventureId, table.number] })],
 );
 
-/** One confirmed Choice and what came of it. Never changed. */
+/** One confirmed Choice, or one Round of a fight, and what came of it. Never changed. */
 export const turn = pgTable(
 	"turn",
 	{
@@ -101,15 +103,26 @@ export const turn = pgTable(
 		 * the Turns saved when an Adventure had only one.
 		 */
 		chapter: integer("chapter").default(1).notNull(),
-		/** Ids within the Chapter: the Event, the Choice made there, and where it led. */
+		/**
+		 * Ids within the Chapter: the Event, the Choice made there, and where it led. A
+		 * Round has no Choice, and leads to the same Event until the fight ends.
+		 */
 		event: text("event").notNull(),
-		choice: text("choice").notNull(),
+		choice: text("choice"),
 		nextEvent: text("next_event").notNull(),
 		/** The Skill Test, if the Choice was one. The API checks it on reading. */
 		roll: jsonb("roll"),
+		/** The Round, with its dice, in place of a Choice. The API checks it on reading. */
+		round: jsonb("round"),
 		createdAt: timestamp("created_at", { withTimezone: true })
 			.defaultNow()
 			.notNull(),
 	},
-	(table) => [primaryKey({ columns: [table.adventureId, table.number] })],
+	(table) => [
+		primaryKey({ columns: [table.adventureId, table.number] }),
+		check(
+			"turn_choice_or_round",
+			sql`num_nonnulls(${table.choice}, ${table.round}) = 1`,
+		),
+	],
 );
