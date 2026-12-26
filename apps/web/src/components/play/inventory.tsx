@@ -21,13 +21,17 @@ import {
 	keepAdventure,
 } from "@/lib/adventures";
 import { formatDice, formatModifier } from "@/lib/format";
+import { useRecentChange } from "@/lib/recent-change";
 import { queryClient, trpc } from "@/utils/trpc";
+import { DiceRollResult, describeDice } from "./dice-roll";
+import { describeRegained } from "./round";
 
 const ACTIONS: Record<Action, { label: string; done: string }> = {
 	"put-down": { label: "Poser", done: "Vous avez posé" },
 	take: { label: "Prendre", done: "Vous avez pris" },
 	equip: { label: "Équiper", done: "Vous avez équipé" },
 	"take-off": { label: "Retirer", done: "Vous avez retiré" },
+	drink: { label: "Boire", done: "Vous avez bu" },
 };
 
 /**
@@ -38,7 +42,7 @@ export function Inventory({
 	adventure: id,
 	turn,
 	hero,
-	isLocked,
+	lock,
 	onOvertaken,
 }: {
 	/** Id of the Adventure. */
@@ -46,8 +50,8 @@ export function Inventory({
 	/** The Turn to play next, as the page shows it. */
 	turn: number;
 	hero: Hero;
-	/** Shows the Items without letting anything be done with them. */
-	isLocked: boolean;
+	/** Why nothing can be done with the Items, if so. */
+	lock?: "death" | "fight";
 	/** The story had moved on elsewhere, up to this Turn. */
 	onOvertaken: (turn: number) => void;
 }) {
@@ -85,9 +89,13 @@ export function Inventory({
 		heading?.focus();
 	}, [handling.data]);
 
+	// Items move up when one leaves: a second press would drink the next potion.
+	const hasJustChanged = useRecentChange(handling.data);
+
 	function handle(action: Action, item: Item, shown: Item[]) {
+		if (hasJustChanged()) return;
 		const index = shown.indexOf(item);
-		const isLeaving = action === "put-down" || action === "take";
+		const isLeaving = action !== "equip" && action !== "take-off";
 		nextItem.current = isLeaving
 			? (shown[index + 1] ?? shown[index - 1])?.id
 			: item.id;
@@ -96,6 +104,11 @@ export function Inventory({
 
 	const carried = hero.carried.toSorted((a, b) => rankOf(a) - rankOf(b));
 	const isFull = hasNoRoom(hero);
+	const isWounded = hero.hitPoints < hero.maxHitPoints;
+	const drunk =
+		handling.isSuccess && handling.variables.action === "drink"
+			? hero.drunk.find(({ id }) => id === handling.variables.item)
+			: undefined;
 
 	return (
 		<div className="flex flex-col gap-10">
@@ -120,6 +133,23 @@ export function Inventory({
 					{explainFailure(handling.error.data?.code)}
 				</p>
 			)}
+			{drunk && (
+				<div className="bg-popover sticky top-16 z-10 -mx-4 -mt-8 flex flex-col gap-1 border-b px-4 py-3 sm:-mx-8 sm:px-8">
+					<p className="font-medium wrap-anywhere">
+						{ACTIONS.drink.done} : {drunk.name}
+					</p>
+					<DiceRollResult roll={drunk.healing}>
+						{" "}
+						{describeRegained(drunk)}
+					</DiceRollResult>
+				</div>
+			)}
+			{lock === "fight" && (
+				<p className="max-w-measure font-medium">
+					En plein combat, vous ne pouvez que boire une potion, au moment
+					d’agir.
+				</p>
+			)}
 			<dl className="grid grid-cols-2 gap-6">
 				<HeroDetails hero={hero} />
 			</dl>
@@ -141,7 +171,7 @@ export function Inventory({
 						<ItemRow
 							key={item.id}
 							item={item}
-							actions={isLocked ? [] : actionsOn(item)}
+							actions={lock ? [] : actionsOn(item, isWounded)}
 							isDisabled={handling.isPending}
 							onAction={(action) => handle(action, item, carried)}
 						/>
@@ -170,7 +200,7 @@ export function Inventory({
 							<ItemRow
 								key={item.id}
 								item={item}
-								actions={isLocked || isFull ? [] : ["take"]}
+								actions={lock || isFull ? [] : ["take"]}
 								isDisabled={handling.isPending}
 								onAction={(action) => handle(action, item, hero.nearby)}
 							/>
@@ -202,7 +232,7 @@ function ItemRow({
 					<h3
 						id={headingIdOf(id)}
 						tabIndex={-1}
-						className="focus-visible:ring-ring min-w-0 scroll-mt-28 scroll-mb-40 text-lg font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+						className="focus-visible:ring-ring min-w-0 scroll-mt-40 scroll-mb-40 text-lg font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
 					>
 						{name}
 					</h3>
@@ -248,11 +278,17 @@ function rankOf({ kind, isEquipped }: Item) {
 }
 
 /** What can be done with an Item that the hero carries. */
-function actionsOn({ kind, isEquipped }: Item): Action[] {
+function actionsOn({ kind, isEquipped }: Item, isWounded: boolean): Action[] {
 	if (isEquipped) return kind === "armour" ? ["take-off"] : [];
-	return kind === "weapon" || kind === "armour"
-		? ["equip", "put-down"]
-		: ["put-down"];
+	switch (kind) {
+		case "weapon":
+		case "armour":
+			return ["equip", "put-down"];
+		case "potion":
+			return isWounded ? ["drink", "put-down"] : ["put-down"];
+		case "story":
+			return ["put-down"];
+	}
 }
 
 /** What an Item is worth in the rules, to compare it with another. */
@@ -263,7 +299,7 @@ function describeEffect(item: Item) {
 		case "armour":
 			return describeArmour(item.key);
 		case "potion":
-			return `Rend ${formatDice(HEALING_POTION.healing, HEALING_POTION.healingBonus)} points de vie`;
+			return `Rend ${formatDice(HEALING_POTION.healing, HEALING_POTION.healingBonus)} points de vie si vous en avez perdu`;
 		case "story":
 			return "Peut rendre un choix possible";
 	}
@@ -294,6 +330,10 @@ function describePlaces({ carried: { length }, capacity }: Hero) {
 
 /** What an action did, to be heard. */
 function describeResult(action: Action, id: string, hero: Hero) {
+	const drunk = hero.drunk.find((it) => it.id === id);
+	if (action === "drink" && drunk) {
+		return `${ACTIONS.drink.done} : ${drunk.name}. ${describeDice(drunk.healing)} ${describeRegained(drunk)}. Vous en avez ${hero.hitPoints} sur ${hero.maxHitPoints}.`;
+	}
 	const item = [...hero.carried, ...hero.nearby].find((it) => it.id === id);
 	const done = `${ACTIONS[action].done} : ${item?.name}.`;
 	if (action === "put-down" || action === "take")

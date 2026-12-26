@@ -20,6 +20,11 @@ export function formatNumber(value: number) {
 	return numbers.format(value);
 }
 
+/** "1 dégât" or "3 dégâts". French counts 0 as singular. */
+export function formatCount(count: number, one: string, many: string) {
+	return `${count} ${count > 1 ? many : one}`;
+}
+
 const lists = new Intl.ListFormat("fr-FR");
 
 /** "Athlétisme, Discrétion et Survie" */

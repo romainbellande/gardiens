@@ -1,4 +1,5 @@
 import type { Character } from "@gardiens/api/character";
+import type { RoundRequest } from "@gardiens/api/combat";
 import { createSheetHandle } from "@gardiens/ui/components/sheet";
 import { useMutation } from "@tanstack/react-query";
 import { Backpack, BookOpen, UserRound } from "lucide-react";
@@ -16,28 +17,33 @@ import { describeCharacter } from "@/lib/characters";
 import { queryClient, trpc } from "@/utils/trpc";
 import { ChoiceForm } from "./choice-form";
 import { Ending } from "./ending";
+import { Fight } from "./fight";
 import { Inventory } from "./inventory";
 import { describeLoot, FoundLoot } from "./loot";
 import { PastTurns, TakenChoice } from "./past-turns";
+import { describeRound, FoughtFight } from "./round";
 import { SidePanel } from "./side-panel";
 import { describeRoll, SkillTestResult } from "./skill-test-result";
 import { StoryText } from "./story-text";
 
-/** The last Choice and what followed, then the Event it led to and what to do there. */
+type Page = { hero: Hero; chapter: Chapter };
+
+/**
+ * The last Choice or fight and what followed, then the Event it led to and what to do
+ * there.
+ */
 export function Play({
 	adventure: id,
 	character,
-	hero,
-	chapter: { turn, pastTurns, event },
-}: {
+	...latest
+}: Page & {
 	/** Id of the Adventure. */
 	adventure: string;
 	character: Character;
-	hero: Hero;
-	chapter: Chapter;
 }) {
+	const { turn } = latest.chapter;
 	// A finished story opens as a book to read again, from its first page.
-	const [isFinishedBook] = useState(event.ending !== null);
+	const [isFinishedBook] = useState(latest.chapter.event.ending !== null);
 	const { queryKey } = adventureQuery(id);
 	const play = useMutation(
 		trpc.adventure.playTurn.mutationOptions({
@@ -51,59 +57,83 @@ export function Play({
 			},
 		}),
 	);
-	const hasMovedOn = play.isError && play.variables.turn !== turn;
+	const hasFailedHere = play.isError && play.variables.turn === turn;
 	/** The Turn to play next, if handling an Item showed that another tab played. */
 	const [overtakenBy, setOvertakenBy] = useState<number>();
 	const isElsewhere =
-		(hasMovedOn && play.error.data?.code === "CONFLICT") ||
-		overtakenBy === turn;
+		overtakenBy === turn ||
+		(play.isError && !hasFailedHere && play.error.data?.code === "CONFLICT") ||
+		(play.isSuccess && play.variables.turn < turn - 1);
+	// A Turn confirmed on this page, unlike the one it opened on.
+	const isFresh = play.variables?.turn === turn - 1 && !isElsewhere;
 
-	/** The Turn whose die is to be seen rolling, if it takes one. */
-	const [animated, setAnimated] = useState<number>();
+	// What the last Turn was: a Round, of a fight that goes on or has just ended, or a
+	// Choice.
+	const isFightOn = !!latest.chapter.event.fight?.rounds.length;
+	const passed = latest.chapter.pastTurns.at(-1);
+	const playedFight = isFightOn ? latest.chapter.event.fight : passed?.fight;
+	const playedRound = playedFight?.rounds.at(-1);
+	const playedRoll = isFightOn ? null : passed?.roll;
+	const playedLoot = isFightOn ? [] : (passed?.loot ?? []);
+
+	/** The page on which the Player confirmed a Turn whose dice are to be seen rolling. */
+	const [before, setBefore] = useState<Page>();
+	const isRolling =
+		isFresh &&
+		before?.chapter.turn === turn - 1 &&
+		!!(playedRound || playedRoll);
+	const isTestRolling = isRolling && !playedRound;
+	const isRoundRolling = isRolling && !!playedRound;
+	// The hit points and the way the fight goes would tell what the dice are about to.
+	const {
+		hero,
+		chapter: { turn: shownTurn, pastTurns, event },
+	} = isRoundRolling ? before : latest;
 	const lastTurn = pastTurns.at(-1);
 	const roll = lastTurn?.roll;
 	const loot = lastTurn?.loot ?? [];
-	// A Turn confirmed on this page, unlike the one it opened on.
-	const isFresh =
-		!!lastTurn && play.variables?.turn === lastTurn.number && !isElsewhere;
-	const isRolling = !!roll && isFresh && animated === lastTurn.number;
+	const hasFought = !!lastTurn?.fight;
+	const passage = pastTurns.length + 1;
 
-	function confirm(choice: string) {
-		setAnimated(prefersStillness() ? undefined : turn);
-		play.mutate({ id, turn, choice });
+	const settle = () => setBefore(undefined);
+	function confirm(move: { choice: string } | { round: RoundRequest }) {
+		setBefore(prefersStillness() ? undefined : latest);
+		play.mutate({ id, turn, ...move });
 	}
 
-	// A Turn is a new page: read it from its top.
+	// A passage is a new page: read it from its top.
 	const page = useRef<HTMLElement>(null);
-	const lastSeen = useRef(turn);
+	const lastSeen = useRef(passage);
 	useEffect(() => {
-		if (lastSeen.current === turn) return;
-		lastSeen.current = turn;
+		if (lastSeen.current === passage) return;
+		lastSeen.current = passage;
 		page.current?.scrollIntoView();
-	}, [turn]);
+	}, [passage]);
 
 	// The focus waits for the end of the roll, then goes where the story goes on: to
 	// the consequence. On a short screen the result fills the page, so scroll just
 	// enough to show what follows, and keep as much of the result as fits.
 	const consequence = useRef<HTMLDivElement>(null);
 	const consequenceHeading = useRef<HTMLHeadingElement>(null);
-	const lastReached = useRef(turn);
+	const lastReached = useRef(passage);
 	useEffect(() => {
-		if (isRolling || lastReached.current === turn) return;
-		lastReached.current = turn;
+		if (isTestRolling || lastReached.current === passage) return;
+		lastReached.current = passage;
 		consequenceHeading.current?.focus({ preventScroll: true });
 		// The notice at the top says why the page changed: leave it there.
 		if (isElsewhere) return;
+		// The last Round comes first there, and nobody has seen yet how it ended.
+		if (hasFought) return;
 		consequence.current?.scrollIntoView({
 			block: "nearest",
 			behavior: prefersStillness() ? "instant" : "smooth",
 		});
-	}, [turn, isRolling, isElsewhere]);
+	}, [passage, isTestRolling, isElsewhere, hasFought]);
 
 	const [inventory] = useState(createSheetHandle);
 	const panels = (
 		// The key closes them when the story moves on.
-		<div key={`panels-${turn}`} className="flex flex-wrap gap-3">
+		<div key={`panels-${shownTurn}`} className="flex flex-wrap gap-3">
 			{pastTurns.length > 0 && !isFinishedBook && (
 				<SidePanel
 					action="Relire l’histoire"
@@ -137,7 +167,13 @@ export function Play({
 					adventure={id}
 					turn={turn}
 					hero={hero}
-					isLocked={event.ending === "death"}
+					lock={
+						event.ending === "death"
+							? "death"
+							: event.fight?.rounds.length || isRoundRolling
+								? "fight"
+								: undefined
+					}
 					onOvertaken={setOvertakenBy}
 				/>
 			</SidePanel>
@@ -150,16 +186,20 @@ export function Play({
 			    result that is word for word the last one. */}
 			<div role="status" className="sr-only">
 				{isFresh && !isRolling && (
-					<Fragment key={lastTurn.number}>
-						{roll && <p>{describeRoll(roll)}</p>}
+					<Fragment key={turn}>
+						{playedRoll && <p>{describeRoll(playedRoll)}</p>}
+						{playedFight && (
+							<p>{describeRound(playedFight, hero.maxHitPoints)}</p>
+						)}
 						{/* As the Turn left the hero: sorting the Items is no news to tell here. */}
-						{loot.length > 0 && (
-							<p>{describeLoot(loot, play.data?.hero ?? hero)}</p>
+						{playedLoot.length > 0 && (
+							<p>{describeLoot(playedLoot, play.data?.hero ?? hero)}</p>
 						)}
 					</Fragment>
 				)}
 			</div>
-			{isElsewhere && (
+			{/* A fight says it by itself, where the Player is looking. */}
+			{isElsewhere && !isFightOn && (
 				<p role="alert" className="max-w-measure font-medium">
 					Votre histoire avait déjà avancé, peut-être dans un autre onglet.
 					Voici où elle en est.
@@ -176,11 +216,14 @@ export function Play({
 						<SkillTestResult
 							key={lastTurn.number}
 							roll={roll}
-							isRolling={isRolling}
-							onSettled={() => setAnimated(undefined)}
+							isRolling={isTestRolling}
+							onSettled={settle}
 						/>
 					)}
-					{lastTurn && !isRolling && (
+					{lastTurn?.fight && (
+						<FoughtFight fight={lastTurn.fight} isLastRoundOnly />
+					)}
+					{lastTurn && !isTestRolling && (
 						// The space below shows the title of the Event, so that the Player sees
 						// that the page goes on.
 						<div
@@ -202,10 +245,10 @@ export function Play({
 					)}
 				</>
 			)}
-			{!isRolling && (
+			{!isTestRolling && (
 				<>
 					<h2 className="text-2xl font-medium">
-						{event.ending ? "Dénouement" : `Passage ${turn}`}
+						{event.ending ? "Dénouement" : `Passage ${passage}`}
 					</h2>
 					{event.ending ? (
 						<Ending text={event.text} outcome={event.ending}>
@@ -215,17 +258,37 @@ export function Play({
 						<>
 							<StoryText text={event.text} />
 							{panels}
-							<ChoiceForm
-								key={turn}
-								choices={event.choices}
-								onConfirm={confirm}
-								isPending={play.isPending}
-								error={
-									play.isError && !hasMovedOn
-										? explainFailure(play.error.data?.code)
-										: undefined
-								}
-							/>
+							{event.fight ? (
+								<Fight
+									key={passage}
+									fight={event.fight}
+									hero={hero}
+									turn={shownTurn}
+									rolling={isRoundRolling ? playedRound : null}
+									onSettled={settle}
+									onPlay={(round) => confirm({ round })}
+									isPending={play.isPending}
+									alert={
+										isElsewhere && isFightOn
+											? "Le combat avait déjà avancé, peut-être dans un autre onglet. Voici où il en est."
+											: hasFailedHere
+												? explainFailedRound(play.error.data?.code)
+												: undefined
+									}
+								/>
+							) : (
+								<ChoiceForm
+									key={passage}
+									choices={event.choices}
+									onConfirm={(choice) => confirm({ choice })}
+									isPending={play.isPending}
+									error={
+										hasFailedHere
+											? explainFailure(play.error.data?.code)
+											: undefined
+									}
+								/>
+							)}
 						</>
 					)}
 				</>
@@ -243,6 +306,18 @@ function explainFailure(code?: string) {
 			return "Ce choix n’est plus possible. Faites-en un autre.";
 		default:
 			return "Votre choix n’a pas pu être enregistré. Réessayez dans un instant.";
+	}
+}
+
+function explainFailedRound(code?: string) {
+	switch (code) {
+		case undefined:
+			return "Le serveur n’a pas répondu, et ce Round a peut-être été joué. Vérifiez votre connexion, puis recommencez : il ne comptera qu’une fois.";
+		// The potion was drunk or put down in another tab.
+		case "CONFLICT":
+			return "Vos affaires avaient déjà changé, peut-être dans un autre onglet. Les voici à jour : décidez à nouveau.";
+		default:
+			return "Ce Round n’a pas pu être joué. Réessayez dans un instant.";
 	}
 }
 
