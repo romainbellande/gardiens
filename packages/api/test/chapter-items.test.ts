@@ -4,7 +4,8 @@ import type { Class } from "../src/srd";
 import type { StoryModel } from "../src/story-model";
 import { choiceOf, eventOf, type Reply, validReply } from "./chapters";
 import { createCharacterOf, createLoreOfEveryRace } from "./every-race";
-import { newKey, type Player, settled } from "./play";
+import { type Adventure, choose, pick } from "./fights";
+import { newKey, settled } from "./play";
 import { chosenDice, replyWith, setupApi } from "./setup";
 
 const dice = chosenDice();
@@ -37,19 +38,6 @@ async function start(reply: Reply, key: Class = "srd-2024_fighter") {
 		character: character.id,
 	});
 	return { player, id, adventure: await settled(player, id) };
-}
-
-type Adventure = Awaited<ReturnType<typeof settled>>;
-
-/** Confirms the Choice whose text ends like this. */
-function confirm(player: Player, shown: Adventure, text: string) {
-	return player.adventure.playTurn(request(shown, text));
-}
-
-function request({ id, chapter }: Adventure, text: string) {
-	const choice = chapter?.event.choices.find((it) => it.text.endsWith(text));
-	if (!chapter || !choice) throw new Error(`No Choice "${text}"`);
-	return { id, turn: chapter.turn, choice: choice.id };
 }
 
 const names = (items: { name: string }[] = []) => items.map(({ name }) => name);
@@ -90,7 +78,7 @@ test("a plain Choice brings Items, which the hero then carries", async () => {
 	hide(reply, ["1a", 2], HALF_PLATE);
 	const { player, id, adventure } = await start(reply);
 
-	const found = await confirm(player, adventure, "longez la grève.");
+	const found = await choose(player, adventure, "longez la grève.");
 
 	const loot = [RAPIER, HALF_PLATE].map((item) => ({
 		...item,
@@ -118,7 +106,7 @@ test.each<[string, number, string]>([
 	const { player, adventure } = await start(validReply());
 	dice.choose(die);
 
-	const found = await confirm(player, adventure, "montez sans bruit.");
+	const found = await choose(player, adventure, "montez sans bruit.");
 
 	expect(names(found.chapter?.pastTurns[0]?.loot)).toEqual([name]);
 	expect(names(found.hero.carried)).toEqual([
@@ -132,11 +120,11 @@ test("a weapon and an armour that were found can replace the first ones", async 
 	hide(reply, ["1a", 2], RAPIER);
 	hide(reply, ["1a", 2], HALF_PLATE);
 	const { player, id, adventure } = await start(reply);
-	const found = await confirm(player, adventure, "longez la grève.");
+	const found = await choose(player, adventure, "longez la grève.");
 	const [rapier = "", plate = ""] = found.hero.carried
 		.slice(-2)
 		.map(({ id }) => id);
-	const act = (action: "equip" | "put-down", item: string) =>
+	const act = (action: "equip" | "take-off" | "put-down", item: string) =>
 		player.adventure.handleItem({ id, action, item });
 	// Nothing is equipped by itself. Strength is +2, Dexterity +3, proficiency +2.
 	expect(found.hero).toMatchObject({
@@ -157,6 +145,8 @@ test("a weapon and an armour that were found can replace the first ones", async 
 	});
 	const equipped = armed.hero.carried.filter(({ isEquipped }) => isEquipped);
 	expect(equipped.map(({ id }) => id)).toEqual([rapier, plate]);
+	// The first armour is off already, and the other one stays on.
+	expect(await act("take-off", "starting-armour")).toEqual(armed);
 
 	await act("put-down", "starting-weapon");
 	const light = await act("put-down", "starting-armour");
@@ -172,14 +162,14 @@ test("a weapon and an armour that were found can replace the first ones", async 
 test("what was found stays in the story, whatever became of it", async () => {
 	const { player, id, adventure } = await start(validReply());
 	dice.choose(20);
-	const found = await confirm(player, adventure, "montez sans bruit.");
+	const found = await choose(player, adventure, "montez sans bruit.");
 	const [key] = found.chapter?.pastTurns[0]?.loot ?? [];
 	if (!key) throw new Error("No loot");
 	await player.adventure.handleItem({ id, action: "put-down", item: key.id });
 
-	let shown = await confirm(player, found, "choix 1");
+	let shown = await choose(player, found, "choix 1");
 	for (const text of ["choix 2", "choix 1"]) {
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 	}
 
 	const reopened = await player.adventure.get({ id });
@@ -206,7 +196,7 @@ test("a Turn takes what was nearby, and gives its loot", async () => {
 	});
 	dice.choose(1);
 
-	const { hero } = await confirm(player, left, "montez sans bruit.");
+	const { hero } = await choose(player, left, "montez sans bruit.");
 
 	expect(hero.nearby).toEqual([]);
 	expect(names(hero.carried)).toEqual([
@@ -217,7 +207,7 @@ test("a Turn takes what was nearby, and gives its loot", async () => {
 
 test("asking for the last Turn again gives its loot once", async () => {
 	const { player, adventure } = await start(validReply());
-	const turn = request(adventure, "montez sans bruit.");
+	const turn = pick(adventure, "montez sans bruit.");
 	dice.choose(20);
 
 	const [first, ...others] = await Promise.all(
@@ -238,7 +228,7 @@ test("no Item keeps the id that the model gave it", async () => {
 	for (let count = 0; count < 2; count++) {
 		const { player, id, adventure } = await start(validReply());
 		dice.choose(20);
-		const found = await confirm(player, adventure, "montez sans bruit.");
+		const found = await choose(player, adventure, "montez sans bruit.");
 		const [key] = found.chapter?.pastTurns[0]?.loot ?? [];
 		expect(key?.id).toMatch(/^[\da-f]{8}-/);
 		ids.add(key?.id ?? "");
@@ -277,7 +267,7 @@ function withLocks() {
 async function startWithKey() {
 	const { player, id, adventure } = await start(withLocks());
 	dice.choose(20);
-	const found = await confirm(player, adventure, "montez sans bruit.");
+	const found = await choose(player, adventure, "montez sans bruit.");
 	const key = found.chapter?.pastTurns[0]?.loot[0]?.id ?? "";
 	const act = (action: "put-down" | "take") =>
 		player.adventure.handleItem({ id, action, item: key });
@@ -301,7 +291,7 @@ test("an Item opens the Choices that need it, and is not used up", async () => {
 	]);
 
 	dice.choose(20);
-	const inside = await confirm(player, found, "serrure avec la clef.");
+	const inside = await choose(player, found, "serrure avec la clef.");
 	expect(inside.chapter?.event.text).toBe("SECRET 3a");
 	expect(inside.chapter?.pastTurns.at(-1)?.roll?.isSuccess).toBe(true);
 	expect(inside.hero).toEqual(found.hero);
@@ -314,7 +304,7 @@ test("an Item opens the Choices that need it, and is not used up", async () => {
 		},
 	]);
 
-	const through = await confirm(player, inside, "grille avec la clef.");
+	const through = await choose(player, inside, "grille avec la clef.");
 	expect(through.chapter?.event.text).toBe("SECRET 4b");
 	expect(through.chapter?.pastTurns.at(-1)?.consequence).toBe(
 		"La grille grince.",
@@ -326,8 +316,8 @@ test("an Item opens the Choices that need it, and is not used up", async () => {
 test("a hero who never found the Item sees no sign of its Choices", async () => {
 	const { player, adventure } = await start(withLocks());
 
-	const second = await confirm(player, adventure, "longez la grève.");
-	const third = await confirm(player, second, "choix 1");
+	const second = await choose(player, adventure, "longez la grève.");
+	const third = await choose(player, second, "choix 1");
 
 	expect(third.chapter?.event.text).toBe("SECRET 3a");
 	expect(third.chapter?.event.choices).toHaveLength(3);
@@ -347,7 +337,7 @@ test("a Choice goes when its Item is put down, and comes back with it", async ()
 	expect(await act("take")).toEqual(found);
 
 	// Left behind for good.
-	const next = await confirm(player, await act("put-down"), "choix 1");
+	const next = await choose(player, await act("put-down"), "choix 1");
 	expect(next.chapter?.event.text).toBe("SECRET 3a");
 	expect(next.chapter?.event.choices).toHaveLength(3);
 	expect(locks(next)).toEqual([]);
@@ -355,7 +345,7 @@ test("a Choice goes when its Item is put down, and comes back with it", async ()
 
 test("a hidden Choice is refused exactly as one that does not exist", async () => {
 	const { player, found, act } = await startWithKey();
-	const hidden = request(found, "serrure avec la clef.");
+	const hidden = pick(found, "serrure avec la clef.");
 	const without = await act("put-down");
 	const refuse = (choice: string) =>
 		player.adventure.playTurn({ ...hidden, choice }).then(
@@ -373,7 +363,7 @@ test("a hidden Choice is refused exactly as one that does not exist", async () =
 
 test("the last Turn can be asked for again once its Item is put down", async () => {
 	const { player, found, act } = await startWithKey();
-	const turn = request(found, "serrure avec la clef.");
+	const turn = pick(found, "serrure avec la clef.");
 	dice.choose(20);
 	await player.adventure.playTurn(turn);
 	const left = await act("put-down");
@@ -640,7 +630,7 @@ test("the Items of a Chapter can reach every limit", async () => {
 
 test("a Chapter stored before there were Items and fights is still played and reread", async () => {
 	const { player, id, adventure } = await start(withLocks());
-	const second = await confirm(player, adventure, "longez la grève.");
+	const second = await choose(player, adventure, "longez la grève.");
 
 	await api.backToMvp(id);
 
@@ -648,7 +638,7 @@ test("a Chapter stored before there were Items and fights is still played and re
 	let shown = second;
 	// In a Chapter of today, the third is a fight, and the last one brings a club.
 	for (const text of ["choix 3", "defeat", "choix 1"]) {
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 	}
 	expect(shown).toMatchObject({
 		status: "completed",

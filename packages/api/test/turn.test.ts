@@ -4,7 +4,8 @@ import { dice as realDice } from "../src/dice";
 import type { Ability, Skill } from "../src/srd";
 import type { StoryModel } from "../src/story-model";
 import { eventOf, openReply, type Reply, validReply } from "./chapters";
-import { createCharacter, newKey, type Player, playTo, settled } from "./play";
+import { type Adventure, choose, pick } from "./fights";
+import { createCharacter, newKey, playTo, settled } from "./play";
 import { recordedDndMcp } from "./recorded-dnd-mcp";
 import { expectNoSecret, withTellingIds } from "./secrets";
 import { chosenDice, replyWith, setupApi } from "./setup";
@@ -44,19 +45,6 @@ async function start(reply: Reply = validReply()) {
 	return { player, character, adventure: await settled(player, id) };
 }
 
-type Adventure = Awaited<ReturnType<typeof settled>>;
-
-/** Confirms the Choice whose text ends like this. */
-function confirm(player: Player, shown: Adventure, text: string) {
-	return player.adventure.playTurn(request(shown, text));
-}
-
-function request({ id, chapter }: Adventure, text: string) {
-	const choice = chapter?.event.choices.find((it) => it.text.endsWith(text));
-	if (!chapter || !choice) throw new Error(`No Choice "${text}"`);
-	return { id, turn: chapter.turn, choice: choice.id };
-}
-
 /** The first Event offers one more Choice: a test of this skill. */
 function withTest(skill: Skill, difficulty: number) {
 	const reply = validReply();
@@ -76,7 +64,7 @@ const badRequest = { code: "BAD_REQUEST" };
 test("a plain Choice leads to its Event, without a roll", async () => {
 	const { player, adventure } = await start();
 
-	const next = await confirm(player, adventure, "longez la grève.");
+	const next = await choose(player, adventure, "longez la grève.");
 
 	expect(next).toEqual({
 		...adventure,
@@ -128,7 +116,7 @@ test.each<[string, number, number, boolean, string]>([
 	const { player, adventure } = await start();
 	dice.choose(rolled);
 
-	const next = await confirm(player, adventure, "montez sans bruit.");
+	const next = await choose(player, adventure, "montez sans bruit.");
 
 	expect(next.chapter?.pastTurns).toHaveLength(1);
 	expect(next.chapter?.pastTurns[0]).toMatchObject({
@@ -177,7 +165,7 @@ test.each<[string, Skill, number, number, object]>([
 	const { player, adventure } = await start(withTest(skill, difficulty));
 	dice.choose(rolled);
 
-	const { chapter } = await confirm(player, adventure, "votre chance.");
+	const { chapter } = await choose(player, adventure, "votre chance.");
 
 	expect(chapter?.pastTurns[0]?.roll).toMatchObject(expected);
 });
@@ -204,7 +192,7 @@ test.each<[Skill, Ability]>([
 ])("a test of %s uses %s", async (skill, ability) => {
 	const { player, character, adventure } = await start(withTest(skill, 10));
 
-	const { chapter } = await confirm(player, adventure, "votre chance.");
+	const { chapter } = await choose(player, adventure, "votre chance.");
 
 	expect(chapter?.pastTurns[0]?.roll?.abilityModifier).toBe(
 		character.sheet.abilities[ability].modifier,
@@ -215,11 +203,11 @@ test("a full play leads to an Ending, which closes the Adventure", async () => {
 	const { player, adventure } = await start();
 	const { id } = adventure;
 
-	let shown = await confirm(player, adventure, "montez sans bruit.");
+	let shown = await choose(player, adventure, "montez sans bruit.");
 	const path = [shown.chapter?.event.text];
 	for (const text of ["choix 1", "choix 3", "choix 2"]) {
 		expect(shown.status).toBe("in_progress");
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 		path.push(shown.chapter?.event.text);
 	}
 
@@ -236,7 +224,7 @@ test("a full play leads to an Ending, which closes the Adventure", async () => {
 		{ id, status: "completed" },
 	]);
 
-	const { choice } = request(adventure, "suivez le passeur.");
+	const { choice } = pick(adventure, "suivez le passeur.");
 	for (const turn of [1, 4, 5, 6]) {
 		await expect(
 			player.adventure.playTurn({ id, turn, choice }),
@@ -279,7 +267,7 @@ test("the story can be reread from its start, up to the Ending", async () => {
 		["SECRET 3a", "SECRET 3a, choix 3", null, "SECRET 3a-3", []],
 		["SECRET 4c", "SECRET 4c, choix 2", null, "SECRET 4c-2", []],
 	] as const) {
-		shown = await confirm(player, shown, choice);
+		shown = await choose(player, shown, choice);
 		const number = history.length + 1;
 		history.push({
 			number,
@@ -313,7 +301,7 @@ test("only a new Character needs the rules service", async () => {
 	});
 
 	const { id } = adventure;
-	await confirm(player, adventure, "longez la grève.");
+	await choose(player, adventure, "longez la grève.");
 	await player.adventure.handleItem({
 		id,
 		action: "put-down",
@@ -345,9 +333,9 @@ test("only a new Character needs the rules service", async () => {
 test("another path leads to another Ending", async () => {
 	const { player, adventure } = await start();
 
-	let shown = await confirm(player, adventure, "longez la grève.");
+	let shown = await choose(player, adventure, "longez la grève.");
 	for (const text of ["choix 1", "choix 1", "choix 1"]) {
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 	}
 
 	expect(shown.chapter?.event).toMatchObject({
@@ -359,23 +347,23 @@ test("another path leads to another Ending", async () => {
 test("a stale Turn number is refused and changes nothing", async () => {
 	const { player, adventure } = await start();
 	const { id } = adventure;
-	const first = request(adventure, "suivez le passeur.");
+	const first = pick(adventure, "suivez le passeur.");
 	const second = await player.adventure.playTurn(first);
 
 	// Another tab, still on the first Event.
 	await expect(
-		confirm(player, adventure, "montez sans bruit."),
+		choose(player, adventure, "montez sans bruit."),
 	).rejects.toMatchObject(conflict);
 	// A Choice of the current Event, with the number of another Turn.
 	for (const turn of [0, 1, 3]) {
 		await expect(
-			player.adventure.playTurn({ ...request(second, "choix 1"), turn }),
+			player.adventure.playTurn({ ...pick(second, "choix 1"), turn }),
 		).rejects.toMatchObject(conflict);
 	}
 	expect(await player.adventure.get({ id })).toEqual(second);
 
 	// The story went on since: the old answer would be out of date.
-	const third = await confirm(player, second, "choix 1");
+	const third = await choose(player, second, "choix 1");
 	await expect(player.adventure.playTurn(first)).rejects.toMatchObject(
 		conflict,
 	);
@@ -385,7 +373,7 @@ test("a stale Turn number is refused and changes nothing", async () => {
 
 test("asking again for the last Turn shows its result, without a new roll", async () => {
 	const { player, adventure } = await start();
-	const turn = request(adventure, "montez sans bruit.");
+	const turn = pick(adventure, "montez sans bruit.");
 	dice.choose(15, 1);
 	const played = await player.adventure.playTurn(turn);
 
@@ -395,10 +383,10 @@ test("asking again for the last Turn shows its result, without a new roll", asyn
 
 test("the last Turn can be asked for again after the Ending", async () => {
 	const { player, adventure } = await start();
-	let shown = await confirm(player, adventure, "longez la grève.");
-	shown = await confirm(player, shown, "choix 1");
-	shown = await confirm(player, shown, "choix 1");
-	const last = request(shown, "choix 1");
+	let shown = await choose(player, adventure, "longez la grève.");
+	shown = await choose(player, shown, "choix 1");
+	shown = await choose(player, shown, "choix 1");
+	const last = pick(shown, "choix 1");
 	const ending = await player.adventure.playTurn(last);
 
 	expect(ending.status).toBe("completed");
@@ -407,7 +395,7 @@ test("the last Turn can be asked for again after the Ending", async () => {
 
 test("the same Choice confirmed many times at once is one Turn and one roll", async () => {
 	const { player, adventure } = await start();
-	const turn = request(adventure, "montez sans bruit.");
+	const turn = pick(adventure, "montez sans bruit.");
 
 	const [first, ...others] = await Promise.all(
 		Array.from({ length: 15 }, () => player.adventure.playTurn(turn)),
@@ -422,8 +410,8 @@ test("of two different Choices confirmed at once, one is played", async () => {
 	const { player, adventure } = await start();
 
 	const results = await Promise.allSettled([
-		confirm(player, adventure, "montez sans bruit."),
-		confirm(player, adventure, "longez la grève."),
+		choose(player, adventure, "montez sans bruit."),
+		choose(player, adventure, "longez la grève."),
 	]);
 
 	const played = results.filter((it) => it.status === "fulfilled");
@@ -438,7 +426,7 @@ test("of two different Choices confirmed at once, one is played", async () => {
 test("a Choice that is not on the current Event is refused", async () => {
 	const { player, adventure } = await start();
 	const { id } = adventure;
-	const old = request(adventure, "suivez le passeur.").choice;
+	const old = pick(adventure, "suivez le passeur.").choice;
 	const shown = await player.adventure.playTurn({ id, turn: 1, choice: old });
 
 	for (const choice of [old, crypto.randomUUID(), "3a", "", "\u0000"]) {
@@ -466,7 +454,7 @@ test("no Turn can be played without a Chapter", async () => {
 
 test("nobody else can play a Player's Adventure", async () => {
 	const { player, adventure } = await start();
-	const turn = request(adventure, "suivez le passeur.");
+	const turn = pick(adventure, "suivez le passeur.");
 	const someoneElse = await api.signIn();
 
 	await expect(someoneElse.adventure.playTurn(turn)).rejects.toMatchObject({
@@ -539,7 +527,7 @@ test("no answer, refusals included, gives away what comes next", async () => {
 		["choix 4", "3b-4-failure", "4b"],
 		["choix 1", "4b-1", "5a", "club"],
 	] as const) {
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 		// What did happen, once, and never what would have on another roll.
 		reached.push(consequence, next, ...loot);
 		expect(json(shown)).toContain(`SECRET ${consequence}"`);

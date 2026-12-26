@@ -1,11 +1,11 @@
 import { afterAll, beforeEach, spyOn } from "bun:test";
 
-import type { StoryModel } from "../src/story-model";
+import type { StoryMessage, StoryModel } from "../src/story-model";
 import { choiceOf, openReply, type Reply } from "./chapters";
 import { createCharacter, newKey, type Player, settled } from "./play";
 import { chosenDice, replyWith, setupApi } from "./setup";
 
-type Action = Parameters<Player["adventure"]["handleItem"]>[0]["action"];
+export type Action = Parameters<Player["adventure"]["handleItem"]>[0]["action"];
 type Item = Pick<NonNullable<Reply["items"]>[number], "id"> & {
 	kind?: string;
 	capacity?: number;
@@ -19,16 +19,23 @@ type Writing = Reply | StoryModel;
 export async function setupStories() {
 	const dice = chosenDice();
 	let model: StoryModel;
+	/** What the model was sent, for each Chapter asked for in this test. */
+	const requests: StoryMessage[][] = [];
+	/** Has the model write this from now on. */
 	const write = (writing: Writing) => {
 		model = typeof writing === "function" ? writing : replyWith(writing);
 	};
 	const api = await setupApi({
-		storyModel: (...request) => model(...request),
+		storyModel: (...request) => {
+			requests.push(request[0]);
+			return model(...request);
+		},
 		dice,
 	});
 
 	const errorLog = spyOn(console, "error");
 	beforeEach(() => {
+		requests.length = 0;
 		errorLog.mockReset();
 		errorLog.mockImplementation(() => {});
 	});
@@ -47,6 +54,7 @@ export async function setupStories() {
 		});
 		return {
 			player,
+			character,
 			id,
 			adventure: await settled(player, id),
 			act: (action: Action, item: string) =>
@@ -69,6 +77,8 @@ export async function setupStories() {
 	return {
 		api,
 		dice,
+		requests,
+		write,
 		start,
 		/** Everything the server logged as an error in this test. */
 		logged: () => errorLog.mock.calls.flat().join("\n"),
