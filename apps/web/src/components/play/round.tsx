@@ -187,7 +187,7 @@ function describeAttack(
 	enemy: string,
 ) {
 	const isHero = by === "hero";
-	if (!isHit) return isHero ? "vous manquez" : `${enemy} vous manque`;
+	if (!isHit) return isHero ? "vous ratez votre attaque" : `${enemy} vous rate`;
 	const blow = isCritical ? "coup critique, " : "";
 	const harm = formatCount(damage?.total ?? 0, "dégât", "dégâts");
 	return isHero
