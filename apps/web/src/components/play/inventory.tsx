@@ -5,17 +5,15 @@ import { useEffect, useRef } from "react";
 
 import { HeroDetails } from "@/components/character-sheet";
 import {
-	adventureQuery,
-	changesOf,
 	type FoundItem,
 	type Hero,
 	hasNoRoom,
 	type Item,
-	keepAdventure,
 } from "@/lib/adventures";
 import { formatDice, formatModifier } from "@/lib/format";
+import { heroChange } from "@/lib/hero-change";
 import { useRecentChange } from "@/lib/recent-change";
-import { queryClient, trpc } from "@/utils/trpc";
+import { trpc } from "@/utils/trpc";
 import { DiceRollResult, describeDice } from "./dice-roll";
 import { describeEffect } from "./item-effect";
 import { LeftBehind } from "./loot";
@@ -53,27 +51,10 @@ export function Inventory({
 	/** The story had moved on elsewhere, up to this Turn. */
 	onOvertaken: (turn: number) => void;
 }) {
-	const { queryKey } = adventureQuery(id);
-	const lookForNewTurn = () => {
-		const reached = queryClient.getQueryData(queryKey)?.chapter?.turn;
-		if (reached && reached !== turn) onOvertaken(reached);
-	};
 	const handling = useMutation(
-		trpc.adventure.handleItem.mutationOptions({
-			scope: changesOf(id),
-			onSuccess: async (changed) => {
-				await keepAdventure(changed);
-				lookForNewTurn();
-			},
-			// It may have been done all the same. Only a refusal is worth a wait: the
-			// Player has to see why.
-			onError: async (error) => {
-				const refreshed = queryClient.invalidateQueries({ queryKey });
-				if (error.data?.code !== "CONFLICT") return;
-				await refreshed;
-				lookForNewTurn();
-			},
-		}),
+		trpc.adventure.handleItem.mutationOptions(
+			heroChange(id, turn, onOvertaken),
+		),
 	);
 
 	// Each action moves its Item, and may take the button that had the focus away. So may

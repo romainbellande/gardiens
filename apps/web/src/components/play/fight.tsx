@@ -1,5 +1,6 @@
 import type { Round, RoundRequest } from "@gardiens/api/combat";
 import { HEALING_POTION } from "@gardiens/api/srd-gear";
+import { SPELLS } from "@gardiens/api/srd-spells";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -12,11 +13,13 @@ import { Button } from "@gardiens/ui/components/button";
 import { cn } from "@gardiens/ui/lib/utils";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { Hero } from "@/lib/adventures";
+import type { Hero, Magic } from "@/lib/adventures";
 import { formatCount, formatDice } from "@/lib/format";
+import { ignoreHeldEnter } from "@/lib/held-key";
 import { useRecentChange } from "@/lib/recent-change";
 import { ROLL_DURATION } from "./dice-roll";
 import { type FightState, RoundResult } from "./round";
+import { describeSlots, describeSpell, isHealing } from "./spell-effect";
 
 /**
  * A fight that goes on: both sides, what to do, and the last Round. The actions come
@@ -81,11 +84,11 @@ export function Fight({
 	const isDrinking = drinksOn === turn && isWounded && !!potion;
 	const isBusy = isPending || isRolling;
 
-	// A second click on either button would play the Turn after the one meant, even
+	// A second click on any of these buttons would play the Turn after the one meant, even
 	// before this one is shown: the dialog of the flight stays there while it fades.
-	function play(action: RoundRequest["action"]) {
+	function play(move: Pick<RoundRequest, "action" | "spell">) {
 		if (isBusy || isJustPlayed()) return;
-		onPlay({ action, potion: isDrinking ? potion.id : undefined });
+		onPlay({ ...move, potion: isDrinking ? potion.id : undefined });
 	}
 
 	return (
@@ -100,12 +103,7 @@ export function Fight({
 			</div>
 			<div
 				ref={board}
-				className={cn(
-					"max-w-measure flex scroll-my-2 flex-col gap-3",
-					// Room for almost any Round, or a short one would shorten the page and
-					// move the actions under the pointer.
-					round && "min-h-144",
-				)}
+				className="max-w-measure flex scroll-my-2 flex-col gap-3"
 			>
 				<HitPoints
 					name="Vous"
@@ -157,12 +155,10 @@ export function Fight({
 						focusableWhenDisabled
 						onClick={() => {
 							if (isRolling) onSettled();
-							else play("attack");
+							else play({ action: "attack" });
 						}}
 						// A key held down would play Round after Round.
-						onKeyDown={(event) => {
-							if (event.repeat && event.key === "Enter") event.preventDefault();
-						}}
+						onKeyDown={ignoreHeldEnter}
 					>
 						{isPending
 							? "Un instant…"
@@ -176,26 +172,102 @@ export function Fight({
 						isDrinking={isDrinking}
 						isDisabled={isBusy}
 						mainButton={mainButton}
-						onConfirm={() => play("flee")}
+						onConfirm={() => play({ action: "flee" })}
 					/>
 				</div>
+				{hero.magic && (
+					<SpellButtons
+						magic={hero.magic}
+						mark={rounds.at(-1)?.mark}
+						isWounded={isWounded}
+						isDisabled={isBusy}
+						onCast={(spell) => play({ action: "cast", spell })}
+					/>
+				)}
 				{alert && (
 					<p role="alert" className="text-destructive">
 						{alert}
 					</p>
 				)}
 				{round && (
-					<div className="bg-card overflow-hidden border px-3 py-2">
-						<RoundResult
-							key={number}
-							round={round}
-							number={number}
-							enemy={enemy.name}
-							isRolling={isRolling}
-						/>
+					// Room for almost any Round, or a short one would shorten the page and move
+					// the actions under the pointer.
+					<div className="min-h-88">
+						<div className="bg-card overflow-hidden border px-3 py-2">
+							<RoundResult
+								key={number}
+								round={round}
+								number={number}
+								enemy={enemy.name}
+								isRolling={isRolling}
+							/>
+						</div>
 					</div>
 				)}
 			</div>
+		</section>
+	);
+}
+
+/** Each casts its spell at once, in place of the attack. */
+function SpellButtons({
+	magic,
+	mark,
+	isWounded,
+	isDisabled,
+	onCast,
+}: {
+	magic: Magic;
+	/** The spell that already works on the enemy, if any. */
+	mark: Round["mark"];
+	isWounded: boolean;
+	isDisabled: boolean;
+	onCast: (spell: Magic["spells"][number]) => void;
+}) {
+	return (
+		<section
+			aria-labelledby="spells"
+			className="flex flex-col gap-2 border-t pt-3"
+		>
+			<p className="leading-snug">
+				<span id="spells" className="font-medium">
+					Ou lancer un sort
+				</span>
+				. <span className="text-muted-foreground">{describeSlots(magic)}</span>
+			</p>
+			<ul className="flex flex-col gap-3">
+				{magic.spells.map((key) => {
+					const useless =
+						key === mark
+							? "L’ennemi est déjà marqué, jusqu’à la fin du combat."
+							: isHealing(key) && !isWounded
+								? "Vos points de vie sont au maximum."
+								: undefined;
+					return (
+						<li
+							key={key}
+							className="flex flex-wrap items-center gap-x-3 gap-y-1"
+						>
+							<Button
+								variant="outline"
+								disabled={isDisabled || magic.slotsLeft === 0 || !!useless}
+								focusableWhenDisabled
+								aria-describedby={`${key}-note`}
+								onClick={() => onCast(key)}
+								onKeyDown={ignoreHeldEnter}
+							>
+								{SPELLS[key].label}
+							</Button>
+							<span
+								id={`${key}-note`}
+								className="text-muted-foreground min-w-0 flex-1 basis-48 text-sm/snug tabular-nums"
+							>
+								{useless ?? `${describeSpell(key, magic)}.`}
+							</span>
+						</li>
+					);
+				})}
+			</ul>
 		</section>
 	);
 }

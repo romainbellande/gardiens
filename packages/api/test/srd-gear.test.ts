@@ -100,6 +100,7 @@ type RecordedCreature = {
 	armorClass: number;
 	hitPoints: number;
 	abilities: { dexterity: number };
+	savingThrows: Record<string, number>;
 	actions: { desc: string }[];
 };
 
@@ -125,6 +126,11 @@ test.each(CREATURE_KEYS)("%s has the numbers of dnd-mcp", async (key) => {
 		attackBonus: Number(attack?.[1]),
 		damage: readDice(attack?.[2] ?? ""),
 		damageBonus: Number(attack?.[3]),
+		saves: {
+			dexterity: creature.savingThrows.dexterity as number,
+			constitution: creature.savingThrows.constitution as number,
+			wisdom: creature.savingThrows.wisdom as number,
+		},
 	});
 });
 

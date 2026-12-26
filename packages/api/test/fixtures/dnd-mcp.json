@@ -821,5 +821,175 @@
 				}
 			]
 		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "guiding bolt",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Guiding Bolt\",\n  \"key\": \"srd-2024_guiding-bolt\",\n  \"level\": 1,\n  \"school\": \"Evocation\",\n  \"castingTime\": \"1 action\",\n  \"range\": \"120 feet\",\n  \"components\": \"V, S\",\n  \"duration\": \"1 round\",\n  \"description\": \"You hurl a bolt of light toward a creature within range. Make a ranged spell attack against the target. On a hit, it takes 4d6 Radiant damage, and the next attack roll made against it before the end of your next turn has Advantage.\\n\\nAt Higher Levels: The damage increases by 1d6 for each spell slot level above 1.\",\n  \"classes\": [\n    \"Cleric\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_guiding-bolt/\",\n  \"ritual\": false,\n  \"concentration\": false,\n  \"higherLevel\": \"The damage increases by 1d6 for each spell slot level above 1.\",\n  \"damageRoll\": \"4d6\",\n  \"damageTypes\": [\n    \"radiant\"\n  ],\n  \"attackRoll\": true,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": true,\n    \"material\": false,\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "chromatic orb",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Chromatic Orb\",\n  \"key\": \"srd-2024_chromatic-orb\",\n  \"level\": 1,\n  \"school\": \"Evocation\",\n  \"castingTime\": \"1 action\",\n  \"range\": \"90 feet\",\n  \"components\": \"V, S, M (a diamond worth 50+ GP)\",\n  \"duration\": \"instantaneous\",\n  \"description\": \"You hurl an orb of energy at a target within range. Choose Acid, Cold, Fire, Lightning, Poison, or Thunder for the type of orb you create, and then make a ranged spell attack against the target. On a hit, the target takes 3d8 damage of the chosen type. If you roll the same number on two or more of the d8s, the orb leaps to a different target of your choice within 30 feet of the target. Make an attack roll against the new target, and make a new damage roll. The orb can't leap again unless you cast the spell with a level 2+ spell slot.\\n\\nAt Higher Levels: The damage increases by 1d8 for each spell slot level above 1. The orb can leap a maximum number of times equal to the level of the slot expended, and a creature can be targeted only once by each casting of this spell.\",\n  \"classes\": [\n    \"Sorcerer\",\n    \"Wizard\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_chromatic-orb/\",\n  \"ritual\": false,\n  \"concentration\": false,\n  \"higherLevel\": \"The damage increases by 1d8 for each spell slot level above 1. The orb can leap a maximum number of times equal to the level of the slot expended, and a creature can be targeted only once by each casting of this spell.\",\n  \"damageRoll\": \"3d8\",\n  \"damageTypes\": [\n    \"acid\",\n    \"cold\",\n    \"fire\",\n    \"lightning\",\n    \"poison\",\n    \"thunder\"\n  ],\n  \"attackRoll\": true,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": true,\n    \"material\": true,\n    \"materialSpecified\": \"a diamond worth 50+ GP\",\n    \"materialConsumed\": true\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "dissonant whispers",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Dissonant Whispers\",\n  \"key\": \"srd-2024_dissonant-whispers\",\n  \"level\": 1,\n  \"school\": \"Enchantment\",\n  \"castingTime\": \"1 action\",\n  \"range\": \"60 feet\",\n  \"components\": \"V\",\n  \"duration\": \"instantaneous\",\n  \"description\": \"One creature of your choice that you can see within range hears a discordant melody in its mind. The target makes a Wisdom saving throw. On a failed save, it takes 3d6 Psychic damage and must immediately use its Reaction, if available, to move as far away from you as it can, using the safest route. On a successful save, the target takes half as much damage only.\\n\\nAt Higher Levels: The damage increases by 1d6 for each spell slot level above 1.\",\n  \"classes\": [\n    \"Bard\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_dissonant-whispers/\",\n  \"ritual\": false,\n  \"concentration\": false,\n  \"higherLevel\": \"The damage increases by 1d6 for each spell slot level above 1.\",\n  \"damageRoll\": \"3d6\",\n  \"damageTypes\": [\n    \"psychic\"\n  ],\n  \"savingThrow\": \"wisdom\",\n  \"attackRoll\": false,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": false,\n    \"material\": false,\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "thunderwave",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Thunderwave\",\n  \"key\": \"srd-2024_thunderwave\",\n  \"level\": 1,\n  \"school\": \"Evocation\",\n  \"castingTime\": \"1 action\",\n  \"range\": \"Self\",\n  \"components\": \"V, S\",\n  \"duration\": \"instantaneous\",\n  \"description\": \"You unleash a wave of thunderous energy. Each creature in a 15-foot Cube originating from you makes a Constitution saving throw. On a failed save, a creature takes 2d8 Thunder damage and is pushed 10 feet away from you. On a successful save, a creature takes half as much damage only.\\n\\nIn addition, unsecured objects that are entirely within the Cube are pushed 10 feet away from you, and a thunderous boom is audible within 300 feet.\\n\\nAt Higher Levels: The damage increases by 1d8 for each spell slot level above 1.\",\n  \"classes\": [\n    \"Bard\",\n    \"Druid\",\n    \"Sorcerer\",\n    \"Wizard\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_thunderwave/\",\n  \"ritual\": false,\n  \"concentration\": false,\n  \"higherLevel\": \"The damage increases by 1d8 for each spell slot level above 1.\",\n  \"damageRoll\": \"2d8\",\n  \"damageTypes\": [\n    \"thunder\"\n  ],\n  \"savingThrow\": \"constitution\",\n  \"attackRoll\": false,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": true,\n    \"material\": false,\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "burning hands",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Burning Hands\",\n  \"key\": \"srd-2024_burning-hands\",\n  \"level\": 1,\n  \"school\": \"Evocation\",\n  \"castingTime\": \"1 action\",\n  \"range\": \"Self\",\n  \"components\": \"V, S\",\n  \"duration\": \"instantaneous\",\n  \"description\": \"A thin sheet of flames shoots forth from you. Each creature in a 15-foot Cone makes a Dexterity saving throw, taking 3d6 Fire damage on a failed save or half as much damage on a successful one. Flammable objects in the Cone that aren't being worn or carried start burning.\\n\\nAt Higher Levels: The damage increases by 1d6 for each spell slot level above 1.\",\n  \"classes\": [\n    \"Sorcerer\",\n    \"Wizard\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_burning-hands/\",\n  \"ritual\": false,\n  \"concentration\": false,\n  \"higherLevel\": \"The damage increases by 1d6 for each spell slot level above 1.\",\n  \"damageRoll\": \"3d6\",\n  \"damageTypes\": [\n    \"fire\"\n  ],\n  \"savingThrow\": \"dexterity\",\n  \"attackRoll\": false,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": true,\n    \"material\": false,\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "magic missile",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Magic Missile\",\n  \"key\": \"srd-2024_magic-missile\",\n  \"level\": 1,\n  \"school\": \"Evocation\",\n  \"castingTime\": \"1 action\",\n  \"range\": \"120 feet\",\n  \"components\": \"V, S\",\n  \"duration\": \"instantaneous\",\n  \"description\": \"You create three glowing darts of magical force. Each dart strikes a creature of your choice that you can see within range. A dart deals 1d4 + 1 Force damage to its target. The darts all strike simultaneously, and you can direct them to hit one creature or several.\\n\\nAt Higher Levels: The spell creates one more dart for each spell slot level above 1.\",\n  \"classes\": [\n    \"Sorcerer\",\n    \"Wizard\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_magic-missile/\",\n  \"ritual\": false,\n  \"concentration\": false,\n  \"higherLevel\": \"The spell creates one more dart for each spell slot level above 1.\",\n  \"damageRoll\": \"1d4 + 1\",\n  \"damageTypes\": [\n    \"force\"\n  ],\n  \"attackRoll\": false,\n  \"targetType\": \"creature\",\n  \"targetCount\": 3,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": true,\n    \"material\": false,\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "cure wounds",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Cure Wounds\",\n  \"key\": \"srd-2024_cure-wounds\",\n  \"level\": 1,\n  \"school\": \"Abjuration\",\n  \"castingTime\": \"1 action\",\n  \"range\": \"Touch\",\n  \"components\": \"V, S\",\n  \"duration\": \"instantaneous\",\n  \"description\": \"A creature you touch regains a number of Hit Points equal to 2d8 plus your spellcasting ability modifier.\\n\\nAt Higher Levels: The healing increases by 2d8 for each spell slot level above 1.\",\n  \"classes\": [\n    \"Bard\",\n    \"Cleric\",\n    \"Druid\",\n    \"Paladin\",\n    \"Ranger\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_cure-wounds/\",\n  \"ritual\": false,\n  \"concentration\": false,\n  \"higherLevel\": \"The healing increases by 2d8 for each spell slot level above 1.\",\n  \"damageRoll\": \"2d8\",\n  \"damageTypes\": [],\n  \"attackRoll\": false,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": true,\n    \"material\": false,\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "hex",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Hex\",\n  \"key\": \"srd-2024_hex\",\n  \"level\": 1,\n  \"school\": \"Enchantment\",\n  \"castingTime\": \"1 bonus action\",\n  \"range\": \"90 feet\",\n  \"components\": \"V, S, M (the petrified eye of a newt)\",\n  \"duration\": \"1 hour\",\n  \"description\": \"You place a curse on a creature that you can see within range. Until the spell ends, you deal an extra 1d6 Necrotic damage to the target whenever you hit it with an attack roll. Also, choose one ability when you cast the spell. The target has Disadvantage on ability checks made with the chosen ability. If the target drops to 0 Hit Points before this spell ends, you can take a Bonus Action on a later turn to curse a new creature.\\n\\nAt Higher Levels: Your Concentration can last longer with a spell slot of level 2 (up to 4 hours), 3–4 (up to 8 hours), or 5+ (24 hours).\",\n  \"classes\": [\n    \"Warlock\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_hex/\",\n  \"ritual\": false,\n  \"concentration\": true,\n  \"higherLevel\": \"Your Concentration can last longer with a spell slot of level 2 (up to 4 hours), 3–4 (up to 8 hours), or 5+ (24 hours).\",\n  \"damageRoll\": \"1d6\",\n  \"damageTypes\": [\n    \"necrotic\"\n  ],\n  \"attackRoll\": true,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": true,\n    \"material\": true,\n    \"materialSpecified\": \"the petrified eye of a newt\",\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "hunter's mark",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Hunter's Mark\",\n  \"key\": \"srd-2024_hunters-mark\",\n  \"level\": 1,\n  \"school\": \"Divination\",\n  \"castingTime\": \"1 bonus action\",\n  \"range\": \"90 feet\",\n  \"components\": \"V\",\n  \"duration\": \"1 hour\",\n  \"description\": \"You magically mark one creature you can see within range as your quarry. Until the spell ends, you deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll. You also have Advantage on any Wisdom (Perception or Survival) check you make to find it. If the target drops to 0 Hit Points before this spell ends, you can take a Bonus Action to move the mark to a new creature you can see within range.\\n\\nAt Higher Levels: Your Concentration can last longer with a spell slot of level 3–4 (up to 8 hours) or 5+ (up to 24 hours).\",\n  \"classes\": [\n    \"Ranger\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_hunters-mark/\",\n  \"ritual\": false,\n  \"concentration\": true,\n  \"higherLevel\": \"Your Concentration can last longer with a spell slot of level 3–4 (up to 8 hours) or 5+ (up to 24 hours).\",\n  \"damageRoll\": \"1d6\",\n  \"damageTypes\": [\n    \"force\"\n  ],\n  \"attackRoll\": true,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": false,\n    \"material\": false,\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
+	},
+	{
+		"tool": "get_spell_details",
+		"args": {
+			"spell_name": "divine smite",
+			"sources": [
+				"srd-2024"
+			]
+		},
+		"result": {
+			"content": [
+				{
+					"type": "text",
+					"text": "{\n  \"name\": \"Divine Smite\",\n  \"key\": \"srd-2024_divine-smite\",\n  \"level\": 1,\n  \"school\": \"Evocation\",\n  \"castingTime\": \"1 bonus action\",\n  \"range\": \"Self\",\n  \"components\": \"V\",\n  \"duration\": \"instantaneous\",\n  \"description\": \"The target takes an extra 2d8 Radiant damage from the attack. The damage increases by 1d8 if the target is a Fiend or an Undead.\\n\\nAt Higher Levels: The damage increases by 1d8 for each spell slot level above 1.\",\n  \"classes\": [\n    \"Paladin\"\n  ],\n  \"source\": {\n    \"key\": \"srd-2024\",\n    \"name\": \"5e 2024 Rules\",\n    \"ruleset\": \"5e-2024\"\n  },\n  \"url\": \"https://api.open5e.com/v2/spells/srd-2024_divine-smite/\",\n  \"ritual\": false,\n  \"concentration\": false,\n  \"higherLevel\": \"The damage increases by 1d8 for each spell slot level above 1.\",\n  \"damageRoll\": \"2d8\",\n  \"damageTypes\": [\n    \"radiant\"\n  ],\n  \"attackRoll\": false,\n  \"targetType\": \"creature\",\n  \"targetCount\": 1,\n  \"componentDetails\": {\n    \"verbal\": true,\n    \"somatic\": false,\n    \"material\": false,\n    \"materialConsumed\": false\n  }\n}"
+				}
+			]
+		}
 	}
 ]

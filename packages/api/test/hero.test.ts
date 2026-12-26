@@ -128,6 +128,8 @@ test.each<Row>([
 			attackBonus,
 			damage: { count: Number(count), sides: Number(sides) },
 			damageBonus: Number(damageBonus),
+			// See spells.test.ts.
+			magic: hero.magic,
 			capacity: 20,
 			bag: null,
 			carried: expect.any(Array),

@@ -31,6 +31,14 @@ export const recordedDndMcp: CallTool = async (tool, args) => {
 	return call.result;
 };
 
+/** The English name of a spell, to look it up: "Hunter's Mark". */
+export function nameSpell(key: string) {
+	return key
+		.replace("srd-2024_", "")
+		.replace("hunters", "hunter's")
+		.replaceAll("-", " ");
+}
+
 export type Modifiers = Partial<Record<Ability, number>>;
 
 /** The same, with these ability modifiers in place of those of the recorded builds. */

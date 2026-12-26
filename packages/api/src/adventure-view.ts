@@ -14,6 +14,7 @@ import {
 	rate,
 	readHero,
 } from "./hero";
+import { rateMagic } from "./magic";
 import { readTurns, showFight } from "./passages";
 import type { Found, listPastChapters } from "./routers/adventure";
 import type { PastChapter } from "./story-so-far";
@@ -96,6 +97,8 @@ function showHero(hero: Hero, character: Character, isDead: boolean) {
 		hitPoints: isDead ? 0 : hero.hitPoints,
 		maxHitPoints: character.sheet.hitPoints,
 		...rate(hero, character),
+		/** The spells and what they are worth, or null for a class without magic. */
+		magic: showMagic(hero, character),
 		/** How many Items `carried` can have. */
 		capacity: countCapacity(hero),
 		/** What makes room for more than the usual, if anything. It takes no place. */
@@ -113,6 +116,19 @@ function showHero(hero: Hero, character: Character, isDead: boolean) {
 			drunk ? [{ id, name, ...drunk }] : [],
 		),
 	};
+}
+
+function showMagic(hero: Hero, character: Character) {
+	const magic = rateMagic(hero, character);
+	return (
+		magic && {
+			...magic,
+			/** The number to give with the next spell cast outside a fight. */
+			nextCast: (hero.spentSlots ?? 0) + 1,
+			/** Those cast outside a fight since the hero last rested, with their dice. */
+			casts: hero.casts ?? [],
+		}
+	);
 }
 
 /**
