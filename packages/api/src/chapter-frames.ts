@@ -64,7 +64,7 @@ const TWO_ROADS: Frame = {
 		i1: {
 			kind: "story",
 			purpose:
-				"Something of the first faction’s. It can shield one person from the danger of the Lore.",
+				"Something of the first faction’s. It can shield one person from the danger of the Lore, and is not used up.",
 		},
 		i2: {
 			kind: "story",
@@ -118,7 +118,7 @@ const TWO_ROADS: Frame = {
 		},
 		"3a": {
 			purpose:
-				"A dangerous place. What the hero sees there proves the first faction right. A clue. An enemy bars the way and attacks.",
+				"A dangerous place. What the hero sees there proves the first faction right. A clue. An enemy bars the way, and the text ends as it attacks.",
 			fight: {
 				victory: { to: "4b", loot: ["i3"] },
 				defeat: { to: "4d" },
@@ -135,7 +135,7 @@ const TWO_ROADS: Frame = {
 		},
 		"3c": {
 			purpose:
-				"Another dangerous place. What the hero sees there proves the other faction right. A clue. An enemy bars the way and attacks.",
+				"Another dangerous place. What the hero sees there proves the other faction right. A clue. An enemy bars the way, and the text ends as it attacks.",
 			fight: {
 				victory: { to: "4b", loot: ["i4"] },
 				defeat: { to: "4d" },
@@ -252,7 +252,7 @@ const LONG_ROAD: Frame = {
 		i2: {
 			kind: "story",
 			purpose:
-				"What opens a way through the danger of the Lore, or holds it off for a moment.",
+				"What opens a way through the danger of the Lore, or holds it off for a moment, as often as needed.",
 		},
 		i3: { kind: "weapon" },
 		i4: { kind: "armour" },
@@ -296,7 +296,7 @@ const LONG_ROAD: Frame = {
 		},
 		"3a": {
 			purpose:
-				"A dangerous place, and a clue. An enemy bars the way and attacks.",
+				"A dangerous place, and a clue. An enemy bars the way, and the text ends as it attacks.",
 			fight: {
 				victory: { to: "5a", loot: ["i4"] },
 				defeat: { to: "4a" },
@@ -341,7 +341,7 @@ const LONG_ROAD: Frame = {
 		},
 		"5b": {
 			purpose:
-				"On the way to the villain, where the danger of the Lore is at its worst. An enemy that belongs to this danger attacks.",
+				"On the way to the villain, where the danger of the Lore is at its worst. An enemy that belongs to this danger is there, and the text ends as it attacks.",
 			fight: {
 				victory: { to: "7a", loot: ["i6"] },
 				defeat: { to: "6c" },
@@ -463,7 +463,7 @@ const GATHERING: Frame = {
 		},
 		"2c": {
 			purpose:
-				"The third place, the most dangerous. A clue, and a way further in, to where the danger comes from. An enemy guards it and attacks.",
+				"The third place, the most dangerous. A clue, and a way further in, to where the danger comes from. An enemy guards it, and the text ends as it attacks.",
 			fight: {
 				victory: { to: "5c", loot: ["i5"] },
 				defeat: { to: "4a" },
@@ -494,7 +494,7 @@ const GATHERING: Frame = {
 		},
 		"3c": {
 			purpose:
-				"Outside, between two places. A clue. An enemy whom the hero’s questions have drawn there, and who serves the villain, knowingly or not, attacks.",
+				"Outside, between two places. A clue. An enemy whom the hero’s questions have drawn there serves the villain, knowingly or not, and the text ends as it attacks.",
 			fight: {
 				victory: { to: "5a", loot: ["i3"] },
 				defeat: { to: "4a" },
@@ -580,7 +580,7 @@ const THREE_DOORS: Frame = {
 		i1: {
 			kind: "story",
 			purpose:
-				"What the first person kept of the day they saw something, without knowing what it proves.",
+				"What someone lost on the day the first person saw something. It has lain forgotten since, and the one who wronged that person would know it.",
 		},
 		i2: {
 			kind: "story",
@@ -642,7 +642,7 @@ const THREE_DOORS: Frame = {
 		},
 		"3a": {
 			purpose:
-				"A dangerous place on the way, which takes courage from whoever crosses it. An enemy that belongs there attacks.",
+				"A dangerous place on the way, which takes courage from whoever crosses it. An enemy that belongs there comes, and the text ends as it attacks.",
 			fight: {
 				victory: { to: "4a", loot: ["i4"] },
 				defeat: { to: "4d" },
@@ -651,7 +651,7 @@ const THREE_DOORS: Frame = {
 		},
 		"3b": {
 			purpose:
-				"The villain’s people have found out that someone talks, and an innocent is about to pay for it. One of them, an enemy, attacks the hero, who is in the way.",
+				"The villain’s people have found out that someone talks, and an innocent is about to pay for it. The hero is in the way of one of them, an enemy, and the text ends as it attacks.",
 			fight: {
 				victory: { to: "4b", loot: ["i5"] },
 				defeat: { to: "5h" },
@@ -841,7 +841,9 @@ function showChoice(frame: Frame, choice: Choice) {
 	const next = isTest ? frame.events[choice.success.to] : undefined;
 	const isOnTruth = next && "ending" in next && next.ending === "victory";
 	const hints = [
-		...(needs ? [`uses the Item ${needs}, which its sentence names`] : []),
+		...(needs
+			? [`uses the Item ${needs}, which its sentence names and the hero keeps`]
+			: []),
 		// Where the model gives the answer to the mystery away.
 		...(isOnTruth
 			? [
