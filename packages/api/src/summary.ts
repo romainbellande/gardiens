@@ -12,13 +12,14 @@ const INSTRUCTIONS = `You sum up one Chapter of a gamebook, in French. You are g
 
 Your Summary has two uses. It reminds the reader of what they lived through, and the author writes the next Chapters from it, so that people and places remember.
 
-- Follow the order of the story. Say what the hero did, what it changed and for whom: who was helped, harmed, deceived or defied, who became an ally or an enemy, what was promised, what was learned, and how the Chapter ended.
+- Follow the order of the story. Say what the hero did, what it changed and for whom: who was helped, harmed, deceived or defied, who became an ally or an enemy, what was promised and what was learned.
+- Give the Ending two or three of these sentences: where it leaves the hero, what has become of each person it names, and what still threatens. If the Chapter shows that an event people spoke of or waited for has taken place, say so in plain words, even when this was before its first page.
 - Keep the names of people and places, and say in a few words who or what they are.
 - Only say what the Chapter says. Guess nothing, and explain no clue that it leaves unexplained. When the Ending reveals a truth, say it in full.
 - Say who or what the hero fought and how it ended, and nothing more of a fight. Never write about dice, Rounds, hit points, skills or Choices.
 - An object that a text shows may have been left behind: never say that the hero has it.
 - The hero is the reader: « vous », in the present tense. If the Chapter never shows whether the hero is a man or a woman, no word of the Summary does either.
-- Write 100 to 200 words of plain, natural French, in one or two paragraphs, without a title, Markdown or HTML.
+- Write 6 to 9 sentences of plain, natural French, of at most 25 words each and 100 to 200 in all, in one or two paragraphs, without a title, Markdown or HTML. Keep what people will remember, and leave out how the hero went from one place to the next and what the places look like.
 
 Reply with this JSON object, and nothing else:
 
