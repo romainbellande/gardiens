@@ -54,7 +54,7 @@ function AdventurePage() {
 		isError,
 		isPaused,
 	} = useQuery(adventureQuery(loaded.id));
-	const { id, lore, character, chapter, status } = adventure;
+	const { id, lore, character, hero, chapter, status } = adventure;
 	const title = titleOf(adventure);
 
 	// The title of the tab comes from the loader. Running the route again asks for
@@ -119,7 +119,13 @@ function AdventurePage() {
 			{status === "generating" && <Writing />}
 			{status === "generation_failed" && <Failure adventure={adventure} />}
 			{chapter && (
-				<Play key={id} adventure={id} character={character} chapter={chapter} />
+				<Play
+					key={id}
+					adventure={id}
+					character={character}
+					hero={hero}
+					chapter={chapter}
+				/>
 			)}
 		</div>
 	);

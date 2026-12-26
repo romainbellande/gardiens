@@ -7,6 +7,8 @@ import { queryClient, trpc } from "@/utils/trpc";
 export type Adventure = inferRouterOutputs<AppRouter>["adventure"]["get"];
 export type Chapter = NonNullable<Adventure["chapter"]>;
 export type Turn = Chapter["pastTurns"][number];
+export type Hero = Adventure["hero"];
+export type Item = Hero["carried"][number];
 
 // Long enough for a page to use what its loader has just fetched.
 const staleTime = 1000;
@@ -34,6 +36,16 @@ export const adventureQuery = (id: string) => ({
 	staleTime,
 	meta,
 });
+
+/** Shows an Adventure as the server gave it after a change. */
+export async function keepAdventure(changed: Adventure) {
+	const { queryKey } = adventureQuery(changed.id);
+	await queryClient.cancelQueries({ queryKey });
+	queryClient.setQueryData(queryKey, changed);
+}
+
+/** Sends the changes to an Adventure one by one, so that the last answer is the newest. */
+export const changesOf = (id: string) => ({ id: `adventure-${id}` });
 
 /** One of the Player's Adventures, or null when they have no such Adventure. */
 export async function fetchAdventure(id: string): Promise<Adventure | null> {

@@ -1,14 +1,18 @@
 import type { Sheet } from "@gardiens/api/character";
 import { ABILITIES, ABILITY_KEYS, SKILLS, type Skill } from "@gardiens/api/srd";
 
-import { formatModifier } from "@/lib/format";
+import type { Hero } from "@/lib/adventures";
+import { formatDice, formatModifier } from "@/lib/format";
 
 /** What a Character is worth in the rules. */
 export function CharacterSheet({
 	sheet,
+	hero,
 	headingRef,
 }: {
 	sheet: Sheet;
+	/** Their state in an Adventure, if this is about one. */
+	hero?: Hero;
 	headingRef?: React.Ref<HTMLHeadingElement>;
 }) {
 	return (
@@ -58,7 +62,11 @@ export function CharacterSheet({
 				</table>
 			</section>
 			<dl className="grid grid-cols-2 gap-6">
-				<Detail label="Points de vie">{sheet.hitPoints}</Detail>
+				{hero ? (
+					<HeroDetails hero={hero} />
+				) : (
+					<Detail label="Points de vie">{sheet.hitPoints}</Detail>
+				)}
 				<Detail label="Bonus de maîtrise">
 					{formatModifier(sheet.proficiencyBonus)}
 				</Detail>
@@ -78,6 +86,31 @@ export function CharacterSheet({
 				</ul>
 			</section>
 		</div>
+	);
+}
+
+/** What a fight would start with, for a list of details. */
+export function HeroDetails({
+	hero: {
+		hitPoints,
+		maxHitPoints,
+		armourClass,
+		attackBonus,
+		damage,
+		damageBonus,
+	},
+}: {
+	hero: Hero;
+}) {
+	return (
+		<>
+			<Detail label="Points de vie">
+				{hitPoints} sur {maxHitPoints}
+			</Detail>
+			<Detail label="Classe d’armure">{armourClass}</Detail>
+			<Detail label="Attaque">{formatModifier(attackBonus)}</Detail>
+			<Detail label="Dégâts">{formatDice(damage, damageBonus)}</Detail>
+		</>
 	);
 }
 
@@ -110,7 +143,9 @@ function Detail({
 	return (
 		<div className="flex flex-col gap-1">
 			<dt className="text-muted-foreground">{label}</dt>
-			<dd className="font-heading text-xl font-medium">{children}</dd>
+			<dd className="font-heading text-xl font-medium tabular-nums">
+				{children}
+			</dd>
 		</div>
 	);
 }

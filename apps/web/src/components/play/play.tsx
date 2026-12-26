@@ -1,14 +1,21 @@
 import type { Character } from "@gardiens/api/character";
 import { useMutation } from "@tanstack/react-query";
-import { BookOpen, UserRound } from "lucide-react";
+import { Backpack, BookOpen, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Backstory, CharacterSheet } from "@/components/character-sheet";
-import { adventureQuery, type Chapter } from "@/lib/adventures";
+import {
+	adventureQuery,
+	type Chapter,
+	changesOf,
+	type Hero,
+	keepAdventure,
+} from "@/lib/adventures";
 import { describeCharacter } from "@/lib/characters";
 import { queryClient, trpc } from "@/utils/trpc";
 import { ChoiceForm } from "./choice-form";
 import { Ending } from "./ending";
+import { Inventory } from "./inventory";
 import { PastTurns, TakenChoice } from "./past-turns";
 import { SidePanel } from "./side-panel";
 import { describeRoll, SkillTestResult } from "./skill-test-result";
@@ -18,11 +25,13 @@ import { StoryText } from "./story-text";
 export function Play({
 	adventure: id,
 	character,
+	hero,
 	chapter: { turn, pastTurns, event },
 }: {
 	/** Id of the Adventure. */
 	adventure: string;
 	character: Character;
+	hero: Hero;
 	chapter: Chapter;
 }) {
 	// A finished story opens as a book to read again, from its first page.
@@ -30,10 +39,8 @@ export function Play({
 	const { queryKey } = adventureQuery(id);
 	const play = useMutation(
 		trpc.adventure.playTurn.mutationOptions({
-			onSuccess: async (played) => {
-				await queryClient.cancelQueries({ queryKey });
-				queryClient.setQueryData(queryKey, played);
-			},
+			scope: changesOf(id),
+			onSuccess: keepAdventure,
 			// The Turn may have been played all the same, or another one elsewhere. Only
 			// the second is worth a wait: the Player has to see where they are.
 			onError: async (error) => {
@@ -43,7 +50,11 @@ export function Play({
 		}),
 	);
 	const hasMovedOn = play.isError && play.variables.turn !== turn;
-	const isElsewhere = hasMovedOn && play.error.data?.code === "CONFLICT";
+	/** The Turn to play next, if handling an Item showed that another tab played. */
+	const [overtakenBy, setOvertakenBy] = useState<number>();
+	const isElsewhere =
+		(hasMovedOn && play.error.data?.code === "CONFLICT") ||
+		overtakenBy === turn;
 
 	/** The Turn whose die is to be seen rolling, if it takes one. */
 	const [animated, setAnimated] = useState<number>();
@@ -108,9 +119,22 @@ export function Play({
 							{describeCharacter(character)}
 						</p>
 					</div>
-					<CharacterSheet sheet={character.sheet} />
+					<CharacterSheet sheet={character.sheet} hero={hero} />
 					<Backstory text={character.backstory} />
 				</div>
+			</SidePanel>
+			<SidePanel
+				action="Votre inventaire"
+				icon={Backpack}
+				title="Votre inventaire"
+			>
+				<Inventory
+					adventure={id}
+					turn={turn}
+					hero={hero}
+					isLocked={event.ending === "death"}
+					onOvertaken={setOvertakenBy}
+				/>
 			</SidePanel>
 		</div>
 	);
