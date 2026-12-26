@@ -1,12 +1,14 @@
 /**
  * The weapons, armour and creatures of the SRD 5.2.1 that the game uses, by SRD
- * key, with the terms of the official French SRD. Playing and writing a Chapter
- * read this table and never the rules service. Nothing here depends on the server,
- * so the web app reads the same table.
+ * key, with the terms of the official French SRD, and what each class fights with.
+ * Playing and writing a Chapter read this table and never the rules service. Nothing
+ * here depends on the server, so the web app reads the same table.
  *
  * Never remove or rename an entry: stored Adventures and Chapters refer to it by
  * key. The recording of dnd-mcp checks the numbers, see test/srd-gear.test.ts.
  */
+
+import type { Ability, Class } from "./srd";
 
 /** Dice to roll and add up. */
 export type Damage = { count: number; sides: number };
@@ -306,6 +308,13 @@ export const ARMOURS = {
 	},
 } satisfies Record<string, Armour>;
 
+/** The only potion of the game. dnd-mcp does not know it. */
+export const HEALING_POTION = {
+	label: "Potion de guérison",
+	healing: { count: 2, sides: 4 },
+	healingBonus: 2,
+};
+
 export type Creature = {
 	armourClass: number;
 	hitPoints: number;
@@ -402,3 +411,166 @@ export type CreatureKey = keyof typeof CREATURES;
 export const WEAPON_KEYS = Object.keys(WEAPONS) as WeaponKey[];
 export const ARMOUR_KEYS = Object.keys(ARMOURS) as ArmourKey[];
 export const CREATURE_KEYS = Object.keys(CREATURES) as CreatureKey[];
+
+type StartingItem<Key> = { key: Key; description: string };
+
+export type ClassGear = {
+	/** From option A of the starting equipment in the SRD. The descriptions are ours. */
+	weapon: StartingItem<WeaponKey>;
+	armour: StartingItem<ArmourKey> | null;
+	/** The armour class without armour: this, Dexterity, and an ability for some. */
+	unarmoured: { armourClass: number; ability: Ability | null };
+	/**
+	 * May replace Strength to attack, with any weapon. For those who cast spells it is
+	 * the ability they cast with, or they could hardly fight: the game has no spells.
+	 */
+	attackAbility: Ability | null;
+};
+
+const UNARMOURED = { armourClass: 10, ability: null };
+/** As if the spell Mage Armor were always on. */
+const MAGE_ARMOUR = { armourClass: 13, ability: null };
+
+export const CLASS_GEAR: Record<Class, ClassGear> = {
+	"srd-2024_barbarian": {
+		weapon: {
+			key: "srd-2024_greataxe",
+			description:
+				"Un fer large sur un manche plus haut qu’un enfant. Personne ne vous l’emprunte.",
+		},
+		armour: null,
+		unarmoured: { armourClass: 10, ability: "constitution" },
+		attackAbility: null,
+	},
+	"srd-2024_bard": {
+		weapon: {
+			key: "srd-2024_dagger",
+			description:
+				"Assez fine pour disparaître dans une manche, entre deux chansons.",
+		},
+		armour: {
+			key: "srd-2024_leather-armor",
+			description:
+				"Un cuir souple, teint et repris bien des fois, qui passe pour un costume de scène.",
+		},
+		unarmoured: UNARMOURED,
+		attackAbility: "charisma",
+	},
+	"srd-2024_cleric": {
+		weapon: {
+			key: "srd-2024_mace",
+			description: "Une tête de fer à ailettes, bénie avant votre départ.",
+		},
+		armour: {
+			key: "srd-2024_chain-shirt",
+			description: "Des anneaux d’acier serrés, à porter sous l’habit.",
+		},
+		unarmoured: UNARMOURED,
+		attackAbility: "wisdom",
+	},
+	"srd-2024_druid": {
+		weapon: {
+			key: "srd-2024_quarterstaff",
+			description:
+				"Une branche noueuse, tombée d’un arbre que la foudre a épargné.",
+		},
+		armour: {
+			key: "srd-2024_leather-armor",
+			description: "Un cuir tanné à l’écorce, qui sent encore la forêt.",
+		},
+		unarmoured: UNARMOURED,
+		attackAbility: "wisdom",
+	},
+	"srd-2024_sorcerer": {
+		weapon: {
+			key: "srd-2024_spear",
+			description:
+				"Une hampe de frêne et une pointe d’acier, pour tenir le danger à distance.",
+		},
+		armour: null,
+		unarmoured: MAGE_ARMOUR,
+		attackAbility: "charisma",
+	},
+	"srd-2024_fighter": {
+		weapon: {
+			key: "srd-2024_greatsword",
+			description:
+				"Une longue lame qui demande les deux mains et beaucoup d’entraînement.",
+		},
+		armour: {
+			key: "srd-2024_chain-mail",
+			description:
+				"Des mailles lourdes sur un vêtement matelassé. Vous en connaissez chaque anneau.",
+		},
+		unarmoured: UNARMOURED,
+		attackAbility: null,
+	},
+	"srd-2024_wizard": {
+		weapon: {
+			key: "srd-2024_quarterstaff",
+			description: "Un bâton de marche, gravé de vos notes les plus courtes.",
+		},
+		armour: null,
+		unarmoured: MAGE_ARMOUR,
+		attackAbility: "intelligence",
+	},
+	"srd-2024_monk": {
+		weapon: {
+			key: "srd-2024_spear",
+			description:
+				"Une lance d’exercice, au bois poli par des milliers de gestes.",
+		},
+		armour: null,
+		unarmoured: { armourClass: 10, ability: "wisdom" },
+		attackAbility: "dexterity",
+	},
+	"srd-2024_warlock": {
+		weapon: {
+			key: "srd-2024_sickle",
+			description:
+				"Une lame courbe, froide même au soleil. Elle vous est venue avec le pacte.",
+		},
+		armour: {
+			key: "srd-2024_leather-armor",
+			description: "Un cuir sombre, sur lequel aucune tache ne reste.",
+		},
+		unarmoured: UNARMOURED,
+		attackAbility: "charisma",
+	},
+	"srd-2024_paladin": {
+		weapon: {
+			key: "srd-2024_longsword",
+			description: "La lame sur laquelle vous avez prêté serment.",
+		},
+		armour: {
+			key: "srd-2024_chain-mail",
+			description: "Des mailles lourdes, que vous astiquez chaque matin.",
+		},
+		unarmoured: UNARMOURED,
+		attackAbility: null,
+	},
+	"srd-2024_ranger": {
+		weapon: {
+			key: "srd-2024_shortsword",
+			description: "Une lame légère, qui ne s’accroche pas aux branches.",
+		},
+		armour: {
+			key: "srd-2024_studded-leather-armor",
+			description: "Un cuir renforcé de clous, patiné par la pluie.",
+		},
+		unarmoured: UNARMOURED,
+		attackAbility: null,
+	},
+	"srd-2024_rogue": {
+		weapon: {
+			key: "srd-2024_shortsword",
+			description: "Une lame au fourreau graissé, qui sort sans un bruit.",
+		},
+		armour: {
+			key: "srd-2024_leather-armor",
+			description: "Un cuir mat et souple, sans une boucle qui tinte.",
+		},
+		unarmoured: UNARMOURED,
+		attackAbility: null,
+	},
+};
