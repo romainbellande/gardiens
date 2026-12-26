@@ -16,6 +16,7 @@ import {
 	adventureQuery,
 	changesOf,
 	type Hero,
+	hasNoRoom,
 	type Item,
 	keepAdventure,
 } from "@/lib/adventures";
@@ -94,7 +95,7 @@ export function Inventory({
 	}
 
 	const carried = hero.carried.toSorted((a, b) => rankOf(a) - rankOf(b));
-	const isFull = hero.carried.length >= hero.capacity;
+	const isFull = hasNoRoom(hero);
 
 	return (
 		<div className="flex flex-col gap-10">
@@ -249,7 +250,9 @@ function rankOf({ kind, isEquipped }: Item) {
 /** What can be done with an Item that the hero carries. */
 function actionsOn({ kind, isEquipped }: Item): Action[] {
 	if (isEquipped) return kind === "armour" ? ["take-off"] : [];
-	return kind === "potion" ? ["put-down"] : ["equip", "put-down"];
+	return kind === "weapon" || kind === "armour"
+		? ["equip", "put-down"]
+		: ["put-down"];
 }
 
 /** What an Item is worth in the rules, to compare it with another. */
@@ -261,6 +264,8 @@ function describeEffect(item: Item) {
 			return describeArmour(item.key);
 		case "potion":
 			return `Rend ${formatDice(HEALING_POTION.healing, HEALING_POTION.healingBonus)} points de vie`;
+		case "story":
+			return "Peut rendre un choix possible";
 	}
 }
 

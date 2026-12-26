@@ -1,7 +1,8 @@
 import type { Character } from "@gardiens/api/character";
+import { createSheetHandle } from "@gardiens/ui/components/sheet";
 import { useMutation } from "@tanstack/react-query";
 import { Backpack, BookOpen, UserRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { Backstory, CharacterSheet } from "@/components/character-sheet";
 import {
@@ -16,6 +17,7 @@ import { queryClient, trpc } from "@/utils/trpc";
 import { ChoiceForm } from "./choice-form";
 import { Ending } from "./ending";
 import { Inventory } from "./inventory";
+import { describeLoot, FoundLoot } from "./loot";
 import { PastTurns, TakenChoice } from "./past-turns";
 import { SidePanel } from "./side-panel";
 import { describeRoll, SkillTestResult } from "./skill-test-result";
@@ -60,6 +62,7 @@ export function Play({
 	const [animated, setAnimated] = useState<number>();
 	const lastTurn = pastTurns.at(-1);
 	const roll = lastTurn?.roll;
+	const loot = lastTurn?.loot ?? [];
 	// A Turn confirmed on this page, unlike the one it opened on.
 	const isFresh =
 		!!lastTurn && play.variables?.turn === lastTurn.number && !isElsewhere;
@@ -97,6 +100,7 @@ export function Play({
 		});
 	}, [turn, isRolling, isElsewhere]);
 
+	const [inventory] = useState(createSheetHandle);
 	const panels = (
 		// The key closes them when the story moves on.
 		<div key={`panels-${turn}`} className="flex flex-wrap gap-3">
@@ -127,6 +131,7 @@ export function Play({
 				action="Votre inventaire"
 				icon={Backpack}
 				title="Votre inventaire"
+				handle={inventory}
 			>
 				<Inventory
 					adventure={id}
@@ -144,8 +149,14 @@ export function Play({
 			{/* Always there, or screen readers miss the change. The key has them read a
 			    result that is word for word the last one. */}
 			<div role="status" className="sr-only">
-				{roll && isFresh && !isRolling && (
-					<p key={lastTurn.number}>{describeRoll(roll)}</p>
+				{isFresh && !isRolling && (
+					<Fragment key={lastTurn.number}>
+						{roll && <p>{describeRoll(roll)}</p>}
+						{/* As the Turn left the hero: sorting the Items is no news to tell here. */}
+						{loot.length > 0 && (
+							<p>{describeLoot(loot, play.data?.hero ?? hero)}</p>
+						)}
+					</Fragment>
 				)}
 			</div>
 			{isElsewhere && (
@@ -174,7 +185,7 @@ export function Play({
 						// that the page goes on.
 						<div
 							ref={consequence}
-							className="relative scroll-mt-6 scroll-mb-20"
+							className="relative flex scroll-mt-6 scroll-mb-20 flex-col gap-8"
 						>
 							<h2
 								ref={consequenceHeading}
@@ -184,6 +195,9 @@ export function Play({
 								Ce qui s’ensuit
 							</h2>
 							<StoryText text={lastTurn.consequence} />
+							{loot.length > 0 && (
+								<FoundLoot loot={loot} hero={hero} inventory={inventory} />
+							)}
 						</div>
 					)}
 				</>
@@ -208,9 +222,7 @@ export function Play({
 								isPending={play.isPending}
 								error={
 									play.isError && !hasMovedOn
-										? play.error.data
-											? "Votre choix n’a pas pu être enregistré. Réessayez dans un instant."
-											: "Le serveur n’a pas répondu, et votre choix a peut-être été enregistré. Vérifiez votre connexion, puis confirmez-le à nouveau : il ne comptera qu’une fois."
+										? explainFailure(play.error.data?.code)
 										: undefined
 								}
 							/>
@@ -220,6 +232,18 @@ export function Play({
 			)}
 		</section>
 	);
+}
+
+function explainFailure(code?: string) {
+	switch (code) {
+		case undefined:
+			return "Le serveur n’a pas répondu, et votre choix a peut-être été enregistré. Vérifiez votre connexion, puis confirmez-le à nouveau : il ne comptera qu’une fois.";
+		// Its Item was put down in another tab.
+		case "BAD_REQUEST":
+			return "Ce choix n’est plus possible. Faites-en un autre.";
+		default:
+			return "Votre choix n’a pas pu être enregistré. Réessayez dans un instant.";
+	}
 }
 
 function prefersStillness() {
