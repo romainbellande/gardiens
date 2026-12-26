@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 
 import type { Class } from "../src/srd";
+import type { SpellKey } from "../src/srd-spells";
 import { putFight, type Reply, validReply } from "./chapters";
 import { createCharacterOf, createLoreOfEveryRace } from "./every-race";
 import { newKey, type Player, settled } from "./play";
@@ -8,7 +9,7 @@ import { type Modifiers, withModifiers } from "./recorded-dnd-mcp";
 import { chosenDice, replyWith, setupApi } from "./setup";
 
 export type Adventure = Awaited<ReturnType<typeof settled>>;
-export type Action = "attack" | "flee";
+export type Action = "attack" | "flee" | SpellKey;
 
 type Options = {
 	/** Name of a creature. A giant rat by default: 13 to hit, 7 hit points. */
@@ -102,13 +103,17 @@ export function pick({ id, chapter }: Adventure, text: string) {
 	return { id, turn: chapter.turn, choice: choice.id };
 }
 
-/** The request for a Round. */
+/** The request for a Round. A spell stands for the action to cast it. */
 export function ask(
 	{ id, chapter }: Adventure,
 	action: Action,
 	potion?: string,
 ) {
-	return { id, turn: chapter?.turn ?? 0, round: { action, potion } };
+	const move =
+		action === "attack" || action === "flee"
+			? { action }
+			: { action: "cast" as const, spell: action };
+	return { id, turn: chapter?.turn ?? 0, round: { ...move, potion } };
 }
 
 /** The last Round played, of a fight that goes on or that has just ended. */

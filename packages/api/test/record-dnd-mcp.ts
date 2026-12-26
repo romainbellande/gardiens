@@ -14,7 +14,8 @@ import {
 	SPECIES_KEYS,
 } from "../src/srd";
 import { CREATURE_KEYS } from "../src/srd-gear";
-import { RECORDING, type RecordedCall } from "./recorded-dnd-mcp";
+import { SPELL_KEYS } from "../src/srd-spells";
+import { nameSpell, RECORDING, type RecordedCall } from "./recorded-dnd-mcp";
 
 const callTool = createDndMcp({
 	entry: fileURLToPath(
@@ -75,6 +76,13 @@ await recordCall("search_armor", { limit: 50, sources });
 for (const key of CREATURE_KEYS) {
 	const query = key.replace("srd-2024_", "").replaceAll("-", " ");
 	await recordCall("search_monsters", { query, sources });
+}
+// The spells, for srd-spells.test.ts.
+for (const key of SPELL_KEYS) {
+	await recordCall("get_spell_details", {
+		spell_name: nameSpell(key),
+		sources,
+	});
 }
 
 // Each build has an identifier made from the clock.

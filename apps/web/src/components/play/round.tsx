@@ -1,5 +1,8 @@
 import type { Round } from "@gardiens/api/combat";
+import { ABILITIES } from "@gardiens/api/srd";
+import { SPELLS, type SpellEffect } from "@gardiens/api/srd-spells";
 import { cn } from "@gardiens/ui/lib/utils";
+import { Fragment } from "react";
 
 import type { Turn } from "@/lib/adventures";
 import { formatCount } from "@/lib/format";
@@ -45,6 +48,10 @@ export function RoundResult({
 	isRolling?: boolean;
 }) {
 	const { potion, initiative, first, attacks } = round;
+	const spellAt = placeSpell(round);
+	const spell = (
+		<SpellResult round={round} enemy={enemy} isRolling={isRolling} />
+	);
 
 	return (
 		<div className="flex flex-col gap-1.5 leading-snug">
@@ -82,26 +89,106 @@ export function RoundResult({
 				</Step>
 			)}
 			{attacks.map((attack, index) => (
-				<Step
-					key={index}
-					title={`${nameAttack(round, index, enemy)} : ${nameHit(attack)}`}
-					isHidden={isRolling}
-				>
-					<DiceRollResult roll={attack.roll} isRolling={isRolling}>
-						,{" "}
-						<span className="text-muted-foreground">
-							classe d’armure : {attack.armourClass}
-						</span>
-					</DiceRollResult>
-					{attack.damage && (
-						<DiceRollResult roll={attack.damage} isRolling={isRolling}>
-							{" "}
-							{attack.damage.total > 1 ? "dégâts" : "dégât"}
+				<Fragment key={index}>
+					{index === spellAt && spell}
+					<Step
+						title={`${nameAttack(round, index, enemy)} : ${nameHit(attack)}`}
+						isHidden={isRolling}
+					>
+						<DiceRollResult roll={attack.roll} isRolling={isRolling}>
+							,{" "}
+							<span className="text-muted-foreground">
+								classe d’armure : {attack.armourClass}
+							</span>
 						</DiceRollResult>
-					)}
-				</Step>
+						{attack.damage && (
+							<DiceRollResult roll={attack.damage} isRolling={isRolling}>
+								{" "}
+								{attack.damage.total > 1 ? "dégâts" : "dégât"}
+							</DiceRollResult>
+						)}
+						{isSmiteKept(round) && attack.by === "hero" && (
+							<p
+								className={cn(
+									"text-muted-foreground",
+									isRolling && "invisible",
+								)}
+							>
+								Le sort n’est pas dépensé.
+							</p>
+						)}
+						{attack.extraDamage && (
+							<DiceRollResult roll={attack.extraDamage} isRolling={isRolling}>
+								{" "}
+								de plus, grâce au sort
+							</DiceRollResult>
+						)}
+					</Step>
+				</Fragment>
 			))}
+			{spellAt === attacks.length && spell}
 		</div>
+	);
+}
+
+/** Where the spell of a Round comes among its attacks: before that of the hero, if any. */
+function placeSpell({ first, attacks }: Round) {
+	const own = attacks.findIndex(({ by }) => by === "hero");
+	if (own >= 0) return own;
+	return first === "hero" ? 0 : attacks.length;
+}
+
+/** What a spell did by itself. One that is an attack shows among the attacks. */
+function SpellResult({
+	round: { spell, cast, result },
+	enemy,
+	isRolling,
+}: {
+	round: Round;
+	enemy: string;
+	isRolling: boolean;
+}) {
+	if (!spell) return null;
+	const { label } = SPELLS[spell];
+	const effect: SpellEffect = SPELLS[spell].effect;
+	if (effect.kind === "attack" || effect.kind === "smite") return null;
+	if (!cast) {
+		// Whoever falls first has no time to cast.
+		return effect.kind === "heal" && result !== "defeat" ? (
+			<Step
+				title={`${label} : inutile, vous n’êtes plus blessé. Le sort n’est pas dépensé`}
+				isHidden={isRolling}
+			/>
+		) : null;
+	}
+	const { save, damage, dealt, healed } = cast;
+	return (
+		<Step
+			title={`Vous lancez ${label}${save ? `, ${enemy} ${save.isSaved ? "résiste" : "ne résiste pas"}` : ""}`}
+			isHidden={isRolling}
+		>
+			{save && effect.kind === "save" && (
+				<DiceRollResult roll={save.roll} isRolling={isRolling}>
+					,{" "}
+					<span className="text-muted-foreground">
+						pour résister : {save.difficulty} ({ABILITIES[effect.ability]})
+					</span>
+				</DiceRollResult>
+			)}
+			{damage && (
+				<DiceRollResult roll={damage} isRolling={isRolling}>
+					{" "}
+					{damage.total > 1 ? "dégâts" : "dégât"}
+					{save?.isSaved && `, réduits de moitié : ${dealt}`}
+				</DiceRollResult>
+			)}
+			{healed && (
+				<DiceRollResult roll={healed.healing} isRolling={isRolling}>
+					{" "}
+					{describeRegained(healed)}
+				</DiceRollResult>
+			)}
+		</Step>
 	);
 }
 
@@ -170,37 +257,90 @@ export function describeRound(
 	const round = rounds.at(-1);
 	if (!round) return "";
 	const { potion, initiative, first, attacks, hitPoints, result } = round;
+	const spell = describeCast(round, enemy.name);
 	const events = [
 		potion &&
 			`vous buvez une potion et regagnez ${formatCount(potion.regained, "point de vie", "points de vie")}`,
 		initiative &&
 			(first === "hero" ? "vous commencez" : `${enemy.name} commence`),
-		...attacks.map((attack) => describeAttack(attack, enemy.name)),
+		...attacks
+			.map((attack) => describeAttack(attack, enemy.name, round))
+			.toSpliced(placeSpell(round), 0, spell),
 		result && RESULTS[result].sentence,
 		result === "defeat" && hitPoints.hero > 0 && "mais vous êtes en vie",
 	].filter(Boolean);
 	return `Round ${rounds.length} : ${events.join(", ")} ; points de vie : ${hitPoints.hero} sur ${maxHitPoints} pour vous, ${hitPoints.enemy} sur ${enemy.maxHitPoints} pour ${enemy.name}.`;
 }
 
+/** The spell of a Round, to be heard, or nothing if none was cast. */
+function describeCast({ spell, cast, result }: Round, enemy: string) {
+	if (!spell) return "";
+	const { label, effect } = SPELLS[spell];
+	if (!cast) {
+		return effect.kind === "heal" && result !== "defeat"
+			? `vous n’êtes plus blessé et gardez votre sort ${label}`
+			: "";
+	}
+	const spoken = `vous lancez ${label}`;
+	const { save, dealt, healed } = cast;
+	if (healed) {
+		return `${spoken} et regagnez ${formatCount(healed.regained, "point de vie", "points de vie")}`;
+	}
+	// The others are told with their attack.
+	if (dealt === undefined) return effect.kind === "mark" ? spoken : "";
+	const harm = formatCount(dealt, "dégât", "dégâts");
+	return save?.isSaved
+		? `${spoken}, ${enemy} résiste et subit ${harm}`
+		: `${spoken} et infligez ${harm}`;
+}
+
 function describeAttack(
-	{ by, isHit, isCritical, damage }: Attack,
+	{ by, isHit, isCritical, damage, extraDamage }: Attack,
 	enemy: string,
+	round: Round,
 ) {
 	const isHero = by === "hero";
-	if (!isHit) return isHero ? "vous ratez votre attaque" : `${enemy} vous rate`;
+	const { spell } = round;
+	const isMeans = isHero && spell && SPELLS[spell].effect.kind !== "mark";
+	const means = isMeans ? ` avec ${SPELLS[spell].label}` : "";
+	const kept = isSmiteKept(round) ? ", sans dépenser le sort" : "";
+	if (!isHit)
+		return isHero
+			? `vous ratez votre attaque${means}${kept}`
+			: `${enemy} vous rate`;
 	const blow = isCritical ? "coup critique, " : "";
-	const harm = formatCount(damage?.total ?? 0, "dégât", "dégâts");
+	const harm = formatCount(
+		(damage?.total ?? 0) + (extraDamage?.total ?? 0),
+		"dégât",
+		"dégâts",
+	);
 	return isHero
-		? `${blow}vous touchez et infligez ${harm}`
+		? `${blow}vous touchez${means} et infligez ${harm}`
 		: `${blow}${enemy} vous touche et vous inflige ${harm}`;
 }
 
+/** Whether a smite missed, which leaves it for another time. */
+function isSmiteKept({ spell, cast }: Round) {
+	return !!spell && !cast && SPELLS[spell].effect.kind === "smite";
+}
+
 function nameAttack(
-	{ action, first, attacks }: Round,
+	{ action, spell, first, attacks }: Round,
 	index: number,
 	enemy: string,
 ) {
-	if (attacks[index]?.by === "hero") return "Vous attaquez";
+	if (attacks[index]?.by === "hero") {
+		if (!spell) return "Vous attaquez";
+		const { label, effect } = SPELLS[spell];
+		switch (effect.kind) {
+			case "attack":
+				return `Vous lancez ${label}`;
+			case "smite":
+				return `Vous attaquez avec ${label}`;
+			default:
+				return "Vous attaquez";
+		}
+	}
 	// An enemy that acts first has had its own turn before the hero runs.
 	const isParting = action === "flee" && index === (first === "hero" ? 0 : 1);
 	return isParting
@@ -222,7 +362,7 @@ function Step({
 	title: string;
 	/** Keeps the title for later, and its place. */
 	isHidden: boolean;
-	children: React.ReactNode;
+	children?: React.ReactNode;
 }) {
 	return (
 		<div className="flex flex-col gap-1">

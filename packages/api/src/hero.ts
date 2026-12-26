@@ -13,6 +13,7 @@ import {
 	WEAPONS,
 	type WeaponKey,
 } from "./srd-gear";
+import { SPELL_KEYS } from "./srd-spells";
 
 /** How many Items a hero can carry without a bag, equipped ones included. */
 const CAPACITY = 20;
@@ -31,7 +32,7 @@ export const ACTIONS = [
 
 export type Action = (typeof ACTIONS)[number];
 
-/** What a potion did, as it is stored and as its Player sees it. */
+/** What a potion or a spell gave back, as it is stored and as its Player sees it. */
 export const healingSchema = z.object({
 	healing: diceRollSchema,
 	/** The hit points it gave back: less than the total when that was too much. */
@@ -63,6 +64,18 @@ const heroSchema = z.object({
 	weapon: z.string(),
 	/** Id of the armour worn, if any. */
 	armour: z.string().nullable(),
+	/** How many spells were cast since the hero last rested. */
+	spentSlots: z.int().optional(),
+	/** Those of them cast outside a fight. The Rounds have the others. */
+	casts: z
+		.array(
+			healingSchema.extend({
+				/** From 1, among all those since the rest. */
+				number: z.int(),
+				spell: z.enum(SPELL_KEYS),
+			}),
+		)
+		.optional(),
 });
 
 export type Hero = z.infer<typeof heroSchema>;
@@ -118,8 +131,8 @@ function createPotion(id: string): Item {
 }
 
 /**
- * The hero at the start of this Chapter: rested, without what they left within reach,
- * and with potions again as far as there is room.
+ * The hero at the start of this Chapter: rested, with all their spells to cast again,
+ * without what they left within reach, and with potions again as far as there is room.
  */
 export function prepareHero(
 	hero: Hero,
@@ -129,6 +142,8 @@ export function prepareHero(
 	const rested = {
 		...leaveNearbyItems(hero),
 		hitPoints: sheet.hitPoints,
+		spentSlots: 0,
+		casts: [],
 	};
 	const potions = listCarried(rested).filter(({ kind }) => kind === "potion");
 	const missing = Math.min(POTIONS - potions.length, countPlaces(rested));

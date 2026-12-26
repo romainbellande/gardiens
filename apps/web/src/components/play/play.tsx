@@ -2,7 +2,7 @@ import type { Character } from "@gardiens/api/character";
 import type { RoundRequest } from "@gardiens/api/combat";
 import { createSheetHandle } from "@gardiens/ui/components/sheet";
 import { useMutation } from "@tanstack/react-query";
-import { Backpack, BookOpen, UserRound } from "lucide-react";
+import { Backpack, BookOpen, Sparkles, UserRound } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import { Backstory, CharacterSheet } from "@/components/character-sheet";
@@ -24,6 +24,7 @@ import { PastTurns, TakenChoice } from "./past-turns";
 import { describeRound, FoughtFight } from "./round";
 import { SidePanel } from "./side-panel";
 import { describeRoll, SkillTestResult } from "./skill-test-result";
+import { Spells } from "./spells";
 import { StoryText } from "./story-text";
 
 type Page = { hero: Hero; chapter: Chapter };
@@ -70,7 +71,7 @@ export function Play({
 		}),
 	);
 	const hasFailedHere = play.isError && play.variables.turn === turn;
-	/** The Turn to play next, if handling an Item showed that another tab played. */
+	/** The Turn to play next, if an Item or a spell showed that another tab played. */
 	const [overtakenBy, setOvertakenBy] = useState(
 		wasOvertaken ? turn : undefined,
 	);
@@ -110,7 +111,7 @@ export function Play({
 	const passage = pastTurns.length + 1;
 
 	const isDead = event.ending === "death";
-	/** Why the Items cannot be handled now, if so. */
+	/** Why the Items cannot be handled now, nor a spell cast apart from a Round, if so. */
 	const lock = isDead
 		? "death"
 		: isClosed
@@ -200,6 +201,18 @@ export function Play({
 					onOvertaken={setOvertakenBy}
 				/>
 			</SidePanel>
+			{hero.magic && (
+				<SidePanel action="Vos sorts" icon={Sparkles} title="Vos sorts">
+					<Spells
+						adventure={id}
+						turn={turn}
+						hero={hero}
+						magic={hero.magic}
+						lock={lock}
+						onOvertaken={setOvertakenBy}
+					/>
+				</SidePanel>
+			)}
 		</div>
 	);
 
@@ -345,9 +358,9 @@ function explainFailedRound(code?: string) {
 	switch (code) {
 		case undefined:
 			return "Le serveur n’a pas répondu, et ce Round a peut-être été joué. Vérifiez votre connexion, puis recommencez : il ne comptera qu’une fois.";
-		// The potion was drunk or put down in another tab.
+		// The potion was drunk or put down, or a spell cast, in another tab.
 		case "CONFLICT":
-			return "Vos affaires avaient déjà changé, peut-être dans un autre onglet. Les voici à jour : décidez à nouveau.";
+			return "Votre situation avait déjà changé, peut-être dans un autre onglet. La voici à jour : décidez à nouveau.";
 		default:
 			return "Ce Round n’a pas pu être joué. Réessayez dans un instant.";
 	}

@@ -8,6 +8,8 @@ export type Adventure = inferRouterOutputs<AppRouter>["adventure"]["get"];
 export type Chapter = NonNullable<Adventure["chapter"]>;
 export type Turn = Chapter["pastTurns"][number];
 export type Hero = Adventure["hero"];
+/** The spells of a hero whose class has some. */
+export type Magic = NonNullable<Hero["magic"]>;
 export type Item = Hero["carried"][number];
 /** As the story brings it: a bag too, which is never carried among the others. */
 export type FoundItem = Turn["loot"][number];

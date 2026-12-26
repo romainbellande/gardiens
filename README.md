@@ -153,11 +153,17 @@ A production build looks for the same folder: deploy `apps/server/.dnd-mcp` next
 
 dnd-mcp declares the MIT licence in its `package.json`, but its repository has no licence file. Confirm this with its author before distributing the game together with it.
 
-Only `packages/api/src/rules.ts` reads its answers. The numbers of weapons, armour and enemies do not come from it: they are in a static table, `packages/api/src/srd-gear.ts`, which a test compares with what dnd-mcp says. Never remove an entry from that table, because stored Adventures refer to it.
+Only `packages/api/src/rules.ts` reads its answers. The numbers of weapons, armour, enemies and spells do not come from it: they are in static tables, `packages/api/src/srd-gear.ts` and `srd-spells.ts`, which tests compare with what dnd-mcp says. Never remove an entry from these tables, because stored Adventures refer to it.
 
 In an Adventure, the Character becomes a hero with hit points, equipment and an inventory of 20 Items, or of 30 or 40 with a bag. A bag takes no place itself, and replaces the one before it. The Character itself never changes, so each Adventure stores its own hero with its first Chapter. Where none is stored, as in an Adventure older than heroes, the class gives the starting state: `CLASS_GEAR` in `srd-gear.ts`. The rules of the hero are in `packages/api/src/hero.ts`.
 
 Some Events are fights against one enemy, Round after Round. A Round is a Turn, stored with every die. `packages/api/src/combat.ts` plays it from the hero, the enemy and the last Round. Enemies have the numbers of a creature of the same table, and one attack without special effects.
+
+Eight classes cast spells, always the same ones for a class: `CLASS_MAGIC` in `srd-spells.ts`. In a Round, a spell takes the place of the attack, or comes with it. Outside a fight, `adventure.castSpell` casts one that heals. Every spell uses up one of the hero's slots, which come back with the next Chapter, and for a Warlock after each fight too. The rules are in `packages/api/src/magic.ts`. They leave out some of the SRD:
+
+- There are no cantrips in the list. The plain attack of a spellcaster already uses the ability they cast with, without limit, and stands for them.
+- A spell does one thing: Guiding Bolt gives no advantage afterwards, and Thunderwave pushes nobody away.
+- A spell that the hero had no time to cast, a heal that a potion made useless and a Divine Smite that missed use nothing up. A mark cannot be cast twice in a fight.
 
 The tests replay answers recorded from the real program. To record them again, run this command, then look at `git diff` to see what changed:
 

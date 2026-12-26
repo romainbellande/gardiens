@@ -12,7 +12,7 @@ import {
 	showPastChapter,
 } from "../adventure-view";
 import { type Chapter, chapterSchema, findEvent } from "../chapter";
-import { characterSchema } from "../character";
+import { type Character, characterSchema } from "../character";
 import {
 	findOngoingRound,
 	isSameRound,
@@ -28,9 +28,11 @@ import {
 	statusNow,
 	type Transaction,
 } from "../generation";
-import { ACTIONS, handleItem, prepareHero, readHero } from "../hero";
+import { ACTIONS, type Hero, handleItem, prepareHero, readHero } from "../hero";
 import { protectedProcedure, router } from "../index";
+import { castSpell } from "../magic";
 import { playTurn } from "../play-turn";
+import { SPELL_KEYS } from "../srd-spells";
 import { readPastChapter } from "../story-so-far";
 import { findCharacter } from "./character";
 import { findLore } from "./lore";
@@ -65,6 +67,14 @@ const newActionSchema = z.object({
 	/** Id of an Item of the hero. */
 	item: z.string(),
 	action: z.enum(ACTIONS),
+});
+
+const newCastSchema = z.object({
+	/** Id of the Adventure. */
+	id: z.string(),
+	spell: z.enum(SPELL_KEYS),
+	/** The number that this spell takes, from `hero.magic.nextCast`. */
+	number: z.int().positive(),
 });
 
 const newChapterSchema = z.object({
@@ -255,7 +265,8 @@ export const adventureRouter = router({
 	 * gives the Adventure as `get` does. Safe to ask again while no other Turn was
 	 * played: the same Choice, or the same Round, gives the result it already had.
 	 * BAD_REQUEST for what the current Event does not offer. CONFLICT when the Player
-	 * or a potion is not where they believe, `get` tells where they are.
+	 * or a potion is not where they believe, or when the hero cannot cast the spell now:
+	 * `get` tells the current state.
 	 */
 	playTurn: protectedProcedure.input(newTurnSchema).mutation(({ ctx, input }) =>
 		changeAdventure(ctx, input.id, async (tx, found) => {
@@ -315,44 +326,23 @@ export const adventureRouter = router({
 	handleItem: protectedProcedure
 		.input(newActionSchema)
 		.mutation(({ ctx, input }) =>
-			changeAdventure(ctx, input.id, async (tx, found) => {
-				const [stored] = found.chapters;
-				const isPlaying =
-					found.status === "in_progress" || found.status === "completed";
-				if (!isPlaying || !stored) {
-					throw new TRPCError({
-						code: "CONFLICT",
-						message: "There is no Chapter to play",
-					});
-				}
-				if (findCurrentEvent(found, stored).ending === "death") {
-					throw new TRPCError({
-						code: "CONFLICT",
-						message: "The hero is dead",
-					});
-				}
-				if (findOngoingRound(found.turns.at(-1))) {
-					throw new TRPCError({
-						code: "CONFLICT",
-						message: "The fight is not over",
-					});
-				}
+			changeHero(ctx, input.id, (hero, character) =>
+				handleItem(ctx.dice, hero, character, input.action, input.item),
+			),
+		),
 
-				const character = characterSchema.parse(found.character);
-				const hero = readHero(found.hero, character);
-				await tx
-					.update(adventure)
-					.set({
-						hero: handleItem(
-							ctx.dice,
-							hero,
-							character,
-							input.action,
-							input.item,
-						),
-					})
-					.where(eq(adventure.id, found.id));
-			}),
+	/**
+	 * Casts a spell that heals, outside a fight, and gives the Adventure as `get` does.
+	 * This is not a Turn. Safe to ask again with the same number: the spell keeps its
+	 * dice. BAD_REQUEST for a spell that the hero can never cast so, CONFLICT for what
+	 * cannot be done now. `get` tells the current state.
+	 */
+	castSpell: protectedProcedure
+		.input(newCastSchema)
+		.mutation(({ ctx, input }) =>
+			changeHero(ctx, input.id, (hero, character) =>
+				castSpell(ctx.dice, hero, character, input.spell, input.number),
+			),
 		),
 });
 
@@ -460,6 +450,40 @@ async function changeAdventure(
 	return ctx.db.transaction(async (tx) => {
 		await change(tx, await lockAdventure(tx, playerId, id));
 		return getAdventure(ctx, tx, id);
+	});
+}
+
+/**
+ * The same, for what the hero does apart from the Turns. Throws CONFLICT when they are
+ * dead, fighting, or between two Chapters.
+ */
+function changeHero(
+	ctx: Context & { session: Session },
+	id: string,
+	change: (hero: Hero, character: Character) => Hero,
+) {
+	return changeAdventure(ctx, id, async (tx, found) => {
+		const [stored] = found.chapters;
+		const isPlaying =
+			found.status === "in_progress" || found.status === "completed";
+		if (!isPlaying || !stored) {
+			throw new TRPCError({
+				code: "CONFLICT",
+				message: "There is no Chapter to play",
+			});
+		}
+		if (findCurrentEvent(found, stored).ending === "death") {
+			throw new TRPCError({ code: "CONFLICT", message: "The hero is dead" });
+		}
+		if (findOngoingRound(found.turns.at(-1))) {
+			throw new TRPCError({
+				code: "CONFLICT",
+				message: "The fight is not over",
+			});
+		}
+		const character = characterSchema.parse(found.character);
+		const hero = change(readHero(found.hero, character), character);
+		await tx.update(adventure).set({ hero }).where(eq(adventure.id, found.id));
 	});
 }
 

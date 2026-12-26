@@ -322,6 +322,8 @@ export type Creature = {
 	attackBonus: number;
 	damage: Damage;
 	damageBonus: number;
+	/** What it adds to a saving throw, for the abilities that the spells test. */
+	saves: Record<"dexterity" | "constitution" | "wisdom", number>;
 };
 
 /**
@@ -337,6 +339,7 @@ export const CREATURES = {
 		attackBonus: 5,
 		damage: { count: 1, sides: 4 },
 		damageBonus: 3,
+		saves: { dexterity: 5, constitution: 0, wisdom: 0 },
 	},
 	"srd-2024_mastiff": {
 		armourClass: 12,
@@ -345,6 +348,7 @@ export const CREATURES = {
 		attackBonus: 3,
 		damage: { count: 1, sides: 6 },
 		damageBonus: 1,
+		saves: { dexterity: 2, constitution: 1, wisdom: 1 },
 	},
 	"srd-2024_cultist": {
 		armourClass: 12,
@@ -353,6 +357,7 @@ export const CREATURES = {
 		attackBonus: 3,
 		damage: { count: 1, sides: 4 },
 		damageBonus: 1,
+		saves: { dexterity: 1, constitution: 0, wisdom: 2 },
 	},
 	"srd-2024_bandit": {
 		armourClass: 12,
@@ -361,6 +366,7 @@ export const CREATURES = {
 		attackBonus: 3,
 		damage: { count: 1, sides: 6 },
 		damageBonus: 1,
+		saves: { dexterity: 1, constitution: 1, wisdom: 0 },
 	},
 	"srd-2024_guard": {
 		armourClass: 16,
@@ -369,6 +375,7 @@ export const CREATURES = {
 		attackBonus: 3,
 		damage: { count: 1, sides: 6 },
 		damageBonus: 1,
+		saves: { dexterity: 1, constitution: 1, wisdom: 0 },
 	},
 	"srd-2024_goblin-minion": {
 		armourClass: 12,
@@ -377,6 +384,7 @@ export const CREATURES = {
 		attackBonus: 4,
 		damage: { count: 1, sides: 4 },
 		damageBonus: 2,
+		saves: { dexterity: 2, constitution: 0, wisdom: -1 },
 	},
 	"srd-2024_goblin-warrior": {
 		armourClass: 15,
@@ -385,6 +393,7 @@ export const CREATURES = {
 		attackBonus: 4,
 		damage: { count: 1, sides: 6 },
 		damageBonus: 2,
+		saves: { dexterity: 2, constitution: 0, wisdom: -1 },
 	},
 	"srd-2024_wolf": {
 		armourClass: 12,
@@ -393,6 +402,7 @@ export const CREATURES = {
 		attackBonus: 4,
 		damage: { count: 1, sides: 6 },
 		damageBonus: 2,
+		saves: { dexterity: 2, constitution: 1, wisdom: 1 },
 	},
 	"srd-2024_zombie": {
 		armourClass: 8,
@@ -401,6 +411,7 @@ export const CREATURES = {
 		attackBonus: 3,
 		damage: { count: 1, sides: 8 },
 		damageBonus: 1,
+		saves: { dexterity: -2, constitution: 3, wisdom: 0 },
 	},
 } satisfies Record<string, Creature>;
 
@@ -422,7 +433,8 @@ export type ClassGear = {
 	unarmoured: { armourClass: number; ability: Ability | null };
 	/**
 	 * May replace Strength to attack, with any weapon. For those who cast spells it is
-	 * the ability they cast with, or they could hardly fight: the game has no spells.
+	 * the ability they cast with, as some cantrips of the SRD allow, or they could hardly
+	 * fight once their spells are used up. This attack stands for all their cantrips.
 	 */
 	attackAbility: Ability | null;
 	/** Of the SRD, without the optional orders of the Cleric and the Druid. */
