@@ -1,0 +1,1 @@
+ALTER TABLE "adventure" ADD COLUMN "next_chapter_generations" integer DEFAULT 0 NOT NULL;

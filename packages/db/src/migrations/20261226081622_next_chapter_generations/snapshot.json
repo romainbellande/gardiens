@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1f4d13a1-1e5c-4f07-82e2-cc317cba235c",
+  "prevIds": [
+    "f8da1142-e647-439b-89b2-9e0d3ffae24f"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "adventure",
+        "next_chapter_generations"
+      ],
+      "writes": [
+        "s|col|public.adventure.next_chapter_generations",
+        "n|col|public.adventure.next_chapter_generations",
+        "e|col|public.adventure.next_chapter_generations"
+      ],
+      "reads": [
+        "n|tbl|public.adventure",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "next_chapter_generations",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

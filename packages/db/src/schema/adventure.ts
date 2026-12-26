@@ -41,6 +41,10 @@ export const adventure = pgTable(
 		status: adventureStatus("status").default("generating").notNull(),
 		/** Which generation is the current one, from 1. Only that one may save its end. */
 		generation: integer("generation").default(1).notNull(),
+		/** How many of these generations were for another Chapter than the first. */
+		nextChapterGenerations: integer("next_chapter_generations")
+			.default(0)
+			.notNull(),
 		generationStartedAt: timestamp("generation_started_at", {
 			withTimezone: true,
 		})
@@ -49,8 +53,9 @@ export const adventure = pgTable(
 		/** Id, within the current Chapter, of the Event the Player is reading. Null until there is a Chapter. */
 		currentEvent: text("current_event"),
 		/**
-		 * The hit points and Items of the hero, which the API checks on reading. Null as
-		 * long as nothing changed them: the Character then tells the starting state.
+		 * The hit points and Items of the hero, which the API checks on reading. Null
+		 * until there is a Chapter, and as long as nothing changed them in an Adventure
+		 * older than this column: the Character then tells the starting state.
 		 */
 		hero: jsonb("hero"),
 		/** Chosen by the client, so that asking twice does not start two Adventures. */
