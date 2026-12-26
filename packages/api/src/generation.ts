@@ -8,20 +8,25 @@ import { type ChapterDraft, sealChapter } from "./chapter";
 import { FRAMES } from "./chapter-frames";
 import {
 	listProblems,
-	type StorySoFar,
 	writeChapterPrompt,
 	writeRepairPrompt,
 } from "./chapter-prompt";
 import { readChapter } from "./chapter-rules";
 import type { Character } from "./character";
 import type { Context } from "./context";
-import { type Frame, fitFrame } from "./frame";
+import { fitFrame, isMadeFrom, type NextFrame } from "./frame";
 import type { Hero } from "./hero";
 import type { Lore } from "./lores";
 import { NEXT_CHAPTER_FRAMES } from "./next-chapter-frames";
-import { type StoryModel, StoryModelError } from "./story-model";
-
-const MAX_ATTEMPTS = 3;
+import {
+	type StoryKind,
+	type StoryMessage,
+	type StoryModel,
+	StoryModelError,
+	type StoryReply,
+} from "./story-model";
+import { type PastChapter, recallStory } from "./story-so-far";
+import { readSummary, writeSummaryPrompt } from "./summary";
 
 /**
  * How many Chapters one Player can have written at the same time. Each one is paid
@@ -33,8 +38,14 @@ const MAX_RUNNING = 3;
 const TIME_LIMIT_MS = 5 * 60_000;
 /** For all the attempts and pauses, so that the end is saved in time. */
 const ATTEMPTS_MS = TIME_LIMIT_MS - 10_000;
+
+const CHAPTER_ATTEMPTS = 3;
 /** With less time left than this, the model would not finish a Chapter. */
-const SHORTEST_ATTEMPT_MS = 60_000;
+const SHORTEST_CHAPTER_MS = 60_000;
+
+const SUMMARY_ATTEMPTS = 2;
+/** For one attempt. The model writes a Summary in much less. */
+const SUMMARY_MS = 40_000;
 
 type Services = Pick<Context, "db" | "storyModel">;
 
@@ -46,10 +57,17 @@ type Request = {
 	character: Character;
 	/** Number of the Chapter to write, from 1. */
 	number: number;
-	/** What this Chapter follows from. Null for the first. */
-	story: StorySoFar | null;
+	/** The Chapters before it, in order. The last one may still need its Summary. */
+	past: PastChapter[];
 	/** As the Chapter will find them, and as they are saved with it. */
 	hero: Hero;
+};
+
+/** The time of a generation. The Summary and the Chapter share it. */
+type Clock = {
+	endsAt: number;
+	/** Aborts then. */
+	signal: AbortSignal;
 };
 
 type GenerationColumns = Pick<
@@ -144,9 +162,14 @@ export async function restartGeneration(
 }
 
 async function generate({ db, storyModel }: Services, request: Request) {
+	const clock: Clock = {
+		endsAt: Date.now() + ATTEMPTS_MS,
+		signal: AbortSignal.timeout(ATTEMPTS_MS),
+	};
 	try {
-		const frame = await nextFrame(db, request);
-		const draft = await write(storyModel, request, frame);
+		const past = await completePast({ db, storyModel }, request, clock);
+		const draft =
+			past && (await writeChapter({ db, storyModel }, request, past, clock));
 		if (draft) {
 			if (!(await save(db, request, draft))) {
 				log(request, "its Chapter came too late and was dropped");
@@ -167,7 +190,7 @@ async function generate({ db, storyModel }: Services, request: Request) {
  * just played never comes back at once. The first Chapters of a Player take turns
  * with their frames, and the next Chapters of an Adventure with others.
  */
-async function nextFrame(db: Database, { adventureId, number }: Request) {
+async function nextFrame(db: Database, { adventureId, number, past }: Request) {
 	const { generation, nextChapterGenerations, playerId } = adventure;
 	const player = db
 		.select({ id: playerId })
@@ -184,8 +207,13 @@ async function nextFrame(db: Database, { adventureId, number }: Request) {
 		})
 		.from(adventure)
 		.where(isFirst ? eq(playerId, player) : eq(adventure.id, adventureId));
-	const frames: Frame[] = isFirst ? FRAMES : NEXT_CHAPTER_FRAMES;
-	const frame = frames[(generations?.count ?? 0) % frames.length];
+	const frames: NextFrame[] = isFirst ? FRAMES : NEXT_CHAPTER_FRAMES;
+	const last = past.at(-1)?.chapter;
+	const count = generations?.count ?? 0;
+	const frame = [count, count + 1]
+		.map((position) => frames[position % frames.length])
+		// Retries can come round to the shape of the Chapter that has just ended.
+		.find((frame) => frame && !(last && isMadeFrom(last, frame)));
 	if (!frame) throw new Error("There is no frame for a Chapter");
 	return frame;
 }
@@ -200,7 +228,7 @@ async function save(db: Database, request: Request, draft: ChapterDraft) {
 				currentEvent: draft.start,
 				hero: request.hero,
 			})
-			.where(and(isCurrent(request), not(isOverdue(adventure))))
+			.where(isInTime(request))
 			.returning({ id: adventure.id });
 		if (started.length === 0) return false;
 		await tx.insert(chapter).values({
@@ -220,46 +248,139 @@ const isCurrent = ({ adventureId, generation }: Request) =>
 		eq(adventure.status, "generating"),
 	);
 
+/** What the generation brings can still be saved. */
+const isInTime = (request: Request) =>
+	and(isCurrent(request), not(isOverdue(adventure)));
+
+/**
+ * The earlier Chapters with all their Summaries, those apart that were continued
+ * without one, or null when the last could not be written in time.
+ */
+async function completePast(
+	{ db, storyModel }: Services,
+	request: Request,
+	clock: Clock,
+): Promise<PastChapter[] | null> {
+	const { past } = request;
+	const last = past.at(-1);
+	if (!last || last.summary !== null) return past;
+
+	const summary = await ask(storyModel, request, clock, {
+		kind: "summary",
+		prompt: writeSummaryPrompt(last),
+		read: readSummary,
+		attempts: SUMMARY_ATTEMPTS,
+		attemptMs: SUMMARY_MS,
+		// It is of no use to this generation without a Chapter after it.
+		neededMs: SUMMARY_MS + SHORTEST_CHAPTER_MS,
+	});
+	if (summary === null) return null;
+	if (!(await saveSummary(db, request, last.number, summary))) {
+		log(request, "its Summary came too late and was dropped");
+		return null;
+	}
+	return [...past.slice(0, -1), { ...last, summary }];
+}
+
+/**
+ * At once, so that a retry does not pay for it again. Tells whether it was still time
+ * to.
+ */
+async function saveSummary(
+	db: Database,
+	request: Request,
+	number: number,
+	summary: string,
+) {
+	return db.transaction(async (tx) => {
+		// Locked, or another generation could start in between.
+		const current = await tx
+			.select({ id: adventure.id })
+			.from(adventure)
+			.where(isInTime(request))
+			.for("update");
+		if (current.length === 0) return false;
+		await tx
+			.update(chapter)
+			.set({ summary })
+			.where(
+				and(
+					eq(chapter.adventureId, request.adventureId),
+					eq(chapter.number, number),
+				),
+			);
+		return true;
+	});
+}
+
 /** The Chapter, or null when no attempt gave a valid one. */
-async function write(
+async function writeChapter(
+	{ db, storyModel }: Services,
+	request: Request,
+	past: PastChapter[],
+	clock: Clock,
+): Promise<ChapterDraft | null> {
+	const { lore, character, hero } = request;
+	const story = recallStory(past);
+	const frame = fitFrame(
+		await nextFrame(db, request),
+		character,
+		story?.isSettled ?? false,
+	);
+	return ask(storyModel, request, clock, {
+		kind: "chapter",
+		prompt: writeChapterPrompt(lore, character, hero, frame, story),
+		read: (reply) => readChapter(reply, lore, character, hero),
+		repair: writeRepairPrompt,
+		attempts: CHAPTER_ATTEMPTS,
+		neededMs: SHORTEST_CHAPTER_MS,
+	});
+}
+
+/** Something to have written by the model. */
+type Task<Result> = {
+	kind: StoryKind;
+	prompt: StoryMessage[];
+	/** Gives the list of the problems for a reply that cannot be used. */
+	read: (reply: StoryReply) => Result | string[];
+	/** What to add to the prompt after such a reply. Without it, the same is asked again. */
+	repair?: (reply: StoryReply, problems: string[]) => StoryMessage[];
+	attempts: number;
+	/** Most that one attempt can take, if less than what is left. */
+	attemptMs?: number;
+	/** With less time left than this, no other attempt starts. */
+	neededMs: number;
+};
+
+/** What the model wrote, or null when no attempt gave something to use. */
+async function ask<Result>(
 	storyModel: StoryModel,
 	request: Request,
-	frame: Frame,
-): Promise<ChapterDraft | null> {
-	const endsAt = Date.now() + ATTEMPTS_MS;
-	const signal = AbortSignal.timeout(ATTEMPTS_MS);
-	const prompt = writeChapterPrompt(
-		request.lore,
-		request.character,
-		request.hero,
-		fitFrame(frame, request.character),
-		request.story,
-	);
+	clock: Clock,
+	{ kind, prompt, read, repair, attempts, attemptMs, neededMs }: Task<Result>,
+): Promise<Result | null> {
 	let messages = prompt;
-
 	for (let attempt = 1; ; attempt++) {
-		const failed = `attempt ${attempt} of ${MAX_ATTEMPTS} failed`;
+		const failed = `${kind}, attempt ${attempt} of ${attempts} failed`;
+		const signal = attemptMs
+			? AbortSignal.any([clock.signal, AbortSignal.timeout(attemptMs)])
+			: clock.signal;
 		let pause = 0;
 		try {
-			const reply = await storyModel(messages, signal);
-			const result = readChapter(
-				reply,
-				request.lore,
-				request.character,
-				request.hero,
-			);
+			const reply = await storyModel(messages, signal, kind);
+			const result = read(reply);
 			if (!Array.isArray(result)) return result;
-			log(request, `${failed}, invalid Chapter\n${listProblems(result)}`);
-			messages = [...prompt, ...writeRepairPrompt(reply, result)];
+			log(request, `${failed}, invalid reply\n${listProblems(result)}`);
+			if (repair) messages = [...prompt, ...repair(reply, result)];
 		} catch (error) {
 			if (!(error instanceof StoryModelError)) throw error;
 			log(request, `${failed}. ${error.message}`, error.cause);
 			if (error.retryAfterMs === null) return null;
 			pause = error.retryAfterMs;
 		}
-		if (attempt === MAX_ATTEMPTS) return null;
-		if (Date.now() + pause + SHORTEST_ATTEMPT_MS > endsAt) {
-			log(request, "no time is left for another attempt");
+		if (attempt === attempts) return null;
+		if (Date.now() + pause + neededMs > clock.endsAt) {
+			log(request, `${kind}, no time is left for another attempt`);
 			return null;
 		}
 		await Bun.sleep(pause);

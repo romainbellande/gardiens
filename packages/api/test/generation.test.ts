@@ -14,11 +14,11 @@ let replies: StoryModel[];
 /** What it was sent, for each request. */
 let requests: StoryMessage[][];
 const api = await setupApi({
-	storyModel: (messages, signal) => {
-		requests.push(messages);
+	storyModel: (...request) => {
+		requests.push(request[0]);
 		const reply = replies[requests.length - 1] ?? replies.at(-1);
 		if (!reply) throw new Error("No reply prepared");
-		return reply(messages, signal);
+		return reply(...request);
 	},
 });
 

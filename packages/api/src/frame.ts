@@ -1,4 +1,9 @@
-import { type DIFFICULTIES, FIGHT_RESULTS, type OUTCOMES } from "./chapter";
+import {
+	type Chapter,
+	type DIFFICULTIES,
+	FIGHT_RESULTS,
+	type OUTCOMES,
+} from "./chapter";
 import type { Character } from "./character";
 import { trainedArmours } from "./srd-gear";
 
@@ -19,8 +24,14 @@ type Choice = {
 
 type Fight = Record<(typeof FIGHT_RESULTS)[number], Exit>;
 
+/**
+ * In the frame of a next Chapter, some purposes depend on whether an earlier victory has
+ * settled the main conflict of the Lore.
+ */
+type NextPurpose = string | { open: string; settled: string };
+
 /** What an Event is for, in any Lore, and then what it offers or ends on. */
-type Step = { purpose: string } & (
+type Step<Purpose = string> = { purpose: Purpose } & (
 	| { choices: Choice[] }
 	| { fight: Fight }
 	| { ending: Outcome }
@@ -30,8 +41,9 @@ type Step = { purpose: string } & (
  * An object to find. What a weapon, an armour or a potion does is known: only a story
  * Item needs a purpose.
  */
-type Slot =
-	{ kind: "weapon" | "armour" | "potion" } | { kind: "story"; purpose: string };
+type Slot<Purpose = string> =
+	| { kind: "weapon" | "armour" | "potion" }
+	| { kind: "story"; purpose: Purpose };
 
 /**
  * The Items of a Chapter by id, then every Event and link: the start first, each
@@ -53,25 +65,55 @@ type Slot =
  * - No purpose gives, breaks or takes an object that is not an Item, or wounds the hero.
  * - Loot is on ways that no path takes one after the other, or it would be found twice.
  *   Those to a death bring none.
+ * - No other frame has the same Events: their ids tell which one a Chapter is made from.
  */
-export type Frame = {
-	items: Record<string, Slot>;
-	events: Record<string, Step>;
+export type Frame<Purpose = string> = {
+	items: Record<string, Slot<Purpose>>;
+	events: Record<string, Step<Purpose>>;
 };
 
+export type NextFrame = Frame<NextPurpose>;
+
 /**
- * The frame without what a hero of this class cannot use: a potion takes the place of
- * an armour for those who wear none.
+ * The frame as this story needs it, without what a hero of this class cannot use: a
+ * potion takes the place of an armour for those who wear none.
  */
-export function fitFrame(frame: Frame, { class: key }: Character): Frame {
-	if (trainedArmours(key).length > 0) return frame;
-	const items = Object.entries(frame.items).map(
-		([id, slot]): [string, Slot] => [
-			id,
-			slot.kind === "armour" ? { kind: "potion" } : slot,
-		],
+export function fitFrame(
+	frame: NextFrame,
+	{ class: key }: Character,
+	isSettled: boolean,
+): Frame {
+	const word = (purpose: NextPurpose) =>
+		typeof purpose === "string"
+			? purpose
+			: purpose[isSettled ? "settled" : "open"];
+	const wearsArmour = trainedArmours(key).length > 0;
+	const fitSlot = (slot: Slot<NextPurpose>): Slot => {
+		if (slot.kind === "story") return { ...slot, purpose: word(slot.purpose) };
+		return slot.kind === "armour" && !wearsArmour ? { kind: "potion" } : slot;
+	};
+	return {
+		items: mapValues(frame.items, fitSlot),
+		events: mapValues(frame.events, (step) => ({
+			...step,
+			purpose: word(step.purpose),
+		})),
+	};
+}
+
+function mapValues<From, To>(
+	record: Record<string, From>,
+	change: (value: From) => To,
+): Record<string, To> {
+	return Object.fromEntries(
+		Object.entries(record).map(([key, value]) => [key, change(value)]),
 	);
-	return { ...frame, items: Object.fromEntries(items) };
+}
+
+/** Whether the model filled in this frame to write the Chapter. */
+export function isMadeFrom({ events }: Chapter, frame: Frame<unknown>) {
+	const list = (ids: string[]) => ids.sort().join();
+	return list(events.map(({ id }) => id)) === list(Object.keys(frame.events));
 }
 
 /**

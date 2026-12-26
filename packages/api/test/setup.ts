@@ -30,6 +30,8 @@ type Options = {
 	dndMcp?: CallTool;
 	/** Writes the same valid Chapter every time by default. */
 	storyModel?: StoryModel;
+	/** The same for a Summary. */
+	summaryModel?: StoryModel;
 	/** Refuses to roll by default. */
 	dice?: Dice;
 };
@@ -92,6 +94,7 @@ export async function setupApi({
 	loresFolder = SMALL_LORES,
 	dndMcp = recordedDndMcp,
 	storyModel = replyWith(validReply()),
+	summaryModel = replyWith({ summary: "Vous avez bravé la mine." }),
 	dice = chosenDice(),
 }: Options = {}) {
 	const lores = new Map(loadLores(loresFolder));
@@ -101,7 +104,19 @@ export async function setupApi({
 	const auth = createAuth(AUTH_CONFIG, db);
 
 	const callAs = (session: Session | null) =>
-		appRouter.createCaller({ db, session, lores, rules, storyModel, dice });
+		appRouter.createCaller({
+			db,
+			session,
+			lores,
+			rules,
+			storyModel: (messages, signal, kind) =>
+				(kind === "summary" ? summaryModel : storyModel)(
+					messages,
+					signal,
+					kind,
+				),
+			dice,
+		});
 
 	return {
 		/** A caller without a session. */
@@ -135,6 +150,13 @@ export async function setupApi({
 				.update(adventure)
 				.set({ hero: null })
 				.where(eq(adventure.id, id));
+		},
+		/** Makes the Chapters of an Adventure as old as if there were no Summaries then. */
+		forgetSummaries: async (id: string) => {
+			await db
+				.update(chapter)
+				.set({ summary: null })
+				.where(eq(chapter.adventureId, id));
 		},
 		/** What the server knows of the Lores, to change as if it had started again. */
 		lores,

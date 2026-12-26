@@ -12,7 +12,7 @@ const dice = chosenDice();
 let storyModel: StoryModel;
 let isRulesServiceUp: boolean;
 const api = await setupApi({
-	storyModel: (messages, signal) => storyModel(messages, signal),
+	storyModel: (...request) => storyModel(...request),
 	dndMcp: async (...call) => {
 		if (!isRulesServiceUp) throw new Error("dnd-mcp is down");
 		return recordedDndMcp(...call);

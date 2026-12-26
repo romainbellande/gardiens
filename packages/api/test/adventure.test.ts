@@ -12,7 +12,7 @@ import { replyWith, setupApi } from "./setup";
 /** What the story model does. Each test can change it. */
 let storyModel: StoryModel;
 const api = await setupApi({
-	storyModel: (messages, signal) => storyModel(messages, signal),
+	storyModel: (...request) => storyModel(...request),
 });
 
 const errorLog = spyOn(console, "error");
@@ -482,9 +482,9 @@ test("the order of the Choices does not follow the one of the model", async () =
 
 test("the model gets the whole Lore, the Character and the rules", async () => {
 	let messages: StoryMessage[] = [];
-	const { player } = await startWith(async (received, signal) => {
-		messages = received;
-		return replyWith(validReply())(received, signal);
+	const { player } = await startWith(async (...request) => {
+		[messages] = request;
+		return replyWith(validReply())(...request);
 	});
 	const prompt = messages.map(({ content }) => content).join("\n");
 
