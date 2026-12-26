@@ -5,6 +5,13 @@ races:
   - name: Orcs du puits
     description: Vous dormez au son des pioches.
     species: srd-2024_orc
+enemies:
+  - name: Rat des galeries
+    description: Gros comme un chien, il a pris goût à la chair.
+    creature: srd-2024_giant-rat
+  - name: Mineur ensorcelé
+    description: Il fredonne, les yeux clos, et lève sa pioche.
+    creature: srd-2024_cultist
 ---
 
 CACHÉ-TON : un conte de mer, froid et salé.

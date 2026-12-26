@@ -8,6 +8,13 @@ races:
   - name: Nains des falaises
     description: Vos aînés ont bâti le phare.
     species: srd-2024_dwarf
+enemies:
+  - name: Naufrageur
+    description: CACHÉ, il achève ceux que la mer a épargnés.
+    creature: srd-2024_bandit
+  - name: Noyé de la grève
+    description: CACHÉ, il cherche encore son navire.
+    creature: srd-2024_zombie
 ---
 
 CACHÉ-TON : un conte de mer, froid et salé.

@@ -5,8 +5,29 @@ import { z } from "zod";
 
 import { findBodyProblems } from "./lore-body";
 import { SPECIES_KEYS } from "./srd";
+import { CREATURE_KEYS } from "./srd-gear";
 
 const text = (maxLength: number) => z.string().trim().min(1).max(maxLength);
+
+/** Refuses two entries of a list with the same name. `what` they are, for the message. */
+const refuseSameName =
+	(what: string) => (entries: { name: string }[], ctx: z.RefinementCtx) => {
+		for (const [index, { name }] of entries.entries()) {
+			if (entries.findIndex((entry) => entry.name === name) < index) {
+				ctx.addIssue({
+					code: "custom",
+					path: [index, "name"],
+					message: `"${name}" is already the name of another ${what}`,
+				});
+			}
+		}
+	};
+
+const namedSchema = z.array(z.object({ name: z.string() }));
+/** Even when something else is wrong with the list, to name every problem at once. */
+const onceNamed = {
+	when: ({ value }: { value: unknown }) => namedSchema.safeParse(value).success,
+};
 
 const frontmatterSchema = z.strictObject({
 	title: text(80),
@@ -21,17 +42,20 @@ const frontmatterSchema = z.strictObject({
 			}),
 		)
 		.min(1)
-		.superRefine((races, ctx) => {
-			for (const [index, { name }] of races.entries()) {
-				if (races.findIndex((race) => race.name === name) < index) {
-					ctx.addIssue({
-						code: "custom",
-						path: [index, "name"],
-						message: `"${name}" is already the name of another race`,
-					});
-				}
-			}
-		}),
+		.superRefine(refuseSameName("race"), onceNamed),
+	/** Whom the hero may have to fight. Never sent as part of the Lore. */
+	enemies: z
+		.array(
+			z.strictObject({
+				/** Identifies the enemy within its Lore. */
+				name: text(60),
+				description: text(300),
+				/** Gives the enemy its numbers. */
+				creature: z.enum(CREATURE_KEYS),
+			}),
+		)
+		.min(2)
+		.superRefine(refuseSameName("enemy"), onceNamed),
 });
 
 export type Lore = z.infer<typeof frontmatterSchema> & {

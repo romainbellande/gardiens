@@ -29,7 +29,10 @@ const races = SPECIES_KEYS.map(
 );
 await Bun.write(
 	join(loresFolder, "tous-les-peuples.md"),
-	smallLore.replace(/races:\n[\s\S]*?(?=---)/, `races:\n${races.join("")}`),
+	smallLore.replace(
+		/races:\n[\s\S]*?(?=enemies:)/,
+		`races:\n${races.join("")}`,
+	),
 );
 
 const api = await setupApi({ loresFolder });

@@ -42,7 +42,7 @@ function change(from: string | RegExp, to: string) {
 	return changed;
 }
 
-test("a Player sees the title, pitch and races of each Lore, and nothing else", async () => {
+test("a Player sees the title, pitch and races of each Lore, and neither its enemies nor its body", async () => {
 	const player = await api.signIn();
 
 	expect(await player.lore.list()).toEqual([
@@ -101,7 +101,7 @@ test.each([
 	["no pitch", /^pitch:.*\n/m, "", "pitch"],
 	["an empty title", /^title:.*/m, 'title: ""', "title"],
 	["an unknown field", /^title:/m, "auteur: moi\ntitle:", "auteur"],
-	["no race", /^races:[\s\S]*?\n---/m, "races: []\n---", "races"],
+	["no race", /^races:[\s\S]*?(?=^enemies:)/m, "races: []\n", "races"],
 	[
 		"a species outside the SRD",
 		"srd-2024_human",
@@ -109,6 +109,21 @@ test.each([
 		"races.0",
 	],
 	["two races with one name", "Nains des falaises", "Gens du port", "races.1"],
+	["no enemies", /^enemies:[\s\S]*?(?=^---)/m, "", "enemies"],
+	["a single enemy", /^ {2}- name: Noyé[\s\S]*?(?=^---)/m, "", "enemies"],
+	["two enemies with one name", "Noyé de la grève", "Naufrageur", "enemies.1"],
+	[
+		"a creature outside the table",
+		"srd-2024_zombie",
+		"srd-2024_lich",
+		"enemies.1",
+	],
+	[
+		"an enemy without a description",
+		/ +description: CACHÉ, il cherche.*\n/,
+		"",
+		"enemies.1.description",
+	],
 	[
 		"no villain",
 		/### Antagoniste[\s\S]*?(?=### Enjeux)/,
@@ -205,6 +220,18 @@ test("the message lists every problem of every file", async () => {
 	expect(message).not.toContain("le-bon.md");
 	expect(message).toContain("sans-enjeux.md");
 	expect(message).toContain("sans-tout.md");
+});
+
+test("the message lists every problem of the enemies", async () => {
+	const message = await startError({
+		"le-phare.md": change("Noyé de la grève", "Naufrageur").replace(
+			"srd-2024_zombie",
+			"srd-2024_lich",
+		),
+	});
+
+	expect(message).toContain('"Naufrageur" is already the name');
+	expect(message).toContain("enemies.1.creature");
 });
 
 test("a file name that cannot be an address stops the start", async () => {

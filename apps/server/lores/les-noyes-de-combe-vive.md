@@ -27,6 +27,27 @@ races:
     description: >-
       Votre famille fait du charbon dans la forêt, à l’écart de la ville. Quand les morts ont commencé à marcher, c’est votre porte que l’on est venu marquer à la craie.
     species: srd-2024_tiefling
+enemies:
+  - name: Rendu
+    description: >-
+      Un noyé de Combe-Vive, lent et ruisselant, le visage effacé par l’eau. Ses doigts glacés se referment sur vos poignets, et il tire vers le lac, sans colère.
+    creature: srd-2024_zombie
+  - name: Veilleur
+    description: >-
+      Un garde de la Digue, en manteau couleur de cire, la lance basse. Il a vu ce que devient une maison quand sa bougie s’éteint, et il ne laissera passer personne.
+    creature: srd-2024_guard
+  - name: Molosse des Veilleurs
+    description: >-
+      Un chien de garde au poil raide de cire, dressé à retenir par le bras ceux qui sortent après le couvre-feu.
+    creature: srd-2024_mastiff
+  - name: Rappelant aux abois
+    description: >-
+      Un parent de noyés qui vous prend pour un espion de la Halle. Il n’a qu’une serpe, et plus grand-chose à perdre.
+    creature: srd-2024_cultist
+  - name: Pilleur de cire
+    description: >-
+      Il court la berge la nuit et prend leur bougie aux passants pour la revendre. Que les morts trouvent ensuite ceux qu’il a laissés dans le noir n’est pas son affaire.
+    creature: srd-2024_bandit
 ---
 
 Ton : une dark fantasy sobre et mélancolique. L’horreur vient du froid, de l’eau et de l’oubli, rarement du sang. Les morts ne sont pas des monstres, les vivants ne sont pas tous coupables, et chaque lumière coûte quelque chose à quelqu’un. Les phrases sont concrètes : odeur de cire, planches humides, mains gercées, pain compté.
