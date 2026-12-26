@@ -89,6 +89,7 @@ test("a plain Choice leads to its Event, without a roll", async () => {
 					choice: "Vous longez la grève.",
 					roll: null,
 					consequence: "SECRET 1a-2",
+					loot: [],
 				},
 			],
 			event: {
@@ -246,7 +247,7 @@ test("the story can be reread from its start, up to the Ending", async () => {
 
 	const history: unknown[] = [];
 	let shown = adventure;
-	for (const [event, choice, roll, consequence] of [
+	for (const [event, choice, roll, consequence, loot] of [
 		[
 			"Le port est noir.\n\nUn passeur vous attend.",
 			"Vous montez sans bruit.",
@@ -260,14 +261,22 @@ test("the story can be reread from its start, up to the Ending", async () => {
 				isSuccess: true,
 			},
 			"SECRET 1a-3-success",
+			[
+				{
+					id: expect.any(String),
+					kind: "story",
+					name: "SECRET key",
+					description: "Une clef verte de sel.",
+				},
+			],
 		],
-		["SECRET 2c", "SECRET 2c, choix 1", null, "SECRET 2c-1"],
-		["SECRET 3a", "SECRET 3a, choix 3", null, "SECRET 3a-3"],
-		["SECRET 4c", "SECRET 4c, choix 2", null, "SECRET 4c-2"],
+		["SECRET 2c", "SECRET 2c, choix 1", null, "SECRET 2c-1", []],
+		["SECRET 3a", "SECRET 3a, choix 3", null, "SECRET 3a-3", []],
+		["SECRET 4c", "SECRET 4c, choix 2", null, "SECRET 4c-2", []],
 	] as const) {
 		shown = await confirm(player, shown, choice);
 		const number = history.length + 1;
-		history.push({ number, event, choice, roll, consequence });
+		history.push({ number, event, choice, roll, consequence, loot });
 		// Nothing else: no other Choice of these Events, no id, no link.
 		expect(shown.chapter?.pastTurns).toEqual(history as []);
 	}
@@ -475,17 +484,20 @@ test("no answer, refusals included, gives away what comes next", async () => {
 		const text = answer instanceof Error ? Bun.inspect(answer) : json(answer);
 		const secrets = text.match(/SECRET [\w-]+/g) ?? [];
 		for (const secret of secrets) expect(reached).toContain(secret.slice(7));
-		expect(text).not.toContain("event-");
+		expect(text).not.toMatch(/event-|item-/);
 		expect(text).not.toMatch(/"(to|success|failure|nextEvent)"/);
 	};
 	const refusals = async (shown: Adventure) => {
 		const turn = shown.chapter?.turn ?? 0;
 		return Promise.all(
 			[
-				{ id, turn, choice: crypto.randomUUID() },
-				{ id, turn: turn - 1, choice: crypto.randomUUID() },
-				{ id, turn: turn + 1, choice: crypto.randomUUID() },
-			].map((bad) => player.adventure.playTurn(bad).catch((error) => error)),
+				...[turn, turn - 1, turn + 1].map((turn) =>
+					player.adventure.playTurn({ id, turn, choice: crypto.randomUUID() }),
+				),
+				...["item-club", crypto.randomUUID()].map((item) =>
+					player.adventure.handleItem({ id, action: "take", item }),
+				),
+			].map((refused) => refused.catch((error) => error)),
 		);
 	};
 
@@ -494,15 +506,15 @@ test("no answer, refusals included, gives away what comes next", async () => {
 	check(shown, reached);
 	expect(json(shown)).not.toContain("difficulty");
 	dice.choose(20, 1);
-	for (const [text, consequence, next] of [
-		["montez sans bruit.", "1a-3-success", "2c"],
+	for (const [text, consequence, next, ...loot] of [
+		["montez sans bruit.", "1a-3-success", "2c", "key"],
 		["choix 2", "2c-2", "3b"],
 		["choix 4", "3b-4-failure", "4b"],
-		["choix 1", "4b-1", "5a"],
+		["choix 1", "4b-1", "5a", "club"],
 	] as const) {
 		shown = await confirm(player, shown, text);
 		// What did happen, once, and never what would have on another roll.
-		reached.push(consequence, next);
+		reached.push(consequence, next, ...loot);
 		expect(json(shown)).toContain(`SECRET ${consequence}"`);
 		check(shown, reached);
 		check(await player.adventure.get({ id }), reached);

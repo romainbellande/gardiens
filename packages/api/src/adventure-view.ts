@@ -2,11 +2,12 @@ import {
 	type Chapter,
 	chapterSchema,
 	findEvent,
+	findLoot,
 	followChoice,
 } from "./chapter";
 import { type Character, characterSchema } from "./character";
 import type { Context } from "./context";
-import { CAPACITY, type Hero, type Item, rate, readHero } from "./hero";
+import { CAPACITY, type Hero, type HeroItem, rate, readHero } from "./hero";
 import type { Found } from "./routers/adventure";
 import { rollSchema } from "./skill-test";
 
@@ -33,7 +34,7 @@ export function showAdventure(lores: Context["lores"], found: Found) {
 
 /** The Character as this Adventure has changed it. */
 function showHero(hero: Hero, character: Character, isDead: boolean) {
-	const showItems = (place: Item["place"]) =>
+	const showItems = (place: HeroItem["place"]) =>
 		hero.items
 			.filter((item) => item.place === place)
 			.map(({ place: _, chapter: __, ...item }) => ({
@@ -93,6 +94,7 @@ function showTurn(chapter: Chapter, played: Found["turns"][number]) {
 	const choice = choices.find(({ id }) => id === played.choice);
 	if (!choice) throw new Error("The Chapter lacks a Choice that was played");
 	const roll = rollSchema.nullable().parse(played.roll);
+	const exit = followChoice(choice, roll);
 	return {
 		number: played.number,
 		/** Text of the Event. */
@@ -102,7 +104,9 @@ function showTurn(chapter: Chapter, played: Found["turns"][number]) {
 		/** Null for a plain Choice. */
 		roll,
 		/** What happened then, on the way to the next Event. */
-		consequence: followChoice(choice, roll).consequence,
+		consequence: exit.consequence,
+		/** The Items it brought. `hero` tells which of them are carried or nearby now. */
+		loot: findLoot(chapter, exit),
 	};
 }
 

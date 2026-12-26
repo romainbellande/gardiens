@@ -46,3 +46,18 @@ export function explore(start: string, linksOf: (id: string) => string[]) {
 	}
 	return { loops, paths };
 }
+
+/** Tells whether the story can go from one Event to another, or is already there. */
+export function traceReach(linksOf: (id: string) => string[]) {
+	const reached = new Map<string, Set<string>>();
+	return (from: string, to: string) => {
+		let ahead = reached.get(from);
+		if (!ahead) {
+			ahead = new Set([from]);
+			// A Set also goes through what is added on the way.
+			for (const id of ahead) for (const next of linksOf(id)) ahead.add(next);
+			reached.set(from, ahead);
+		}
+		return ahead.has(to);
+	};
+}
