@@ -2,12 +2,16 @@ import { expect, test } from "bun:test";
 
 import { CLASS_KEYS } from "../src/srd";
 import {
+	ARMOUR_KEYS,
 	ARMOURS,
 	type Armour,
 	CLASS_GEAR,
 	CREATURE_KEYS,
 	CREATURES,
 	DEXTERITY_LIMITS,
+	trainedArmours,
+	trainedWeapons,
+	WEAPON_KEYS,
 	WEAPONS,
 	type Weapon,
 } from "../src/srd-gear";
@@ -149,6 +153,40 @@ test.each(CLASS_KEYS)("%s starts with gear of dnd-mcp", async (key) => {
 	if (key !== "srd-2024_monk" && !FIGHTING_CASTERS.includes(key)) {
 		expect(attackAbility).toBe(spellcastingAbility ?? null);
 	}
+});
+
+test.each(CLASS_KEYS)("%s is trained as dnd-mcp says", async (key) => {
+	const { proficiencies } = await recorded("get_class_details", {
+		class_name: key.replace("srd-2024_", ""),
+	});
+
+	const categories = ["light", "medium", "heavy"].filter((category) =>
+		proficiencies.armor.toLowerCase().includes(category),
+	);
+	expect(trainedArmours(key)).toEqual(
+		ARMOUR_KEYS.filter((armour) =>
+			categories.includes(ARMOURS[armour].category),
+		),
+	);
+
+	// "Simple weapons", "Simple and Martial weapons", or "Simple weapons and Martial
+	// weapons that have the Finesse or Light property".
+	const [, martial = "", properties = ""] =
+		/ and (Martial) weapons(?: that have the (.*) property)?$/.exec(
+			proficiencies.weapons,
+		) ?? [];
+	expect(trainedWeapons(key)).toEqual(
+		WEAPON_KEYS.filter((weapon) => {
+			const { isMartial, isFinesse, isLight } = WEAPONS[weapon];
+			return (
+				!isMartial ||
+				(martial &&
+					(!properties ||
+						(isFinesse && properties.includes("Finesse")) ||
+						(isLight && properties.includes("Light"))))
+			);
+		}),
+	);
 });
 
 function lettersOf(text: string) {

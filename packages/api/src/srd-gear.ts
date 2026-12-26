@@ -425,6 +425,12 @@ export type ClassGear = {
 	 * the ability they cast with, or they could hardly fight: the game has no spells.
 	 */
 	attackAbility: Ability | null;
+	/** Of the SRD, without the optional orders of the Cleric and the Druid. */
+	training: {
+		/** Every class is trained in the simple ones. */
+		martialWeapons: "all" | "finesse-or-light" | "light" | "none";
+		armour: readonly ArmourCategory[];
+	};
 };
 
 const UNARMOURED = { armourClass: 10, ability: null };
@@ -441,6 +447,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		armour: null,
 		unarmoured: { armourClass: 10, ability: "constitution" },
 		attackAbility: null,
+		training: { martialWeapons: "all", armour: ["light", "medium"] },
 	},
 	"srd-2024_bard": {
 		weapon: {
@@ -455,6 +462,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		},
 		unarmoured: UNARMOURED,
 		attackAbility: "charisma",
+		training: { martialWeapons: "none", armour: ["light"] },
 	},
 	"srd-2024_cleric": {
 		weapon: {
@@ -467,6 +475,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		},
 		unarmoured: UNARMOURED,
 		attackAbility: "wisdom",
+		training: { martialWeapons: "none", armour: ["light", "medium"] },
 	},
 	"srd-2024_druid": {
 		weapon: {
@@ -480,6 +489,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		},
 		unarmoured: UNARMOURED,
 		attackAbility: "wisdom",
+		training: { martialWeapons: "none", armour: ["light"] },
 	},
 	"srd-2024_sorcerer": {
 		weapon: {
@@ -490,6 +500,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		armour: null,
 		unarmoured: MAGE_ARMOUR,
 		attackAbility: "charisma",
+		training: { martialWeapons: "none", armour: [] },
 	},
 	"srd-2024_fighter": {
 		weapon: {
@@ -504,6 +515,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		},
 		unarmoured: UNARMOURED,
 		attackAbility: null,
+		training: { martialWeapons: "all", armour: ["light", "medium", "heavy"] },
 	},
 	"srd-2024_wizard": {
 		weapon: {
@@ -513,6 +525,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		armour: null,
 		unarmoured: MAGE_ARMOUR,
 		attackAbility: "intelligence",
+		training: { martialWeapons: "none", armour: [] },
 	},
 	"srd-2024_monk": {
 		weapon: {
@@ -523,6 +536,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		armour: null,
 		unarmoured: { armourClass: 10, ability: "wisdom" },
 		attackAbility: "dexterity",
+		training: { martialWeapons: "light", armour: [] },
 	},
 	"srd-2024_warlock": {
 		weapon: {
@@ -536,6 +550,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		},
 		unarmoured: UNARMOURED,
 		attackAbility: "charisma",
+		training: { martialWeapons: "none", armour: ["light"] },
 	},
 	"srd-2024_paladin": {
 		weapon: {
@@ -548,6 +563,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		},
 		unarmoured: UNARMOURED,
 		attackAbility: null,
+		training: { martialWeapons: "all", armour: ["light", "medium", "heavy"] },
 	},
 	"srd-2024_ranger": {
 		weapon: {
@@ -560,6 +576,7 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		},
 		unarmoured: UNARMOURED,
 		attackAbility: null,
+		training: { martialWeapons: "all", armour: ["light", "medium"] },
 	},
 	"srd-2024_rogue": {
 		weapon: {
@@ -572,5 +589,23 @@ export const CLASS_GEAR: Record<Class, ClassGear> = {
 		},
 		unarmoured: UNARMOURED,
 		attackAbility: null,
+		training: { martialWeapons: "finesse-or-light", armour: ["light"] },
 	},
 };
+
+/** Only these become loot, so that the hero can use whatever they find. */
+export function trainedWeapons(key: Class): WeaponKey[] {
+	const { martialWeapons } = CLASS_GEAR[key].training;
+	return WEAPON_KEYS.filter((weapon) => {
+		const { isMartial, isFinesse, isLight } = WEAPONS[weapon];
+		if (!isMartial || martialWeapons === "all") return true;
+		if (martialWeapons === "none") return false;
+		return isLight || (isFinesse && martialWeapons === "finesse-or-light");
+	});
+}
+
+/** As for weapons. Some classes have none. */
+export function trainedArmours(key: Class): ArmourKey[] {
+	const { armour } = CLASS_GEAR[key].training;
+	return ARMOUR_KEYS.filter((worn) => armour.includes(ARMOURS[worn].category));
+}
