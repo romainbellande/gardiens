@@ -1,11 +1,11 @@
-import type { DIFFICULTIES, OUTCOMES } from "./chapter";
+import { type DIFFICULTIES, FIGHT_RESULTS, type OUTCOMES } from "./chapter";
 import type { Character } from "./character";
 import { trainedArmours } from "./srd-gear";
 
 type Difficulty = (typeof DIFFICULTIES)[number];
 type Outcome = (typeof OUTCOMES)[number];
 
-/** Where a plain Choice leads, or one result of a Skill Test. */
+/** Where a plain Choice leads, or one result of a Skill Test or of a fight. */
 type Exit = {
 	to: string;
 	/** Ids of the Items it brings. */
@@ -17,8 +17,14 @@ type Choice = {
 	needs?: string;
 } & (Exit | { difficulty: Difficulty; success: Exit; failure: Exit });
 
-/** What an Event is for, in any Lore, and then its Choices or what it ends on. */
-type Step = { purpose: string } & ({ choices: Choice[] } | { ending: Outcome });
+type Fight = Record<(typeof FIGHT_RESULTS)[number], Exit>;
+
+/** What an Event is for, in any Lore, and then what it offers or ends on. */
+type Step = { purpose: string } & (
+	| { choices: Choice[] }
+	| { fight: Fight }
+	| { ending: Outcome }
+);
 
 /**
  * An object to find. What a weapon, an armour or a potion does is known: only a story
@@ -40,6 +46,8 @@ type Slot =
  *   does, or risks less. It comes on top of three others.
  * - The truth comes out in the "victory" Endings only, and these follow from a
  *   Skill Test only.
+ * - After a defeat that the hero survives, no path meets another fight: 1 hit point is
+ *   not enough for one.
  * - No purpose tells how the hero came: several ways can lead to its Event.
  * - No purpose gives, breaks or takes an object that is not an Item, or wounds the hero.
  * - Loot is on ways that no path takes one after the other, or it would be found twice.
@@ -110,16 +118,12 @@ const TWO_ROADS: Frame = {
 		},
 		"3a": {
 			purpose:
-				"A dangerous place. What the hero sees there proves the first faction right. A clue.",
-			choices: [
-				{ to: "4a" },
-				{ to: "4b" },
-				{
-					difficulty: 15,
-					success: { to: "4c", loot: ["i3"] },
-					failure: { to: "4b" },
-				},
-			],
+				"A dangerous place. What the hero sees there proves the first faction right. A clue. An enemy bars the way and attacks.",
+			fight: {
+				victory: { to: "4b", loot: ["i3"] },
+				defeat: { to: "4d" },
+				flight: { to: "4a" },
+			},
 		},
 		"3b": {
 			purpose: "Someone shows the hero what the first faction hides. A clue.",
@@ -829,13 +833,18 @@ export function showEvents(frame: Frame): string {
 				`"from": ${JSON.stringify(waysIn.get(id) ?? [])}`,
 				`"ending": ${"ending" in step ? `"${step.ending}"` : null}`,
 				`"text": "..."`,
-				"ending" in step
-					? `"choices": []`
-					: `"choices": [\n${step.choices.map((choice) => showChoice(frame, choice)).join(",\n")}\n      ]`,
+				showWaysOut(frame, step),
 			];
 			return `    {\n      ${lines.join(",\n      ")}\n    }`;
 		})
 		.join(",\n");
+}
+
+function showWaysOut(frame: Frame, step: Step) {
+	if ("ending" in step) return `"choices": []`;
+	if ("fight" in step) return showFight(frame, step.fight);
+	const choices = step.choices.map((choice) => showChoice(frame, choice));
+	return `"choices": [\n${choices.join(",\n")}\n      ]`;
 }
 
 function showChoice(frame: Frame, choice: Choice) {
@@ -867,10 +876,31 @@ function showChoice(frame: Frame, choice: Choice) {
           "failure": { "to": "${failure.to}", "where": "...", ${showResult(failure)} } }`;
 }
 
+function showFight(frame: Frame, fight: Fight) {
+	const next = frame.events[fight.defeat.to];
+	const isDeath = next && "ending" in next && next.ending === "death";
+	const hints = {
+		victory: "",
+		defeat: `"hint": "the hero falls${isDeath ? " and dies" : ", and comes to there, alive"}", `,
+		flight: "",
+	};
+	const results = FIGHT_RESULTS.map(
+		(result) =>
+			`        "${result}": { "to": "${fight[result].to}", ${hints[result]}"where": "...", ${showResult(fight[result])} }`,
+	);
+	return `"fight": {\n        "enemy": "...",\n${results.join(",\n")}\n      }`;
+}
+
 /** The loot comes just before the text that shows it. */
 function showResult({ loot }: Exit) {
 	return `${loot ? `"loot": ${JSON.stringify(loot)}, ` : ""}"consequence": "..."`;
 }
+
+const FIGHT_WAYS = {
+	victory: "the hero wins",
+	defeat: "the hero falls",
+	flight: "the hero flees",
+};
 
 /** For each Event, every Choice and result that leads to it, in words. */
 function findWaysIn(frame: Frame) {
@@ -879,6 +909,12 @@ function findWaysIn(frame: Frame) {
 		waysIn.set(to, [...(waysIn.get(to) ?? []), way]);
 	for (const [id, step] of Object.entries(frame.events)) {
 		if ("ending" in step) continue;
+		if ("fight" in step) {
+			for (const result of FIGHT_RESULTS) {
+				add(step.fight[result], `${id}, ${FIGHT_WAYS[result]}`);
+			}
+			continue;
+		}
 		for (const [index, choice] of step.choices.entries()) {
 			const name = `${id}, Choice ${index + 1}`;
 			if ("to" in choice) add(choice, name);

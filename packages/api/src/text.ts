@@ -13,3 +13,11 @@ export function cleanText(text: string) {
 		.replace(/[^\P{Cc}\n\t]/gu, "")
 		.trim();
 }
+
+/** The spaces and apostrophes of French, which models only get right at times. */
+export function typeset(french: string) {
+	return french
+		.replace(/ (?=[:;?!»])/g, "\u00a0")
+		.replace(/« /g, "«\u00a0")
+		.replace(/(?<=\p{L})'(?=\p{L})/gu, "’");
+}

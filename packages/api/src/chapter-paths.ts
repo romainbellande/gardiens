@@ -1,8 +1,13 @@
 /**
  * Follows the links once each, so its time does not depend on the number of
- * paths, which can double with every Event.
+ * paths, which can double with every Event. For each Event reached, gives the
+ * shortest path to it, the longest, and one with the most fights.
  */
-export function explore(start: string, linksOf: (id: string) => string[]) {
+export function explore(
+	start: string,
+	linksOf: (id: string) => string[],
+	isFight: (id: string) => boolean,
+) {
 	const loops: string[][] = [];
 	/** What was reached, each id before those it leads to, loops aside. */
 	const order: string[] = [];
@@ -22,7 +27,10 @@ export function explore(start: string, linksOf: (id: string) => string[]) {
 	visit(start);
 
 	const position = new Map(order.map((id, index) => [id, index]));
-	const paths = new Map([[start, { shortest: [start], longest: [start] }]]);
+	const countFights = (path: string[]) => path.filter(isFight).length;
+	const paths = new Map([
+		[start, { shortest: [start], longest: [start], hardest: [start] }],
+	]);
 	for (const [index, id] of order.entries()) {
 		const here = paths.get(id);
 		if (!here) continue;
@@ -32,6 +40,7 @@ export function explore(start: string, linksOf: (id: string) => string[]) {
 			const known = paths.get(next);
 			const shortest = [...here.shortest, next];
 			const longest = [...here.longest, next];
+			const hardest = [...here.hardest, next];
 			paths.set(next, {
 				shortest:
 					known && known.shortest.length <= shortest.length
@@ -41,6 +50,10 @@ export function explore(start: string, linksOf: (id: string) => string[]) {
 					known && known.longest.length >= longest.length
 						? known.longest
 						: longest,
+				hardest:
+					known && countFights(known.hardest) >= countFights(hardest)
+						? known.hardest
+						: hardest,
 			});
 		}
 	}

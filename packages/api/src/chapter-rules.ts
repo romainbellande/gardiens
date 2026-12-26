@@ -2,6 +2,7 @@ import {
 	type ChapterDraft,
 	DIFFICULTIES,
 	draftSchema,
+	findEnemy,
 	OUTCOMES,
 } from "./chapter";
 import { findItemProblems } from "./chapter-item-rules";
@@ -9,14 +10,18 @@ import { CHAPTER_LIMITS, isOneOf, isWithin } from "./chapter-limits";
 import { explore } from "./chapter-paths";
 import {
 	exitsOf,
+	exitsOfFight,
 	isSkillTest,
 	type LooseChapter,
 	type LooseChoice,
 	type LooseEvent,
+	type LooseFight,
 	parseReply,
+	waysOutOf,
 } from "./chapter-reply";
 import type { Character } from "./character";
 import type { Hero } from "./hero";
+import type { Lore } from "./lores";
 import { SKILL_KEYS } from "./srd";
 import type { StoryReply } from "./story-model";
 
@@ -26,22 +31,24 @@ import type { StoryReply } from "./story-model";
  */
 export function readChapter(
 	reply: StoryReply,
+	lore: Lore,
 	character: Character,
 	hero: Hero,
 ): ChapterDraft | string[] {
 	const chapter = parseReply(reply);
 	if (Array.isArray(chapter)) return chapter;
-	const problems = findProblems(chapter, character, hero);
+	const problems = findProblems(chapter, lore, character, hero);
 	return problems.length > 0 ? problems : draftSchema.parse(chapter);
 }
 
 function findProblems(
 	chapter: LooseChapter,
+	{ enemies }: Lore,
 	character: Character,
 	hero: Hero,
 ): string[] {
 	const { title, start, events } = chapter;
-	const { path, ...limits } = CHAPTER_LIMITS;
+	const { path, fights, ...limits } = CHAPTER_LIMITS;
 	const problems: string[] = [];
 	const byId = new Map<string, LooseEvent>();
 
@@ -62,7 +69,7 @@ function findProblems(
 		const name = event.id
 			? `Event "${event.id}"`
 			: `The Event at position ${index + 1}`;
-		problems.push(...findEventProblems(event, name, byId));
+		problems.push(...findEventProblems(event, name, byId, enemies));
 	}
 
 	const endings = events.filter(({ ending }) => ending);
@@ -78,15 +85,19 @@ function findProblems(
 		);
 	}
 
-	const linksOf = (id: string) =>
-		targetsOf(byId.get(id)?.choices).filter((target) => byId.has(target));
+	const linksOf = (id: string) => {
+		const event = byId.get(id);
+		const targets = event ? waysOutOf(event).map(({ exit }) => exit.to) : [];
+		return [...new Set(targets)].filter((target) => byId.has(target));
+	};
+	const isFight = (id: string) => !!byId.get(id)?.fight;
 	problems.push(...findItemProblems(chapter, character, hero, linksOf));
 
 	if (!byId.has(start)) {
 		problems.push(`"start" is "${start}", which is not the id of an Event.`);
 		return problems;
 	}
-	const { loops, paths } = explore(start, linksOf);
+	const { loops, paths } = explore(start, linksOf, isFight);
 	for (const loop of loops) {
 		problems.push(`The story goes round in a loop: ${show(loop)}.`);
 	}
@@ -96,8 +107,14 @@ function findProblems(
 			problems.push(`Nothing leads from the start to Event "${id}".`);
 			continue;
 		}
+		const { shortest, longest, hardest } = reached;
+		const fightCount = hardest.filter(isFight).length;
+		if (event.fight && fightCount > fights.max) {
+			problems.push(
+				`A path to the fight "${id}" has ${fightCount} fights. It can have at most ${fights.max}: ${show(hardest)}.`,
+			);
+		}
 		if (!event.ending) continue;
-		const { shortest, longest } = reached;
 		if (shortest.length < path.min) {
 			problems.push(
 				`A path to the Ending "${id}" has only ${shortest.length} Events. It needs at least ${path.min}: ${show(shortest)}.`,
@@ -116,9 +133,10 @@ function findEventProblems(
 	event: LooseEvent,
 	name: string,
 	byId: ReadonlyMap<string, LooseEvent>,
+	enemies: Lore["enemies"],
 ): string[] {
 	const { choices: limit, destinations } = CHAPTER_LIMITS;
-	const { text, ending, choices } = event;
+	const { text, ending, choices, fight } = event;
 	const problems: string[] = [];
 
 	if (!text) problems.push(`${name} has no text.`);
@@ -131,15 +149,25 @@ function findEventProblems(
 		if (choices.length > 0) {
 			problems.push(`${name} is an Ending, so it cannot have Choices.`);
 		}
+		if (fight) {
+			problems.push(`${name} is an Ending, so it cannot be a fight.`);
+		}
+	} else if (fight) {
+		if (choices.length > 0) {
+			problems.push(`${name} is a fight, so it cannot have Choices.`);
+		}
 	} else if (!isWithin(choices.length, limit)) {
 		problems.push(
-			`${name} has ${choices.length} Choices. It needs ${limit.min} to ${limit.max}, or to be an Ending.`,
+			`${name} has ${choices.length} Choices. It needs ${limit.min} to ${limit.max}, or to be a fight or an Ending.`,
 		);
 	}
 	for (const [index, choice] of choices.entries()) {
 		for (const problem of findChoiceProblems(choice, byId)) {
 			problems.push(`${name}, Choice ${index + 1}: ${problem}`);
 		}
+	}
+	for (const problem of fight ? findFightProblems(fight, byId, enemies) : []) {
+		problems.push(`${name}: ${problem}`);
 	}
 	// A hero without any Item goes on too, and still has a decision to make.
 	const free = choices.filter(({ needs }) => !needs);
@@ -148,7 +176,9 @@ function findEventProblems(
 			`${name} has only ${free.length} Choices without "needs". It needs at least ${limit.min}.`,
 		);
 	}
-	const targets = targetsOf(free);
+	const targets = [
+		...new Set(free.flatMap(exitsOf).map(({ exit }) => exit.to)),
+	];
 	if (
 		free.length >= limit.min &&
 		targets.every((target) => byId.has(target)) &&
@@ -185,23 +215,48 @@ function findChoiceProblems(
 			);
 		}
 	}
-	for (const { path, exit } of exitsOf(choice)) {
-		if (!exit.to) problems.push(`"${path}to" is missing.`);
-		else if (!byId.has(exit.to)) {
-			problems.push(`"${path}to" is "${exit.to}", which is not an Event.`);
-		}
-		if (!exit.consequence) problems.push(`"${path}consequence" is missing.`);
-	}
+	problems.push(...findExitProblems(exitsOf(choice), byId));
 	if (success?.to && success.to === failure?.to) {
 		problems.push("success and failure lead to the same Event.");
 	}
 	return problems;
 }
 
-/** The ids these Choices lead to, each once. */
-function targetsOf(choices: LooseChoice[] = []) {
-	const exits = choices.flatMap(exitsOf);
-	return [...new Set(exits.map(({ exit }) => exit.to))];
+function findFightProblems(
+	fight: LooseFight,
+	byId: ReadonlyMap<string, LooseEvent>,
+	enemies: Lore["enemies"],
+): string[] {
+	const { enemy, victory, defeat, flight } = fight;
+	const problems: string[] = [];
+	if (!findEnemy(enemies, enemy)) {
+		problems.push(
+			`${JSON.stringify(enemy)} is not an enemy of the Lore. Use one of: ${enemies.map(({ name }) => name).join(", ")}.`,
+		);
+	}
+	problems.push(...findExitProblems(exitsOfFight(fight), byId));
+	if (victory?.to && [defeat?.to, flight?.to].includes(victory.to)) {
+		problems.push(
+			"victory leads to the same Event as defeat or flight. It needs another one.",
+		);
+	}
+	return problems;
+}
+
+function findExitProblems(
+	exits: ReturnType<typeof exitsOf>,
+	byId: ReadonlyMap<string, LooseEvent>,
+): string[] {
+	return exits.flatMap(({ result, exit: { to, consequence } }) => {
+		const path = result ? `${result}.` : "";
+		return [
+			...(to ? [] : [`"${path}to" is missing.`]),
+			...(to && !byId.has(to)
+				? [`"${path}to" is "${to}", which is not an Event.`]
+				: []),
+			...(consequence ? [] : [`"${path}consequence" is missing.`]),
+		];
+	});
 }
 
 function show(path: string[]) {

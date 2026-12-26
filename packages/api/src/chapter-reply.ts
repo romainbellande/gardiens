@@ -1,7 +1,8 @@
 import { z } from "zod";
 
+import { FIGHT_RESULTS } from "./chapter";
 import type { StoryReply } from "./story-model";
-import { cleanText } from "./text";
+import { cleanText, typeset } from "./text";
 
 /** An id, or "" when there is none. A number is as good as a text. */
 const looseId = z
@@ -66,6 +67,15 @@ const looseSchema = z.object({
 				)
 				.nullish()
 				.transform((choices) => choices ?? []),
+			fight: z
+				.object({
+					enemy: looseText,
+					victory: looseExit.nullish(),
+					defeat: looseExit.nullish(),
+					flight: looseExit.nullish(),
+				})
+				.nullish()
+				.transform((fight) => fight ?? null),
 		}),
 	),
 });
@@ -73,6 +83,7 @@ const looseSchema = z.object({
 export type LooseChapter = z.infer<typeof looseSchema>;
 export type LooseEvent = LooseChapter["events"][number];
 export type LooseChoice = LooseEvent["choices"][number];
+export type LooseFight = NonNullable<LooseEvent["fight"]>;
 export type LooseExit = z.infer<typeof looseExit>;
 
 /** What the model wrote, or why it cannot be read at all. */
@@ -101,14 +112,6 @@ function withoutFence(reply: string) {
 	return /^\s*```(?:json)?\s*\n([\s\S]*)\n\s*```\s*$/.exec(reply)?.[1] ?? reply;
 }
 
-/** The spaces and apostrophes of French, which models only get right at times. */
-function typeset(french: string) {
-	return french
-		.replace(/ (?=[:;?!»])/g, "\u00a0")
-		.replace(/« /g, "«\u00a0")
-		.replace(/(?<=\p{L})'(?=\p{L})/gu, "’");
-}
-
 /** Any field of a Skill Test makes it one, whatever else is missing. */
 export function isSkillTest({
 	skill,
@@ -121,13 +124,44 @@ export function isSkillTest({
 
 const NO_EXIT: LooseExit = { to: "", consequence: "", loot: [] };
 
-/** Every exit of a Choice, with what comes before its fields in the JSON. */
-export function exitsOf(
-	choice: LooseChoice,
-): { path: string; exit: LooseExit }[] {
-	if (!isSkillTest(choice)) return [{ path: "", exit: choice }];
+/** One way out of a Choice, or of a fight. */
+type LooseWay = {
+	/** Its key in the JSON. Null for the exit of a plain Choice, which has none. */
+	result: string | null;
+	exit: LooseExit;
+};
+
+export function exitsOf(choice: LooseChoice): LooseWay[] {
+	if (!isSkillTest(choice)) return [{ result: null, exit: choice }];
 	return [
-		{ path: "success.", exit: choice.success ?? NO_EXIT },
-		{ path: "failure.", exit: choice.failure ?? NO_EXIT },
+		{ result: "success", exit: choice.success ?? NO_EXIT },
+		{ result: "failure", exit: choice.failure ?? NO_EXIT },
+	];
+}
+
+export function exitsOfFight(fight: LooseFight): LooseWay[] {
+	return FIGHT_RESULTS.map((result) => ({
+		result,
+		exit: fight[result] ?? NO_EXIT,
+	}));
+}
+
+/** Every way out of an Event, and what to call it in a problem. */
+export function waysOutOf({
+	id,
+	choices,
+	fight,
+}: LooseEvent): { name: string; exit: LooseExit }[] {
+	return [
+		...choices.flatMap((choice, index) =>
+			exitsOf(choice).map(({ result, exit }) => ({
+				name: `Event "${id}", Choice ${index + 1}${result ? `, ${result}` : ""}`,
+				exit,
+			})),
+		),
+		...(fight ? exitsOfFight(fight) : []).map(({ result, exit }) => ({
+			name: `Event "${id}", ${result}`,
+			exit,
+		})),
 	];
 }

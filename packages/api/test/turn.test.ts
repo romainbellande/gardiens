@@ -88,6 +88,7 @@ test("a plain Choice leads to its Event, without a roll", async () => {
 					event: "Le port est noir.\n\nUn passeur vous attend.",
 					choice: "Vous longez la grève.",
 					roll: null,
+					fight: null,
 					consequence: "SECRET 1a-2",
 					loot: [],
 				},
@@ -96,6 +97,7 @@ test("a plain Choice leads to its Event, without a roll", async () => {
 				text: "SECRET 2b",
 				ending: null,
 				choices: expect.any(Array),
+				fight: null,
 			},
 		},
 	});
@@ -277,7 +279,15 @@ test("the story can be reread from its start, up to the Ending", async () => {
 	] as const) {
 		shown = await confirm(player, shown, choice);
 		const number = history.length + 1;
-		history.push({ number, event, choice, roll, consequence, loot });
+		history.push({
+			number,
+			event,
+			choice,
+			roll,
+			fight: null,
+			consequence,
+			loot,
+		});
 		// Nothing else: no other Choice of these Events, no id, no link.
 		expect(shown.chapter?.pastTurns).toEqual(history as []);
 	}

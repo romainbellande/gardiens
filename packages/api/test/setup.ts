@@ -78,7 +78,7 @@ export async function setupApi({
 	storyModel = replyWith(validReply()),
 	dice = chosenDice(),
 }: Options = {}) {
-	const lores = loadLores(loresFolder);
+	const lores = new Map(loadLores(loresFolder));
 	const rules = createRules(dndMcp);
 	const { db, drop } = await createTestDatabase();
 	afterAll(drop);
@@ -120,6 +120,8 @@ export async function setupApi({
 				.set({ hero: null })
 				.where(eq(adventure.id, id));
 		},
+		/** What the server knows of the Lores, to change as if it had started again. */
+		lores,
 		/** Makes every generation as old as if this many minutes had gone by. */
 		minutesPass: async (minutes: number) => {
 			await db.update(adventure).set({

@@ -5,14 +5,14 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { describeLore, nextNumber, showAdventure } from "../adventure-view";
-import {
-	chapterSchema,
-	findEvent,
-	findLoot,
-	followChoice,
-	listOpenChoices,
-} from "../chapter";
+import { chapterSchema, findEvent } from "../chapter";
 import { characterSchema } from "../character";
+import {
+	findOngoingRound,
+	isSameRound,
+	roundRequestSchema,
+	roundSchema,
+} from "../combat";
 import type { Context } from "../context";
 import { creationKeySchema } from "../creation-key";
 import {
@@ -22,15 +22,9 @@ import {
 	statusNow,
 	type Transaction,
 } from "../generation";
-import {
-	ACTIONS,
-	addLoot,
-	handleItem,
-	leaveNearbyItems,
-	readHero,
-} from "../hero";
+import { ACTIONS, handleItem, readHero } from "../hero";
 import { protectedProcedure, router } from "../index";
-import { rollSkillTest } from "../skill-test";
+import { playTurn } from "../play-turn";
 import { findCharacter } from "./character";
 import { findLore } from "./lore";
 
@@ -40,14 +34,21 @@ const newAdventureSchema = z.object({
 	character: z.string(),
 });
 
-const newTurnSchema = z.object({
+const turnBaseSchema = z.strictObject({
 	/** Id of the Adventure. */
 	id: z.string(),
 	/** The Turn the Player believes they are playing, from `chapter.turn`. */
 	turn: z.number(),
-	/** Id of a Choice of the current Event. */
-	choice: z.string(),
 });
+
+const newTurnSchema = z.union([
+	/** Id of a Choice of the current Event. */
+	turnBaseSchema.extend({ choice: z.string() }),
+	/** For a fight. */
+	turnBaseSchema.extend({ round: roundRequestSchema }),
+]);
+
+type NewTurn = z.infer<typeof newTurnSchema>;
 
 const newActionSchema = z.object({
 	/** Id of the Adventure. */
@@ -176,15 +177,16 @@ export const adventureRouter = router({
 		),
 
 	/**
-	 * Confirms a Choice, rolls the die if it is a Skill Test, and gives the
-	 * Adventure as `get` does. Safe to ask again while no other Turn was played:
-	 * the same Choice gives the result it already had. CONFLICT when the Player is
-	 * not where they believe, `get` tells where they are.
+	 * Confirms a Choice or plays a Round of a fight, rolls the dice it takes, and
+	 * gives the Adventure as `get` does. Safe to ask again while no other Turn was
+	 * played: the same Choice, or the same Round, gives the result it already had.
+	 * BAD_REQUEST for what the current Event does not offer. CONFLICT when the Player
+	 * or a potion is not where they believe, `get` tells where they are.
 	 */
 	playTurn: protectedProcedure.input(newTurnSchema).mutation(({ ctx, input }) =>
 		changeAdventure(ctx, input.id, async (tx, found) => {
 			const lastTurn = found.turns.at(-1);
-			if (lastTurn?.number === input.turn && lastTurn.choice === input.choice) {
+			if (lastTurn?.number === input.turn && isSameMove(lastTurn, input)) {
 				return;
 			}
 
@@ -199,43 +201,32 @@ export const adventureRouter = router({
 			const chapter = chapterSchema.parse(stored.document);
 			const event = findEvent(chapter, found.currentEvent);
 			const character = characterSchema.parse(found.character);
-			const hero = readHero(found.hero, character);
-			const choice = listOpenChoices(event, hero).find(
-				({ choice }) => choice.id === input.choice,
-			)?.choice;
-			// The same whether it does not exist or needs an Item the hero lacks.
-			if (!choice) {
-				throw new TRPCError({
-					code: "BAD_REQUEST",
-					message: "This Choice is not on the current Event",
-				});
-			}
-
-			const roll =
-				"skill" in choice
-					? rollSkillTest(ctx.dice, character.sheet, choice)
-					: null;
-			const exit = followChoice(choice, roll);
-			const nextEvent = findEvent(chapter, exit.to);
+			const { played, nextEvent, hero } = playTurn(
+				ctx.dice,
+				{
+					chapter,
+					number: stored.number,
+					event,
+					hero: readHero(found.hero, character),
+					character,
+					lastRound: findOngoingRound(lastTurn),
+				},
+				input,
+			);
 			await tx.insert(turn).values({
 				adventureId: found.id,
 				number,
 				chapter: stored.number,
 				event: event.id,
-				choice: choice.id,
 				nextEvent: nextEvent.id,
-				roll,
+				...played,
 			});
 			await tx
 				.update(adventure)
 				.set({
 					currentEvent: nextEvent.id,
 					status: nextEvent.ending ? "completed" : "in_progress",
-					hero: addLoot(
-						leaveNearbyItems(hero),
-						findLoot(chapter, exit),
-						stored.number,
-					),
+					hero,
 				})
 				.where(eq(adventure.id, found.id));
 		}),
@@ -244,8 +235,8 @@ export const adventureRouter = router({
 	/**
 	 * Does something with an Item of the hero, and gives the Adventure as `get`
 	 * does. This is not a Turn. Safe to ask again: what is already done stays as it
-	 * is. BAD_REQUEST for what can never be done, CONFLICT for what cannot be done
-	 * now, `get` tells the current state.
+	 * is, and a potion keeps its dice. BAD_REQUEST for what can never be done, CONFLICT
+	 * for what cannot be done now, as during a fight. `get` tells the current state.
 	 */
 	handleItem: protectedProcedure
 		.input(newActionSchema)
@@ -267,16 +258,36 @@ export const adventureRouter = router({
 						message: "The hero is dead",
 					});
 				}
+				if (findOngoingRound(found.turns.at(-1))) {
+					throw new TRPCError({
+						code: "CONFLICT",
+						message: "The fight is not over",
+					});
+				}
 
 				const character = characterSchema.parse(found.character);
 				const hero = readHero(found.hero, character);
 				await tx
 					.update(adventure)
-					.set({ hero: handleItem(hero, input.action, input.item) })
+					.set({
+						hero: handleItem(
+							ctx.dice,
+							hero,
+							character,
+							input.action,
+							input.item,
+						),
+					})
 					.where(eq(adventure.id, found.id));
 			}),
 		),
 });
+
+/** Whether the Player asks again for the Turn they have just played. */
+function isSameMove({ choice, round }: Found["turns"][number], asked: NewTurn) {
+	if ("choice" in asked) return choice === asked.choice;
+	return round !== null && isSameRound(roundSchema.parse(round), asked.round);
+}
 
 /**
  * Lets `change` update one of the Player's own Adventures, and gives it as `get`

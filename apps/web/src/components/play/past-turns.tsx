@@ -11,7 +11,7 @@ export function PastTurns({ turns }: { turns: Turn[] }) {
 				<section key={number} className="flex flex-col gap-6">
 					<h2 className="text-2xl font-medium">Passage {number}</h2>
 					<StoryText text={event} />
-					<TakenChoice text={choice} />
+					{choice && <TakenChoice text={choice} />}
 					{roll && <PastRoll roll={roll} />}
 					<StoryText text={consequence} />
 					{loot.length > 0 && <PastLoot loot={loot} />}

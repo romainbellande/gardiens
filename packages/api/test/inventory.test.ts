@@ -32,7 +32,7 @@ const badRequest = { code: "BAD_REQUEST" };
 
 type Request = Parameters<Player["adventure"]["handleItem"]>[0];
 type Action = Request["action"];
-const ACTIONS: Action[] = ["put-down", "take", "equip", "take-off"];
+const ACTIONS: Action[] = ["put-down", "take", "equip", "take-off", "drink"];
 
 /** A new Adventure at its first Event, by default of a Fighter in chain mail. */
 async function start(key: Class = "srd-2024_fighter") {
@@ -162,6 +162,7 @@ test.each<[Action, string]>([
 	["equip", POTION],
 	["take-off", POTION],
 	["take-off", SWORD],
+	["drink", ARMOUR],
 ])("the action %s makes no sense for %s", async (action, item) => {
 	const { player, adventure, act, id } = await start();
 

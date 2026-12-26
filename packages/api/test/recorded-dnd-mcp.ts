@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import type { CallTool } from "../src/dnd-mcp";
+import type { Ability } from "../src/srd";
 
 export type RecordedCall = {
 	tool: string;
@@ -29,3 +30,17 @@ export const recordedDndMcp: CallTool = async (tool, args) => {
 	}
 	return call.result;
 };
+
+export type Modifiers = Partial<Record<Ability, number>>;
+
+/** The same, with these ability modifiers in place of those of the recorded builds. */
+export function withModifiers(chosen: () => Modifiers): CallTool {
+	return async (tool, args) => {
+		const result = await recordedDndMcp(tool, args);
+		if (tool !== "generate_character_build") return result;
+		const { content } = result as { content: [{ type: "text"; text: string }] };
+		const build = JSON.parse(content[0].text);
+		Object.assign(build.abilityScores.modifiers, chosen());
+		return { content: [{ type: "text", text: JSON.stringify(build) }] };
+	};
+}

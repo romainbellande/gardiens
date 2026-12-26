@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type { Character } from "./character";
+import { type Dice, diceRollSchema, rollDice } from "./dice";
 import { type Item, itemSchema } from "./item";
 import {
 	ARMOURS,
@@ -17,9 +18,22 @@ import {
 export const CAPACITY = 20;
 
 /** What a Player can do with an Item, apart from their Turns. */
-export const ACTIONS = ["put-down", "take", "equip", "take-off"] as const;
+export const ACTIONS = [
+	"put-down",
+	"take",
+	"equip",
+	"take-off",
+	"drink",
+] as const;
 
 export type Action = (typeof ACTIONS)[number];
+
+/** What a potion did, as it is stored and as its Player sees it. */
+export const healingSchema = z.object({
+	healing: diceRollSchema,
+	/** The hit points it gave back: less than the total when that was too much. */
+	regained: z.int(),
+});
 
 const heroItemSchema = z.intersection(
 	itemSchema,
@@ -31,6 +45,8 @@ const heroItemSchema = z.intersection(
 		 * document, to tell a request that comes too late from a wrong one.
 		 */
 		place: z.enum(["carried", "nearby", "gone"]),
+		/** For a potion drunk outside a fight. The Round has it otherwise. */
+		drunk: healingSchema.optional(),
 	}),
 );
 
@@ -144,13 +160,17 @@ function computeArmourClass(
 /**
  * The hero after this action, or the same when it was already done. Throws
  * BAD_REQUEST for what can never be done with the Item, and CONFLICT for what its
- * place or its use does not allow now.
+ * place, its use or the state of the hero does not allow now.
  */
-export function handleItem(hero: Hero, action: Action, id: string): Hero {
-	const item = hero.items.find((candidate) => candidate.id === id);
-	if (!item) {
-		throw new TRPCError({ code: "BAD_REQUEST", message: "No such Item" });
-	}
+export function handleItem(
+	dice: Dice,
+	hero: Hero,
+	character: Character,
+	action: Action,
+	id: string,
+): Hero {
+	const item = findItem(hero, id);
+	if (action === "drink" && item.drunk) return hero;
 	if (item.place === "gone") throw conflict("This Item is gone");
 
 	switch (action) {
@@ -158,12 +178,12 @@ export function handleItem(hero: Hero, action: Action, id: string): Hero {
 			if (id === hero.weapon || id === hero.armour) {
 				throw conflict("This Item is equipped");
 			}
-			return move(hero, item, "nearby");
+			return change(hero, item, { place: "nearby" });
 		case "take":
 			if (item.place === "nearby" && countPlaces(hero) <= 0) {
 				throw conflict("The inventory is full");
 			}
-			return move(hero, item, "carried");
+			return change(hero, item, { place: "carried" });
 		case "equip":
 			if (item.kind !== "weapon" && item.kind !== "armour") {
 				throw new TRPCError({
@@ -185,18 +205,68 @@ export function handleItem(hero: Hero, action: Action, id: string): Hero {
 				});
 			}
 			return id === hero.armour ? { ...hero, armour: null } : hero;
+		case "drink": {
+			const { hero: healed, potion } = drinkPotion(dice, hero, character, id);
+			const { healing, regained } = potion;
+			return change(healed, item, { drunk: { healing, regained } });
+		}
 	}
+}
+
+/**
+ * The hero once they drank this potion, and what it did. Rolls nothing when it throws,
+ * with the same codes as `handleItem`.
+ */
+export function drinkPotion(
+	dice: Dice,
+	hero: Hero,
+	{ sheet }: Character,
+	id: string,
+) {
+	const item = findItem(hero, id);
+	if (item.kind !== "potion") {
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message: "This Item cannot be drunk",
+		});
+	}
+	if (item.place !== "carried") throw conflict("This Item is not carried");
+	const missing = sheet.hitPoints - hero.hitPoints;
+	if (missing <= 0) throw conflict("The hero is not wounded");
+
+	const { healing: potion, healingBonus } = HEALING_POTION;
+	const healing = rollDice(dice, potion, healingBonus);
+	const regained = Math.min(missing, healing.total);
+	return {
+		hero: {
+			...change(hero, item, { place: "gone" }),
+			hitPoints: hero.hitPoints + regained,
+		},
+		potion: { id, name: item.name, healing, regained },
+	};
+}
+
+function findItem({ items }: Hero, id: string) {
+	const item = items.find((candidate) => candidate.id === id);
+	if (!item) {
+		throw new TRPCError({ code: "BAD_REQUEST", message: "No such Item" });
+	}
+	return item;
 }
 
 function conflict(message: string) {
 	return new TRPCError({ code: "CONFLICT", message });
 }
 
-function move(hero: Hero, { id }: HeroItem, place: HeroItem["place"]): Hero {
+function change(
+	hero: Hero,
+	{ id }: HeroItem,
+	changes: Partial<Pick<HeroItem, "place" | "drunk">>,
+): Hero {
 	return {
 		...hero,
 		items: hero.items.map((item) =>
-			item.id === id ? { ...item, place } : item,
+			item.id === id ? { ...item, ...changes } : item,
 		),
 	};
 }
@@ -211,7 +281,7 @@ function countPlaces(hero: Hero) {
 }
 
 /**
- * The hero with what a Choice of this Chapter brought: carried, in order, as long as
+ * The hero with what a Choice or a fight of this Chapter brought: carried, in order, as long as
  * there is room. The rest is nearby.
  */
 export function addLoot(hero: Hero, loot: Item[], chapter: number): Hero {

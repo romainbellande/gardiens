@@ -171,7 +171,7 @@ export function Play({
 				</div>
 			) : (
 				<>
-					{lastTurn && <TakenChoice text={lastTurn.choice} />}
+					{lastTurn?.choice && <TakenChoice text={lastTurn.choice} />}
 					{roll && (
 						<SkillTestResult
 							key={lastTurn.number}
