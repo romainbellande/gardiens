@@ -5,7 +5,7 @@
  */
 import { fileURLToPath } from "node:url";
 
-import { createDndMcp } from "../src/dnd-mcp";
+import { type CallTool, createDndMcp } from "../src/dnd-mcp";
 import { createRules, type SheetPicks } from "../src/rules";
 import {
 	ABILITY_KEYS,
@@ -13,6 +13,7 @@ import {
 	CLASS_KEYS,
 	SPECIES_KEYS,
 } from "../src/srd";
+import { CREATURE_KEYS } from "../src/srd-gear";
 import { RECORDING, type RecordedCall } from "./recorded-dnd-mcp";
 
 const callTool = createDndMcp({
@@ -23,14 +24,17 @@ const callTool = createDndMcp({
 });
 
 const calls: RecordedCall[] = [];
-const rules = createRules(async (tool, args) => {
-	const result = await callTool(tool, args);
+const recordCall: CallTool = async (tool, args) => {
 	const isNew = !calls.some(
 		(call) => call.tool === tool && Bun.deepEquals(call.args, args),
 	);
-	if (isNew) calls.push({ tool, args, result });
-	return result;
-});
+	const call: RecordedCall = { tool, args, result: null };
+	// In the order of the questions, because that of the answers changes each time.
+	if (isNew) calls.push(call);
+	call.result = await callTool(tool, args);
+	return call.result;
+};
+const rules = createRules(recordCall);
 
 /** Any class skills: they do not reach dnd-mcp. */
 async function record(picks: Omit<SheetPicks, "classSkills">) {
@@ -63,6 +67,15 @@ await record({
 		"strength",
 	],
 });
+
+// The weapons, armour and creatures of the static table, for srd-gear.test.ts.
+const sources = ["srd-2024"];
+await recordCall("search_weapons", { limit: 50, sources });
+await recordCall("search_armor", { limit: 50, sources });
+for (const key of CREATURE_KEYS) {
+	const query = key.replace("srd-2024_", "").replaceAll("-", " ");
+	await recordCall("search_monsters", { query, sources });
+}
 
 // Each build has an identifier made from the clock.
 const json = JSON.stringify(calls, null, "\t").replace(/build_\d+/g, "build_0");
