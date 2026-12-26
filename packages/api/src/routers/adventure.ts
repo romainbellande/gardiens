@@ -5,7 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { describeLore, nextNumber, showAdventure } from "../adventure-view";
-import { chapterSchema, findEvent, followChoice } from "../chapter";
+import { chapterSchema, findEvent, findLoot, followChoice } from "../chapter";
 import { characterSchema } from "../character";
 import type { Context } from "../context";
 import { creationKeySchema } from "../creation-key";
@@ -16,7 +16,13 @@ import {
 	statusNow,
 	type Transaction,
 } from "../generation";
-import { ACTIONS, handleItem, leaveNearbyItems, readHero } from "../hero";
+import {
+	ACTIONS,
+	addLoot,
+	handleItem,
+	leaveNearbyItems,
+	readHero,
+} from "../hero";
 import { protectedProcedure, router } from "../index";
 import { rollSkillTest } from "../skill-test";
 import { findCharacter } from "./character";
@@ -81,7 +87,13 @@ export const adventureRouter = router({
 			});
 			if (created) {
 				const { id, generation } = created;
-				startGeneration(ctx, { adventureId: id, generation, lore, character });
+				startGeneration(ctx, {
+					adventureId: id,
+					generation,
+					lore,
+					character,
+					hero: readHero(null, character),
+				});
 				return { id };
 			}
 			const existing = await ctx.db.query.adventure.findFirst({
@@ -102,10 +114,12 @@ export const adventureRouter = router({
 		.mutation(async ({ ctx, input }): Promise<void> => {
 			const playerId = ctx.session.user.id;
 			const found = await findAdventure(ctx.db, playerId, input.id);
+			const character = characterSchema.parse(found.character);
 			await retryGeneration(ctx, playerId, {
 				adventureId: found.id,
 				lore: findLore(ctx.lores, found.lore),
-				character: characterSchema.parse(found.character),
+				character,
+				hero: readHero(found.hero, character),
 			});
 		}),
 
@@ -191,7 +205,13 @@ export const adventureRouter = router({
 				"skill" in choice
 					? rollSkillTest(ctx.dice, character.sheet, choice)
 					: null;
-			const nextEvent = findEvent(chapter, followChoice(choice, roll).to);
+			const exit = followChoice(choice, roll);
+			const nextEvent = findEvent(chapter, exit.to);
+			const hero = addLoot(
+				leaveNearbyItems(readHero(found.hero, character)),
+				findLoot(chapter, exit),
+				stored.number,
+			);
 			await tx.insert(turn).values({
 				adventureId: found.id,
 				number,
@@ -206,7 +226,7 @@ export const adventureRouter = router({
 				.set({
 					currentEvent: nextEvent.id,
 					status: nextEvent.ending ? "completed" : "in_progress",
-					hero: leaveNearbyItems(readHero(found.hero, character)),
+					hero,
 				})
 				.where(eq(adventure.id, found.id));
 		}),

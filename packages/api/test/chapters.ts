@@ -1,10 +1,11 @@
-type Exit = { to?: string; consequence?: string };
+type Exit = { to?: string; consequence?: string; loot?: string[] };
 
 type Choice = {
 	text?: string;
 	/** Of a plain Choice. */
 	to?: string;
 	consequence?: string;
+	loot?: string[];
 	/** Of a Skill Test. */
 	skill?: string;
 	difficulty?: number;
@@ -19,8 +20,21 @@ type Event = {
 	choices?: Choice[];
 };
 
+type Item = {
+	id: string;
+	kind?: string;
+	key?: string;
+	name?: string;
+	description?: string;
+};
+
 /** What the story model is asked for. Fields are optional so that tests can break it. */
-export type Reply = { title?: string; start?: string; events: Event[] };
+export type Reply = {
+	title?: string;
+	start?: string;
+	items?: Item[];
+	events: Event[];
+};
 
 /**
  * A valid Chapter of 12 Events, as small as the rules allow. Where no Player may
@@ -29,11 +43,35 @@ export type Reply = { title?: string; start?: string; events: Event[] };
  * "1a-3-success" for what follows from a Skill Test.
  *
  *     1a → 2a, 2b, 2c → 3a, 3b, 3c → 4a, 4b, 4c → 5a, 5b
+ *
+ * The Skill Test brings an Item either way, and the first Choice of 4b another. Their
+ * names say `SECRET` and then the end of their id, which starts with "item-".
  */
 export function validReply(): Reply {
-	return {
+	const reply: Reply = {
 		title: "La lanterne froide",
 		start: "1a",
+		items: [
+			{
+				id: "item-key",
+				kind: "story",
+				name: "SECRET key",
+				description: "Une clef verte de sel.",
+			},
+			{
+				id: "item-potion",
+				kind: "potion",
+				name: "SECRET potion",
+				description: "Un flacon tiède.",
+			},
+			{
+				id: "item-club",
+				kind: "weapon",
+				key: "srd-2024_club",
+				name: "SECRET club",
+				description: "Un bout de rame.",
+			},
+		],
 		events: [
 			{
 				id: "1a",
@@ -53,8 +91,16 @@ export function validReply(): Reply {
 						text: "Vous montez sans bruit.",
 						skill: "stealth",
 						difficulty: 15,
-						success: { to: "2c", consequence: "SECRET 1a-3-success" },
-						failure: { to: "2a", consequence: "SECRET 1a-3-failure" },
+						success: {
+							to: "2c",
+							consequence: "SECRET 1a-3-success",
+							loot: ["item-key"],
+						},
+						failure: {
+							to: "2a",
+							consequence: "SECRET 1a-3-failure",
+							loot: ["item-potion"],
+						},
 					},
 				],
 			},
@@ -65,6 +111,22 @@ export function validReply(): Reply {
 			{ id: "5b", text: "SECRET 5b", ending: "death", choices: [] },
 		],
 	};
+	choiceOf(reply, "4b", 1).loot = ["item-club"];
+	return reply;
+}
+
+/** An Event of the reply, to change. */
+export function eventOf(reply: Reply, id: string) {
+	const found = reply.events.find((candidate) => candidate.id === id);
+	if (!found) throw new Error(`No Event ${id}`);
+	return found;
+}
+
+/** One of its Choices, to change. */
+export function choiceOf(reply: Reply, id: string, position: number) {
+	const found = eventOf(reply, id).choices?.[position - 1];
+	if (!found) throw new Error(`No Choice ${position} in ${id}`);
+	return found;
 }
 
 /** Events that each lead to all of the next ones. */
