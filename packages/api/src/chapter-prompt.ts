@@ -96,7 +96,7 @@ The server rejects the Chapter if one of these rules is broken:
 
 - ${events.min} to ${events.max} Events, ids included once each, and one start.
 - An Event has ${choices.min} to ${choices.max} Choices, those with "needs" included, or it is a fight or an Ending, without Choices. At least ${choices.min} Choices have no "needs", and these lead to at least ${destinations.min} different Events.
-- A fight has an enemy of the list and its three results. "victory" leads to another Event than "defeat" and "flight". No path has more than ${fights.max} fights.
+- At least ${fights.min} fight, and at most ${fights.maxOnPath} on any path. Each has an enemy of the list and its three results. "victory" leads to another Event than "defeat" and "flight".
 - Every id a Choice or a fight leads to exists. Every Event can be reached from the start. No path ever comes back to an Event already read.
 - Every path from the start to an Ending has ${path.min} to ${path.max} Events, both included.
 - At least ${endings.min} Endings, each with its outcome: ${OUTCOMES.join(", ")}.

@@ -660,11 +660,27 @@ test.each(CLASS_KEYS)(
 		for (const frame of frames) {
 			expect(frame.includes('"kind": "armour"')).toBe(wearsArmour);
 			expect(frame).toContain('"needs"');
+			const { events }: Reply = JSON.parse(frame);
+			const fights = events.filter(({ fight }) => fight);
+			expect([2, 3, 4]).toContain(fights.length);
+			// Nobody fights with the 1 hit point that a defeat leaves.
+			for (const { fight } of fights) {
+				const ahead = new Set([fight?.defeat?.to]);
+				for (const id of ahead) {
+					const event = events.find((it) => it.id === id);
+					expect(event?.fight).toBeUndefined();
+					for (const { to, success, failure } of event?.choices ?? []) {
+						for (const next of [to, success?.to, failure?.to]) {
+							if (next) ahead.add(next);
+						}
+					}
+				}
+			}
 		}
 	},
 );
 
-test("a Chapter stored before there were Items is still played and reread", async () => {
+test("a Chapter stored before there were Items and fights is still played and reread", async () => {
 	const { player, id, adventure } = await start(withLocks());
 	const second = await confirm(player, adventure, "longez la grève.");
 
@@ -672,8 +688,8 @@ test("a Chapter stored before there were Items is still played and reread", asyn
 
 	expect(await player.adventure.get({ id })).toEqual(second);
 	let shown = second;
-	// The last one brings a club in a Chapter of today.
-	for (const text of ["choix 1", "choix 2", "choix 1"]) {
+	// In a Chapter of today, the third is a fight, and the last one brings a club.
+	for (const text of ["choix 3", "defeat", "choix 1"]) {
 		shown = await confirm(player, shown, text);
 	}
 	expect(shown).toMatchObject({
