@@ -1,5 +1,6 @@
 import { Button } from "@gardiens/ui/components/button";
 import {
+	type createSheetHandle,
 	Sheet,
 	SheetClose,
 	SheetContent,
@@ -10,6 +11,9 @@ import { useBlocker } from "@tanstack/react-router";
 import { type LucideIcon, X } from "lucide-react";
 import { useRef, useState } from "react";
 
+/** Lets a button elsewhere on the page open a panel too. */
+export type PanelHandle = ReturnType<typeof createSheetHandle>;
+
 /**
  * A button, and what it opens over the page: the whole screen on a phone. The page
  * stays as it is underneath, the picked Choice included.
@@ -18,12 +22,14 @@ export function SidePanel({
 	action,
 	icon: Icon,
 	title,
+	handle,
 	children,
 }: {
 	/** What the button says. */
 	action: string;
 	icon: LucideIcon;
 	title: string;
+	handle?: PanelHandle;
 	children: React.ReactNode;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
@@ -41,7 +47,7 @@ export function SidePanel({
 	const heading = useRef<HTMLHeadingElement>(null);
 
 	return (
-		<Sheet open={isOpen} onOpenChange={setIsOpen}>
+		<Sheet handle={handle} open={isOpen} onOpenChange={setIsOpen}>
 			<SheetTrigger render={<Button variant="outline" />}>
 				<Icon aria-hidden />
 				{action}

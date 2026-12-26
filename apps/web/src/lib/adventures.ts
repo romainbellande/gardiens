@@ -10,6 +10,10 @@ export type Turn = Chapter["pastTurns"][number];
 export type Hero = Adventure["hero"];
 export type Item = Hero["carried"][number];
 
+export function hasNoRoom({ carried, capacity }: Hero) {
+	return carried.length >= capacity;
+}
+
 // Long enough for a page to use what its loader has just fetched.
 const staleTime = 1000;
 const meta = { showsItsError: true };
