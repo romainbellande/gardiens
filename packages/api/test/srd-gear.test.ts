@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 
+import { CLASS_KEYS } from "../src/srd";
 import {
 	ARMOURS,
 	type Armour,
+	CLASS_GEAR,
 	CREATURE_KEYS,
 	CREATURES,
 	DEXTERITY_LIMITS,
@@ -121,6 +123,37 @@ test.each(CREATURE_KEYS)("%s has the numbers of dnd-mcp", async (key) => {
 		damageBonus: Number(attack?.[3]),
 	});
 });
+
+/**
+ * What dnd-mcp says of the Paladin and the Ranger too. The game leaves their
+ * spellcasting ability out, because these two fight with their weapons.
+ */
+const FIGHTING_CASTERS = ["srd-2024_paladin", "srd-2024_ranger"];
+
+test.each(CLASS_KEYS)("%s starts with gear of dnd-mcp", async (key) => {
+	const { equipment, spellcastingAbility } = await recorded(
+		"get_class_details",
+		{ class_name: key.replace("srd-2024_", "") },
+	);
+	const { weapon, armour, attackAbility } = CLASS_GEAR[key];
+
+	// "Choose A or B: (A) Leather Ar mor, Shield, Sickle, ...; or (B) 50 GP". Open5e
+	// has some spaces too many, so only letters count.
+	const optionA = lettersOf(/\(A\)(.*?);/.exec(equipment)?.[1] ?? "");
+	expect(optionA).toContain(lettersOf(weapon.key.replace("srd-2024_", "")));
+	if (armour) {
+		expect(optionA).toContain(lettersOf(armour.key.replace("srd-2024_", "")));
+	} else {
+		expect(optionA).not.toMatch(/armor|mail|shirt/);
+	}
+	if (key !== "srd-2024_monk" && !FIGHTING_CASTERS.includes(key)) {
+		expect(attackAbility).toBe(spellcastingAbility ?? null);
+	}
+});
+
+function lettersOf(text: string) {
+	return text.toLowerCase().replace(/[^a-z]/g, "");
+}
 
 /** "2d6" */
 function readDice(dice: string) {
