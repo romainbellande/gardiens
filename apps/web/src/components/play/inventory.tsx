@@ -76,16 +76,19 @@ export function Inventory({
 		}),
 	);
 
-	// Each action moves its Item, and may take the button that had the focus away.
+	// Each action moves its Item, and may take the button that had the focus away. So may
+	// a refusal, which shows what another tab did.
 	const carriedHeading = useRef<HTMLHeadingElement>(null);
 	const nextItem = useRef<string>(undefined);
+	const pressed = useRef<Element>(null);
 	useEffect(() => {
-		if (!handling.data) return;
-		const heading = nextItem.current
-			? document.getElementById(headingIdOf(nextItem.current))
-			: carriedHeading.current;
-		heading?.focus();
-	}, [handling.data]);
+		if (!handling.data && !handling.error) return;
+		if (handling.error && pressed.current?.isConnected) return;
+		const heading =
+			nextItem.current &&
+			document.getElementById(headingIdOf(nextItem.current));
+		(heading || carriedHeading.current)?.focus();
+	}, [handling.data, handling.error]);
 
 	// Items move up when one leaves: a second press would drink the next potion.
 	const hasJustChanged = useRecentChange(handling.data);
@@ -97,6 +100,7 @@ export function Inventory({
 		nextItem.current = isLeaving
 			? (shown[index + 1] ?? shown[index - 1])?.id
 			: item.id;
+		pressed.current = document.activeElement;
 		handling.mutate({ id, item: item.id, action });
 	}
 
