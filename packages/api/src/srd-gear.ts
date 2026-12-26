@@ -1,0 +1,404 @@
+/**
+ * The weapons, armour and creatures of the SRD 5.2.1 that the game uses, by SRD
+ * key, with the terms of the official French SRD. Playing and writing a Chapter
+ * read this table and never the rules service. Nothing here depends on the server,
+ * so the web app reads the same table.
+ *
+ * Never remove or rename an entry: stored Adventures and Chapters refer to it by
+ * key. The recording of dnd-mcp checks the numbers, see test/srd-gear.test.ts.
+ */
+
+/** Dice to roll and add up. */
+export type Damage = { count: number; sides: number };
+
+export type Weapon = {
+	label: string;
+	damage: Damage;
+	/** Or simple. */
+	isMartial: boolean;
+	isFinesse: boolean;
+	isLight: boolean;
+};
+
+/**
+ * Melee only. Two-handed use, versatile damage and masteries have no effect in the
+ * game, so they are not here.
+ */
+export const WEAPONS = {
+	"srd-2024_club": {
+		label: "Gourdin",
+		damage: { count: 1, sides: 4 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: true,
+	},
+	"srd-2024_dagger": {
+		label: "Dague",
+		damage: { count: 1, sides: 4 },
+		isMartial: false,
+		isFinesse: true,
+		isLight: true,
+	},
+	"srd-2024_greatclub": {
+		label: "Massue",
+		damage: { count: 1, sides: 8 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_handaxe": {
+		label: "Hachette",
+		damage: { count: 1, sides: 6 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: true,
+	},
+	"srd-2024_javelin": {
+		label: "Javeline",
+		damage: { count: 1, sides: 6 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_light-hammer": {
+		label: "Marteau léger",
+		damage: { count: 1, sides: 4 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: true,
+	},
+	"srd-2024_mace": {
+		label: "Masse d’armes",
+		damage: { count: 1, sides: 6 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_quarterstaff": {
+		label: "Bâton de combat",
+		damage: { count: 1, sides: 6 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_sickle": {
+		label: "Serpe",
+		damage: { count: 1, sides: 4 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: true,
+	},
+	"srd-2024_spear": {
+		label: "Lance",
+		damage: { count: 1, sides: 6 },
+		isMartial: false,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_battleaxe": {
+		label: "Hache d’armes",
+		damage: { count: 1, sides: 8 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_flail": {
+		label: "Fléau d’armes",
+		damage: { count: 1, sides: 8 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_glaive": {
+		label: "Coutille",
+		damage: { count: 1, sides: 10 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_greataxe": {
+		label: "Hache à deux mains",
+		damage: { count: 1, sides: 12 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_greatsword": {
+		label: "Épée à deux mains",
+		damage: { count: 2, sides: 6 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_halberd": {
+		label: "Hallebarde",
+		damage: { count: 1, sides: 10 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_lance": {
+		label: "Lance d’arçon",
+		damage: { count: 1, sides: 10 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_longsword": {
+		label: "Épée longue",
+		damage: { count: 1, sides: 8 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_maul": {
+		label: "Maillet d’armes",
+		damage: { count: 2, sides: 6 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_morningstar": {
+		label: "Morgenstern",
+		damage: { count: 1, sides: 8 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_pike": {
+		label: "Pique",
+		damage: { count: 1, sides: 10 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_rapier": {
+		label: "Rapière",
+		damage: { count: 1, sides: 8 },
+		isMartial: true,
+		isFinesse: true,
+		isLight: false,
+	},
+	"srd-2024_scimitar": {
+		label: "Cimeterre",
+		damage: { count: 1, sides: 6 },
+		isMartial: true,
+		isFinesse: true,
+		isLight: true,
+	},
+	"srd-2024_shortsword": {
+		label: "Épée courte",
+		damage: { count: 1, sides: 6 },
+		isMartial: true,
+		isFinesse: true,
+		isLight: true,
+	},
+	"srd-2024_trident": {
+		label: "Trident",
+		damage: { count: 1, sides: 8 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_warhammer": {
+		label: "Marteau de guerre",
+		damage: { count: 1, sides: 8 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_war-pick": {
+		label: "Pic de guerre",
+		damage: { count: 1, sides: 8 },
+		isMartial: true,
+		isFinesse: false,
+		isLight: false,
+	},
+	"srd-2024_whip": {
+		label: "Fouet",
+		damage: { count: 1, sides: 4 },
+		isMartial: true,
+		isFinesse: true,
+		isLight: false,
+	},
+} satisfies Record<string, Weapon>;
+
+/**
+ * The most that Dexterity adds to the armour class. Heavy armour ignores it, even
+ * when it is negative.
+ */
+export const DEXTERITY_LIMITS = {
+	light: Number.POSITIVE_INFINITY,
+	medium: 2,
+	heavy: null,
+} as const;
+
+export type ArmourCategory = keyof typeof DEXTERITY_LIMITS;
+
+export type Armour = {
+	label: string;
+	category: ArmourCategory;
+	/** Before Dexterity. */
+	armourClass: number;
+};
+
+/** Body armour only: the game has no shields. */
+export const ARMOURS = {
+	"srd-2024_padded-armor": {
+		label: "Armure matelassée",
+		category: "light",
+		armourClass: 11,
+	},
+	"srd-2024_leather-armor": {
+		label: "Armure de cuir",
+		category: "light",
+		armourClass: 11,
+	},
+	"srd-2024_studded-leather-armor": {
+		label: "Armure de cuir clouté",
+		category: "light",
+		armourClass: 12,
+	},
+	"srd-2024_hide-armor": {
+		label: "Armure de peaux",
+		category: "medium",
+		armourClass: 12,
+	},
+	"srd-2024_chain-shirt": {
+		label: "Chemise de mailles",
+		category: "medium",
+		armourClass: 13,
+	},
+	"srd-2024_scale-mail": {
+		label: "Armure d’écailles",
+		category: "medium",
+		armourClass: 14,
+	},
+	"srd-2024_breastplate": {
+		label: "Cuirasse",
+		category: "medium",
+		armourClass: 14,
+	},
+	"srd-2024_half-plate-armor": {
+		label: "Demi-plate",
+		category: "medium",
+		armourClass: 15,
+	},
+	"srd-2024_ring-mail": {
+		label: "Broigne",
+		category: "heavy",
+		armourClass: 14,
+	},
+	"srd-2024_chain-mail": {
+		label: "Cotte de mailles",
+		category: "heavy",
+		armourClass: 16,
+	},
+	"srd-2024_splint-armor": {
+		label: "Clibanion",
+		category: "heavy",
+		armourClass: 17,
+	},
+	"srd-2024_plate-armor": {
+		label: "Harnois",
+		category: "heavy",
+		armourClass: 18,
+	},
+} satisfies Record<string, Armour>;
+
+export type Creature = {
+	armourClass: number;
+	hitPoints: number;
+	initiativeBonus: number;
+	attackBonus: number;
+	damage: Damage;
+	damageBonus: number;
+};
+
+/**
+ * What gives an enemy of a Lore its numbers. The Lore names the enemies, so these
+ * have no label. Each has one melee attack, without the extra damage or effects
+ * that the SRD prints with some.
+ */
+export const CREATURES = {
+	"srd-2024_giant-rat": {
+		armourClass: 13,
+		hitPoints: 7,
+		initiativeBonus: 3,
+		attackBonus: 5,
+		damage: { count: 1, sides: 4 },
+		damageBonus: 3,
+	},
+	"srd-2024_mastiff": {
+		armourClass: 12,
+		hitPoints: 5,
+		initiativeBonus: 2,
+		attackBonus: 3,
+		damage: { count: 1, sides: 6 },
+		damageBonus: 1,
+	},
+	"srd-2024_cultist": {
+		armourClass: 12,
+		hitPoints: 9,
+		initiativeBonus: 1,
+		attackBonus: 3,
+		damage: { count: 1, sides: 4 },
+		damageBonus: 1,
+	},
+	"srd-2024_bandit": {
+		armourClass: 12,
+		hitPoints: 11,
+		initiativeBonus: 1,
+		attackBonus: 3,
+		damage: { count: 1, sides: 6 },
+		damageBonus: 1,
+	},
+	"srd-2024_guard": {
+		armourClass: 16,
+		hitPoints: 11,
+		initiativeBonus: 1,
+		attackBonus: 3,
+		damage: { count: 1, sides: 6 },
+		damageBonus: 1,
+	},
+	"srd-2024_goblin-minion": {
+		armourClass: 12,
+		hitPoints: 7,
+		initiativeBonus: 2,
+		attackBonus: 4,
+		damage: { count: 1, sides: 4 },
+		damageBonus: 2,
+	},
+	"srd-2024_goblin-warrior": {
+		armourClass: 15,
+		hitPoints: 10,
+		initiativeBonus: 2,
+		attackBonus: 4,
+		damage: { count: 1, sides: 6 },
+		damageBonus: 2,
+	},
+	"srd-2024_wolf": {
+		armourClass: 12,
+		hitPoints: 11,
+		initiativeBonus: 2,
+		attackBonus: 4,
+		damage: { count: 1, sides: 6 },
+		damageBonus: 2,
+	},
+	"srd-2024_zombie": {
+		armourClass: 8,
+		hitPoints: 15,
+		initiativeBonus: -2,
+		attackBonus: 3,
+		damage: { count: 1, sides: 8 },
+		damageBonus: 1,
+	},
+} satisfies Record<string, Creature>;
+
+export type WeaponKey = keyof typeof WEAPONS;
+export type ArmourKey = keyof typeof ARMOURS;
+export type CreatureKey = keyof typeof CREATURES;
+
+export const WEAPON_KEYS = Object.keys(WEAPONS) as WeaponKey[];
+export const ARMOUR_KEYS = Object.keys(ARMOURS) as ArmourKey[];
+export const CREATURE_KEYS = Object.keys(CREATURES) as CreatureKey[];
