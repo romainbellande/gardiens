@@ -1,7 +1,7 @@
 import { afterAll } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { createAuth, type Session } from "@gardiens/auth";
-import { adventure } from "@gardiens/db/schema/adventure";
+import { adventure, chapter } from "@gardiens/db/schema/adventure";
 import { createTestDatabase } from "@gardiens/db/testing";
 import { eq, sql } from "drizzle-orm";
 
@@ -12,6 +12,7 @@ import { appRouter } from "../src/routers/index";
 import { createRules } from "../src/rules";
 import type { StoryModel } from "../src/story-model";
 import { validReply } from "./chapters";
+import { toMvpChapter } from "./mvp";
 import { recordedDndMcp } from "./recorded-dnd-mcp";
 
 const AUTH_CONFIG = {
@@ -103,8 +104,17 @@ export async function setupApi({
 			const session = await internalAdapter.createSession(user.id);
 			return callAs({ session, user });
 		},
-		/** Puts an Adventure back into the form it had when heroes were not stored. */
+		/**
+		 * Puts an Adventure back into the form it had when heroes were not stored and
+		 * Chapters had no Items.
+		 */
 		backToMvp: async (id: string) => {
+			const ofAdventure = eq(chapter.adventureId, id);
+			const [stored] = await db.select().from(chapter).where(ofAdventure);
+			await db
+				.update(chapter)
+				.set({ document: toMvpChapter(stored?.document) })
+				.where(ofAdventure);
 			await db
 				.update(adventure)
 				.set({ hero: null })

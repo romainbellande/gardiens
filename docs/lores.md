@@ -81,6 +81,8 @@ Free text before the first heading: tone, timing, ways into the story.
 ## Mystère                          the hidden truth
 ```
 
+The objects under `Récompenses` and `Objets clés` can become the Items that a hero finds and carries, so make them small enough. A weapon or an armour takes its numbers from the SRD, whatever the text says of it.
+
 `**But :**` and `**Secret :**` start a line, with their text on the same line. Clues must be spread over at least two locations.
 
 The checks cover the structure, not the story. Start from the main conflict, then make sure that every faction, item, clue and rule can change at least one choice, and cut what cannot.

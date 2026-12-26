@@ -5,7 +5,13 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { describeLore, nextNumber, showAdventure } from "../adventure-view";
-import { chapterSchema, findEvent, followChoice } from "../chapter";
+import {
+	chapterSchema,
+	findEvent,
+	findLoot,
+	followChoice,
+	listOpenChoices,
+} from "../chapter";
 import { characterSchema } from "../character";
 import type { Context } from "../context";
 import { creationKeySchema } from "../creation-key";
@@ -16,7 +22,13 @@ import {
 	statusNow,
 	type Transaction,
 } from "../generation";
-import { ACTIONS, handleItem, leaveNearbyItems, readHero } from "../hero";
+import {
+	ACTIONS,
+	addLoot,
+	handleItem,
+	leaveNearbyItems,
+	readHero,
+} from "../hero";
 import { protectedProcedure, router } from "../index";
 import { rollSkillTest } from "../skill-test";
 import { findCharacter } from "./character";
@@ -81,7 +93,13 @@ export const adventureRouter = router({
 			});
 			if (created) {
 				const { id, generation } = created;
-				startGeneration(ctx, { adventureId: id, generation, lore, character });
+				startGeneration(ctx, {
+					adventureId: id,
+					generation,
+					lore,
+					character,
+					hero: readHero(null, character),
+				});
 				return { id };
 			}
 			const existing = await ctx.db.query.adventure.findFirst({
@@ -102,10 +120,12 @@ export const adventureRouter = router({
 		.mutation(async ({ ctx, input }): Promise<void> => {
 			const playerId = ctx.session.user.id;
 			const found = await findAdventure(ctx.db, playerId, input.id);
+			const character = characterSchema.parse(found.character);
 			await retryGeneration(ctx, playerId, {
 				adventureId: found.id,
 				lore: findLore(ctx.lores, found.lore),
-				character: characterSchema.parse(found.character),
+				character,
+				hero: readHero(found.hero, character),
 			});
 		}),
 
@@ -178,7 +198,12 @@ export const adventureRouter = router({
 			}
 			const chapter = chapterSchema.parse(stored.document);
 			const event = findEvent(chapter, found.currentEvent);
-			const choice = event.choices.find(({ id }) => id === input.choice);
+			const character = characterSchema.parse(found.character);
+			const hero = readHero(found.hero, character);
+			const choice = listOpenChoices(event, hero).find(
+				({ choice }) => choice.id === input.choice,
+			)?.choice;
+			// The same whether it does not exist or needs an Item the hero lacks.
 			if (!choice) {
 				throw new TRPCError({
 					code: "BAD_REQUEST",
@@ -186,12 +211,12 @@ export const adventureRouter = router({
 				});
 			}
 
-			const character = characterSchema.parse(found.character);
 			const roll =
 				"skill" in choice
 					? rollSkillTest(ctx.dice, character.sheet, choice)
 					: null;
-			const nextEvent = findEvent(chapter, followChoice(choice, roll).to);
+			const exit = followChoice(choice, roll);
+			const nextEvent = findEvent(chapter, exit.to);
 			await tx.insert(turn).values({
 				adventureId: found.id,
 				number,
@@ -206,7 +231,11 @@ export const adventureRouter = router({
 				.set({
 					currentEvent: nextEvent.id,
 					status: nextEvent.ending ? "completed" : "in_progress",
-					hero: leaveNearbyItems(readHero(found.hero, character)),
+					hero: addLoot(
+						leaveNearbyItems(hero),
+						findLoot(chapter, exit),
+						stored.number,
+					),
 				})
 				.where(eq(adventure.id, found.id));
 		}),

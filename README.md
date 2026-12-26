@@ -178,12 +178,16 @@ The full Lore, the Character's sheet, name and backstory are sent to that provid
 
 - `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply.
 - `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame to fill in, which keeps every rule.
-- `packages/api/src/chapter-frames.ts` holds the frames: every Event with its purpose and its links. Their shapes differ (18 to 20 Events, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame.
-- `packages/api/src/chapter.ts` holds the size limits of a Chapter, `CHAPTER_LIMITS`, and refuses a Chapter that breaks a rule, with the list of every problem.
+- `packages/api/src/chapter-frames.ts` holds the frames: the kind of every Item, every Event with its purpose and its links, where the Items are found, and which Choices need one. Their shapes differ (18 to 20 Events, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame.
+- `packages/api/src/chapter-rules.ts` refuses a Chapter that breaks a rule, with the list of every problem. `chapter-item-rules.ts` does so for the Items, and the size limits are in `chapter-limits.ts`.
 
 Several Choices can lead to the same Event, so its text only says what is true for every Player who reaches it. What a Choice did is told by its consequence, a short text shown before the next Event. A Skill Test has two, one for a success and one for a failure. In a frame, a success leads where no plain Choice of the same Event does. The consequence of a Choice that was not taken, or of the other result, never leaves the server.
 
-A test fills in every frame and fails when one no longer respects the limits. Tune both together. A new frame only has to join the list.
+The model names and describes the Items of a Chapter, and chooses a weapon or an armour by its SRD key among those that the hero's class is trained to use. Its numbers come from `packages/api/src/srd-gear.ts`, and never from the model. A class that wears no armour gets a potion instead. An Item shows in a consequence, which never says that the hero takes it: what does not fit in the inventory stays nearby. No other text may give the hero an object, or take one away.
+
+Some Choices need a story Item. The server sends them only while the hero carries it, and refuses them otherwise as it refuses a Choice that does not exist. They come on top of three others, so nobody is stuck without the Item.
+
+A test fills in every frame for every class, and fails when one no longer respects the limits. Tune both together. A new frame only has to join the list.
 
 When a Chapter is refused, the server logs the problems and sends them back to the model with the Chapter, to correct it. A generation makes up to three attempts. A reply that never comes is a failed attempt too: the server waits before the next one, for as long as the provider's `Retry-After` header says or 15 seconds. It does not repeat a request that the provider will always refuse, for example with a wrong key.
 

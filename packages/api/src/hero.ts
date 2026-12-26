@@ -2,14 +2,13 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type { Character } from "./character";
+import { type Item, itemSchema } from "./item";
 import {
-	ARMOUR_KEYS,
 	ARMOURS,
 	type ArmourKey,
 	CLASS_GEAR,
 	DEXTERITY_LIMITS,
 	HEALING_POTION,
-	WEAPON_KEYS,
 	WEAPONS,
 	type WeaponKey,
 } from "./srd-gear";
@@ -22,31 +21,25 @@ export const ACTIONS = ["put-down", "take", "equip", "take-off"] as const;
 
 export type Action = (typeof ACTIONS)[number];
 
-const itemBase = z.object({
-	id: z.string(),
-	/** Number of the Chapter it came from. */
-	chapter: z.int(),
-	name: z.string(),
-	description: z.string(),
-	/**
-	 * Nearby Items are within reach, but not carried. Those that are gone stay in the
-	 * document, to tell a request that comes too late from a wrong one.
-	 */
-	place: z.enum(["carried", "nearby", "gone"]),
-});
+const heroItemSchema = z.intersection(
+	itemSchema,
+	z.object({
+		/** Number of the Chapter it came from. */
+		chapter: z.int(),
+		/**
+		 * Nearby Items are within reach, but not carried. Those that are gone stay in the
+		 * document, to tell a request that comes too late from a wrong one.
+		 */
+		place: z.enum(["carried", "nearby", "gone"]),
+	}),
+);
 
-const itemSchema = z.discriminatedUnion("kind", [
-	itemBase.extend({ kind: z.literal("weapon"), key: z.enum(WEAPON_KEYS) }),
-	itemBase.extend({ kind: z.literal("armour"), key: z.enum(ARMOUR_KEYS) }),
-	itemBase.extend({ kind: z.literal("potion") }),
-]);
-
-export type Item = z.infer<typeof itemSchema>;
+export type HeroItem = z.infer<typeof heroItemSchema>;
 
 /** What an Adventure changes of its Character, as it is stored. */
 const heroSchema = z.object({
 	hitPoints: z.int(),
-	items: z.array(itemSchema),
+	items: z.array(heroItemSchema),
 	/** Id of the weapon in hand, one of the Items carried. */
 	weapon: z.string(),
 	/** Id of the armour worn, if any. */
@@ -66,7 +59,7 @@ export function readHero(document: unknown, character: Character): Hero {
 function startingHero({ class: key, sheet }: Character): Hero {
 	const { weapon, armour } = CLASS_GEAR[key];
 	const common = { chapter: 1, place: "carried" } as const;
-	const items: Item[] = [
+	const items: HeroItem[] = [
 		{
 			...common,
 			...weapon,
@@ -167,7 +160,7 @@ export function handleItem(hero: Hero, action: Action, id: string): Hero {
 			}
 			return move(hero, item, "nearby");
 		case "take":
-			if (item.place === "nearby" && countCarried(hero) >= CAPACITY) {
+			if (item.place === "nearby" && countPlaces(hero) <= 0) {
 				throw conflict("The inventory is full");
 			}
 			return move(hero, item, "carried");
@@ -199,7 +192,7 @@ function conflict(message: string) {
 	return new TRPCError({ code: "CONFLICT", message });
 }
 
-function move(hero: Hero, { id }: Item, place: Item["place"]): Hero {
+function move(hero: Hero, { id }: HeroItem, place: HeroItem["place"]): Hero {
 	return {
 		...hero,
 		items: hero.items.map((item) =>
@@ -208,8 +201,25 @@ function move(hero: Hero, { id }: Item, place: Item["place"]): Hero {
 	};
 }
 
-function countCarried({ items }: Hero) {
-	return items.filter(({ place }) => place === "carried").length;
+export function listCarried({ items }: Hero) {
+	return items.filter(({ place }) => place === "carried");
+}
+
+/** How many more Items the hero can carry. */
+function countPlaces(hero: Hero) {
+	return CAPACITY - listCarried(hero).length;
+}
+
+/**
+ * The hero with what a Choice of this Chapter brought: carried, in order, as long as
+ * there is room. The rest is nearby.
+ */
+export function addLoot(hero: Hero, loot: Item[], chapter: number): Hero {
+	const places = countPlaces(hero);
+	const found = loot.map((item, index): HeroItem => {
+		return { ...item, chapter, place: index < places ? "carried" : "nearby" };
+	});
+	return { ...hero, items: [...hero.items, ...found] };
 }
 
 /** The story moves on, and the hero loses what they left within reach. */

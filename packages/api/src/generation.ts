@@ -4,15 +4,17 @@ import { user } from "@gardiens/db/schema/auth";
 import { TRPCError } from "@trpc/server";
 import { and, eq, not, type SQL, sql, sum } from "drizzle-orm";
 
-import { type ChapterDraft, readChapter, sealChapter } from "./chapter";
-import { FRAMES, type Frame } from "./chapter-frames";
+import { type ChapterDraft, sealChapter } from "./chapter";
+import { FRAMES, type Frame, fitFrame } from "./chapter-frames";
 import {
 	listProblems,
 	writeChapterPrompt,
 	writeRepairPrompt,
 } from "./chapter-prompt";
+import { readChapter } from "./chapter-rules";
 import type { Character } from "./character";
 import type { Context } from "./context";
+import type { Hero } from "./hero";
 import type { Lore } from "./lores";
 import { type StoryModel, StoryModelError } from "./story-model";
 
@@ -39,6 +41,8 @@ type Request = {
 	generation: number;
 	lore: Lore;
 	character: Character;
+	/** As the Chapter will find them. */
+	hero: Hero;
 };
 
 type GenerationColumns = Pick<
@@ -210,7 +214,12 @@ async function write(
 ): Promise<ChapterDraft | null> {
 	const endsAt = Date.now() + ATTEMPTS_MS;
 	const signal = AbortSignal.timeout(ATTEMPTS_MS);
-	const prompt = writeChapterPrompt(request.lore, request.character, frame);
+	const prompt = writeChapterPrompt(
+		request.lore,
+		request.character,
+		request.hero,
+		fitFrame(frame, request.character),
+	);
 	let messages = prompt;
 
 	for (let attempt = 1; ; attempt++) {
@@ -218,7 +227,7 @@ async function write(
 		let pause = 0;
 		try {
 			const reply = await storyModel(messages, signal);
-			const result = readChapter(reply);
+			const result = readChapter(reply, request.character, request.hero);
 			if (!Array.isArray(result)) return result;
 			log(request, `${failed}, invalid Chapter\n${listProblems(result)}`);
 			messages = [...prompt, ...writeRepairPrompt(reply, result)];

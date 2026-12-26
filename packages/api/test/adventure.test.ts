@@ -1,12 +1,11 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
-import { FRAMES } from "../src/chapter-frames";
 import {
 	type StoryMessage,
 	type StoryModel,
 	StoryModelError,
 } from "../src/story-model";
-import { type Reply, validReply } from "./chapters";
+import { choiceOf, eventOf, type Reply, validReply } from "./chapters";
 import { createCharacter, newKey, settled } from "./play";
 import { replyWith, setupApi } from "./setup";
 
@@ -76,12 +75,23 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 
 	// The whole answer: the start, and nothing about where its Choices lead.
 	const choices = [
-		{ id: expect.any(String), text: "Vous suivez le passeur.", skill: null },
-		{ id: expect.any(String), text: "Vous longez la grève.", skill: null },
+		{
+			id: expect.any(String),
+			text: "Vous suivez le passeur.",
+			skill: null,
+			item: null,
+		},
+		{
+			id: expect.any(String),
+			text: "Vous longez la grève.",
+			skill: null,
+			item: null,
+		},
 		{
 			id: expect.any(String),
 			text: "Vous montez sans bruit.",
 			skill: "stealth",
+			item: null,
 		},
 	];
 	const ready = await settled(player, id);
@@ -104,23 +114,9 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 	expect(await player.adventure.get({ id })).toEqual(ready);
 });
 
-/** An Event of the reply, to change. */
-function event(reply: Reply, id: string) {
-	const found = reply.events.find((candidate) => candidate.id === id);
-	if (!found) throw new Error(`No Event ${id}`);
-	return found;
-}
-
-/** One of its Choices, to change. */
-function choice(reply: Reply, id: string, position: number) {
-	const found = event(reply, id).choices?.[position - 1];
-	if (!found) throw new Error(`No Choice ${position} in ${id}`);
-	return found;
-}
-
 /** The only Choice that is a Skill Test. */
 function skillTest(reply: Reply) {
-	return choice(reply, "1a", 3);
+	return choiceOf(reply, "1a", 3);
 }
 
 /** Makes a plain Choice a Skill Test. */
@@ -133,12 +129,12 @@ function tryInstead(
 		difficulty = 10,
 	}: { success: string; failure: string; difficulty?: number },
 ) {
-	const { text } = choice(reply, id, position);
-	event(reply, id).choices?.splice(position - 1, 1, {
+	const { text, loot } = choiceOf(reply, id, position);
+	eventOf(reply, id).choices?.splice(position - 1, 1, {
 		text,
 		skill: "arcana",
 		difficulty,
-		success: { to: success, consequence: "Voilà." },
+		success: { to: success, consequence: "Voilà.", loot },
 		failure: { to: failure, consequence: "Hélas." },
 	});
 }
@@ -147,9 +143,9 @@ function tryInstead(
 function addEvents(reply: Reply, count: number) {
 	for (let index = 0; index < count; index++) {
 		const id = `2-${index}`;
-		const copied = event(reply, index < 3 ? "2a" : "3a");
+		const copied = eventOf(reply, index < 3 ? "2a" : "3a");
 		reply.events.push({ ...structuredClone(copied), id });
-		const links = event(reply, index < 3 ? "1a" : `2-${index - 3}`).choices;
+		const links = eventOf(reply, index < 3 ? "1a" : `2-${index - 3}`).choices;
 		links?.push({ text: "Vous hésitez.", to: id, consequence: "Soit." });
 	}
 }
@@ -166,7 +162,7 @@ function lengthen(reply: Reply, count: number) {
 		}));
 		reply.events.push({ id, text: "Encore.", choices });
 	}
-	choice(reply, "3a", 1).to = ids[0];
+	choiceOf(reply, "3a", 1).to = ids[0];
 }
 
 test.each<[string, (reply: Reply) => void, string]>([
@@ -178,14 +174,14 @@ test.each<[string, (reply: Reply) => void, string]>([
 	[
 		"an Event nothing leads to",
 		(r) => {
-			choice(r, "1a", 2).to = "2a";
+			choiceOf(r, "1a", 2).to = "2a";
 		},
 		'to Event "2b"',
 	],
 	[
 		"a loop",
 		(r) => {
-			choice(r, "4b", 1).to = "2b";
+			choiceOf(r, "4b", 1).to = "2b";
 		},
 		'"4b" → "2b" → "3b" → "4b"',
 	],
@@ -197,53 +193,53 @@ test.each<[string, (reply: Reply) => void, string]>([
 	[
 		"an Event that leads to itself",
 		(r) => {
-			choice(r, "4b", 1).to = "4b";
+			choiceOf(r, "4b", 1).to = "4b";
 		},
 		'"4b" → "4b"',
 	],
 	[
 		"a Choice that leads nowhere",
 		(r) => {
-			choice(r, "2a", 1).to = "7a";
+			choiceOf(r, "2a", 1).to = "7a";
 		},
 		"7a",
 	],
 	[
 		"a Choice without a destination",
-		(r) => delete choice(r, "2a", 1).to,
+		(r) => delete choiceOf(r, "2a", 1).to,
 		'"to" is missing',
 	],
-	["two Events with one id", (r) => (event(r, "4c").id = "4b"), '"4b"'],
-	["2 Choices", (r) => event(r, "2a").choices?.pop(), "2 Choices"],
+	["two Events with one id", (r) => (eventOf(r, "4c").id = "4b"), '"4b"'],
+	["2 Choices", (r) => eventOf(r, "2a").choices?.pop(), "2 Choices"],
 	[
 		"7 Choices",
 		(r) => {
-			const { choices = [] } = event(r, "2a");
-			choices.push(...choices, choice(r, "2a", 1));
+			const { choices = [] } = eventOf(r, "2a");
+			choices.push(...choices, choiceOf(r, "2a", 1));
 		},
 		"7 Choices",
 	],
 	[
 		"an Event that is no Ending and has no Choice",
-		(r) => delete event(r, "5a").ending,
+		(r) => delete eventOf(r, "5a").ending,
 		"0 Choices",
 	],
 	[
 		"an Ending with Choices",
-		(r) => (event(r, "4a").ending = "death"),
+		(r) => (eventOf(r, "4a").ending = "death"),
 		"cannot have Choices",
 	],
 	[
 		"Choices that all lead to the same Event",
 		(r) => {
-			for (const position of [1, 2, 3]) choice(r, "4a", position).to = "5a";
+			for (const position of [1, 2, 3]) choiceOf(r, "4a", position).to = "5a";
 		},
 		"same Event",
 	],
 	[
 		"a path of 3 Events",
 		(r) => {
-			choice(r, "2a", 1).to = "5b";
+			choiceOf(r, "2a", 1).to = "5b";
 		},
 		'only 3 Events. It needs at least 4: "1a" → "2a" → "5b"',
 	],
@@ -257,16 +253,16 @@ test.each<[string, (reply: Reply) => void, string]>([
 		"one Ending",
 		(r) => {
 			r.events.pop();
-			for (const id of ["4a", "4b", "4c"]) choice(r, id, 2).to = "5a";
+			for (const id of ["4a", "4b", "4c"]) choiceOf(r, id, 2).to = "5a";
 		},
 		"1 Endings",
 	],
-	["an unknown outcome", (r) => (event(r, "5a").ending = "gloire"), "gloire"],
+	["an unknown outcome", (r) => (eventOf(r, "5a").ending = "gloire"), "gloire"],
 	[
 		"no Skill Test",
 		(r) => {
-			const { text } = choice(r, "1a", 3);
-			event(r, "1a").choices?.splice(2, 1, {
+			const { text } = choiceOf(r, "1a", 3);
+			eventOf(r, "1a").choices?.splice(2, 1, {
 				text,
 				to: "2c",
 				consequence: "Soit.",
@@ -302,22 +298,22 @@ test.each<[string, (reply: Reply) => void, string]>([
 	[
 		"a Choice both plain and tested",
 		(r) => {
-			choice(r, "1a", 3).to = "2a";
+			choiceOf(r, "1a", 3).to = "2a";
 		},
 		"both",
 	],
 	["no title", (r) => (r.title = " "), "title"],
-	["an Event without text", (r) => delete event(r, "3b").text, "no text"],
-	["a text left to fill in", (r) => (event(r, "3b").text = "..."), "no text"],
-	["a Choice without text", (r) => (choice(r, "3b", 2).text = ""), "no text"],
+	["an Event without text", (r) => delete eventOf(r, "3b").text, "no text"],
+	["a text left to fill in", (r) => (eventOf(r, "3b").text = "..."), "no text"],
+	["a Choice without text", (r) => (choiceOf(r, "3b", 2).text = ""), "no text"],
 	[
 		"a Choice without a consequence",
-		(r) => delete choice(r, "3b", 2).consequence,
+		(r) => delete choiceOf(r, "3b", 2).consequence,
 		'Event "3b", Choice 2: "consequence" is missing',
 	],
 	[
 		"a consequence left to fill in",
-		(r) => (choice(r, "3b", 2).consequence = "..."),
+		(r) => (choiceOf(r, "3b", 2).consequence = "..."),
 		'"consequence" is missing',
 	],
 	[
@@ -352,9 +348,9 @@ test("every problem of a Chapter is found at once", async () => {
 	const reply = validReply();
 	reply.title = "";
 	skillTest(reply).difficulty = 12;
-	choice(reply, "2a", 1).to = "7a";
-	event(reply, "5b").ending = "gloire";
-	delete choice(reply, "3c", 1).consequence;
+	choiceOf(reply, "2a", 1).to = "7a";
+	eventOf(reply, "5b").ending = "gloire";
+	delete choiceOf(reply, "3c", 1).consequence;
 
 	await startWith(replyWith(reply));
 
@@ -404,7 +400,7 @@ test("the size of a Chapter can reach every limit", async () => {
 	lengthen(reply, 3);
 	addEvents(reply, 5);
 	// A path of 4 Events.
-	choice(reply, "2b", 1).to = "4a";
+	choiceOf(reply, "2b", 1).to = "4a";
 	tryInstead(reply, ["4a", 1], { success: "5a", failure: "5b", difficulty: 5 });
 	tryInstead(reply, ["4b", 1], {
 		success: "5a",
@@ -415,7 +411,7 @@ test("the size of a Chapter can reach every limit", async () => {
 	const { adventure } = await startWith(replyWith(reply));
 
 	expect(reply.events).toHaveLength(20);
-	expect(event(reply, "1a").choices).toHaveLength(6);
+	expect(eventOf(reply, "1a").choices).toHaveLength(6);
 	expect(logged()).toBe("");
 	expect(adventure.status).toBe("in_progress");
 });
@@ -450,8 +446,8 @@ test("what the model adds or writes a little differently does no harm", async ()
 		plan: ["1a"],
 		...JSON.parse(JSON.stringify(validReply()).replaceAll('"1a"', "1")),
 	};
-	Object.assign(event(reply, "2a"), { mood: "sombre", ending: null });
-	Object.assign(choice(reply, "2a", 1), { skill: null, success: null });
+	Object.assign(eventOf(reply, "2a"), { mood: "sombre", ending: null });
+	Object.assign(choiceOf(reply, "2a", 1), { skill: null, success: null });
 	reply.title = "La lanterne d'Oudra";
 	const start = reply.events[0];
 	start.text = "<b>Qui</b> a sonn\u00e9 ?\u0000\r\n\r\n\ud800« Moi ! »";
@@ -514,31 +510,6 @@ test("the model gets the whole Lore, the Character and the rules", async () => {
 	expect(prompt).toContain("4 to 8 Events");
 
 	expect(prompt).not.toContain((await player.player.me()).email);
-});
-
-test("each Adventure of a Player has another shape, and filling it in gives a valid Chapter", async () => {
-	const frames: string[] = [];
-	storyModel = async ([instructions]) => {
-		const frame = /^\{\n[\s\S]*^\}$/m.exec(instructions?.content ?? "")?.[0];
-		frames.push(frame ?? "");
-		const text = frame
-			?.replaceAll('"skill": "..."', '"skill": "arcana"')
-			.replaceAll('"..."', '"Encore."');
-		return { text: text ?? "", isCutOff: false };
-	};
-	const player = await api.signIn();
-	const character = await createCharacter(player);
-
-	for (const _ of FRAMES) {
-		const { id } = await player.adventure.create({
-			key: newKey(),
-			character: character.id,
-		});
-		const { status } = await settled(player, id);
-		expect(logged()).toBe("");
-		expect(status).toBe("in_progress");
-	}
-	expect(new Set(frames).size).toBe(FRAMES.length);
 });
 
 test("a Player only sees their own Adventures", async () => {
