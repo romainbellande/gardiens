@@ -63,6 +63,7 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 	const expected = {
 		id,
 		status: "generating" as const,
+		canContinue: false,
 		lore: { slug: "la-mine-chantante", title: "La Mine chantante" },
 		character,
 		// The starting state: hero.test.ts looks into it.
@@ -99,6 +100,7 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 		...expected,
 		status: "in_progress",
 		chapter: {
+			number: 1,
 			title: "La lanterne froide",
 			turn: 1,
 			pastTurns: [],
@@ -574,7 +576,12 @@ test("the list has every Adventure with its status and title, the newest first",
 	});
 	await settled(player, failed.id);
 
-	const { chapter: _, hero: _hero, ...shown } = adventure;
+	const {
+		chapter: _,
+		hero: _hero,
+		canContinue: _canContinue,
+		...shown
+	} = adventure;
 	const {
 		lore: _lore,
 		backstory: _backstory,

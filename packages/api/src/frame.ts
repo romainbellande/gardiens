@@ -48,7 +48,8 @@ type Slot =
  *   Skill Test only.
  * - There are two to four fights. After a defeat that the hero survives, no path meets
  *   another: 1 hit point is not enough for one.
- * - No purpose tells how the hero came: several ways can lead to its Event.
+ * - No purpose tells how the hero came: several ways can lead to its Event. Only the
+ *   last Ending, which every reader of a next Chapter has read, is known everywhere.
  * - No purpose gives, breaks or takes an object that is not an Item, or wounds the hero.
  * - Loot is on ways that no path takes one after the other, or it would be found twice.
  *   Those to a death bring none.

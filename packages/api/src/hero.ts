@@ -17,6 +17,9 @@ import {
 /** How many Items a hero can carry, equipped ones included. */
 export const CAPACITY = 20;
 
+/** How many potions a hero has at the start of each Chapter, if there is room. */
+const POTIONS = 2;
+
 /** What a Player can do with an Item, apart from their Turns. */
 export const ACTIONS = [
 	"put-down",
@@ -64,7 +67,7 @@ const heroSchema = z.object({
 
 export type Hero = z.infer<typeof heroSchema>;
 
-/** The hero of an Adventure, from what it stored: null as long as nothing changed. */
+/** The hero of an Adventure, from what it stored: null for the starting state. */
 export function readHero(document: unknown, character: Character): Hero {
 	return document === null
 		? startingHero(character)
@@ -93,15 +96,8 @@ function startingHero({ class: key, sheet }: Character): Hero {
 			name: ARMOURS[armour.key].label,
 		});
 	}
-	for (const number of [1, 2]) {
-		items.push({
-			...common,
-			id: `starting-potion-${number}`,
-			kind: "potion",
-			name: HEALING_POTION.label,
-			description:
-				"Un flacon de liquide rouge, qui scintille quand on l’agite et referme les plaies.",
-		});
+	for (let number = 1; number <= POTIONS; number++) {
+		items.push({ ...common, ...createPotion(`starting-potion-${number}`) });
 	}
 	return {
 		hitPoints: sheet.hitPoints,
@@ -109,6 +105,37 @@ function startingHero({ class: key, sheet }: Character): Hero {
 		weapon: "starting-weapon",
 		armour: armour && "starting-armour",
 	};
+}
+
+function createPotion(id: string): Item {
+	return {
+		id,
+		kind: "potion",
+		name: HEALING_POTION.label,
+		description:
+			"Un flacon de liquide rouge, qui scintille quand on l’agite et referme les plaies.",
+	};
+}
+
+/**
+ * The hero at the start of this Chapter: rested, without what they left within reach,
+ * and with potions again as far as there is room.
+ */
+export function prepareHero(
+	hero: Hero,
+	{ sheet }: Character,
+	chapter: number,
+): Hero {
+	const rested = {
+		...leaveNearbyItems(hero),
+		hitPoints: sheet.hitPoints,
+	};
+	const potions = listCarried(rested).filter(({ kind }) => kind === "potion");
+	const missing = Math.min(POTIONS - potions.length, countPlaces(rested));
+	const added = Array.from({ length: Math.max(missing, 0) }, () =>
+		createPotion(crypto.randomUUID()),
+	);
+	return addLoot(rested, added, chapter);
 }
 
 /** What the hero is worth in a fight, with what they have equipped. */

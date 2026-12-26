@@ -155,7 +155,7 @@ dnd-mcp declares the MIT licence in its `package.json`, but its repository has n
 
 Only `packages/api/src/rules.ts` reads its answers. The numbers of weapons, armour and enemies do not come from it: they are in a static table, `packages/api/src/srd-gear.ts`, which a test compares with what dnd-mcp says. Never remove an entry from that table, because stored Adventures refer to it.
 
-In an Adventure, the Character becomes a hero with hit points, equipment and an inventory of 20 Items. The Character itself never changes, so each Adventure stores its own hero. As long as nothing has changed, it stores none and the class gives the starting state: `CLASS_GEAR` in `srd-gear.ts`. The rules of the hero are in `packages/api/src/hero.ts`.
+In an Adventure, the Character becomes a hero with hit points, equipment and an inventory of 20 Items. The Character itself never changes, so each Adventure stores its own hero with its first Chapter. Where none is stored, as in an Adventure older than heroes, the class gives the starting state: `CLASS_GEAR` in `srd-gear.ts`. The rules of the hero are in `packages/api/src/hero.ts`.
 
 Some Events are fights against one enemy, Round after Round. A Round is a Turn, stored with every die. `packages/api/src/combat.ts` plays it from the hero, the enemy and the last Round. Enemies have the numbers of a creature of the same table, and one attack without special effects.
 
@@ -171,16 +171,17 @@ A Player never assigns ability scores. They answer the scenes of `packages/api/s
 
 ## Story model
 
-Starting an Adventure has its first Chapter written by a language model, in the background, in a little over a minute. The server needs `MODEL_API_KEY` to start. Two more variables have defaults:
+Starting an Adventure has its first Chapter written by a language model, in the background, in a little over a minute. The next ones are written the same way, each when the Player asks for it at an Ending that their hero survived. The server needs `MODEL_API_KEY` to start. Two more variables have defaults:
 
 - `MODEL_BASE_URL` (`https://api.neuralwatt.com/v1`): any API that follows OpenAI's chat completions, with streaming. The requests also carry `thinking_token_budget`, which vLLM and Neuralwatt know. Another provider may refuse it.
 - `MODEL_NAME` (`deepseek-v4.1-flash`)
 
-The full Lore, the Character's sheet, name and backstory are sent to that provider. The Player's account is not.
+The full Lore, the Character's sheet, name and backstory are sent to that provider. For a next Chapter, so are the last Ending and the Items the hero carries. The Player's account is not.
 
 - `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply.
 - `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame to fill in, which keeps every rule.
-- `packages/api/src/chapter-frames.ts` holds the frames: the kind of every Item, every Event with its purpose and its links, which Events are fights, where the Items are found, and which Choices need one. Their shapes differ (18 to 20 Events, two of them fights, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame.
+- `packages/api/src/chapter-frames.ts` holds the frames: the kind of every Item, every Event with its purpose and its links, which Events are fights, where the Items are found, and which Choices need one. Their shapes differ (18 to 20 Events, two of them fights, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame. `frame.ts` says what to keep in every frame, and shows a frame to the model.
+- `packages/api/src/next-chapter-frames.ts` holds those of the next Chapters, which start from the last Ending and not from an arrival. An Adventure goes through this list by itself, without changing which frame a first Chapter takes.
 - `packages/api/src/chapter-rules.ts` refuses a Chapter that breaks a rule, with the list of every problem. `chapter-item-rules.ts` does so for the Items, and the size limits are in `chapter-limits.ts`.
 
 Several Choices can lead to the same Event, so its text only says what is true for every Player who reaches it. What a Choice did is told by its consequence, a short text shown before the next Event. A Skill Test has two, one for a success and one for a failure. In a frame, a success leads where no plain Choice of the same Event does. The consequence of a Choice that was not taken, or of the other result, never leaves the server.
@@ -191,7 +192,9 @@ The model names and describes the Items of a Chapter, and chooses a weapon or an
 
 Some Choices need a story Item. The server sends them only while the hero carries it, and refuses them otherwise as it refuses a Choice that does not exist. They come on top of three others, so nobody is stuck without the Item.
 
-A test fills in every frame for every class, and fails when one no longer respects the limits. Tune both together. A new frame only has to join the list.
+A test fills in every frame for every class, and fails when one no longer respects the limits. Tune both together. A new frame only has to join its list.
+
+A next Chapter is saved together with its hero: back at full hit points, without the Items left nearby, and with two potions again if there is room. Until then nothing of the Adventure changes, so a failed generation costs nothing. No Chapter follows a death. None follows a victory either for now, because no frame tells what comes after one.
 
 When a Chapter is refused, the server logs the problems and sends them back to the model with the Chapter, to correct it. A generation makes up to three attempts. A reply that never comes is a failed attempt too: the server waits before the next one, for as long as the provider's `Retry-After` header says or 15 seconds. It does not repeat a request that the provider will always refuse, for example with a wrong key.
 
