@@ -24,15 +24,34 @@ export const Route = createFileRoute("/_auth/")({
 	component: HomePage,
 });
 
-const STATUSES = {
-	generating: { label: "Le chapitre s’écrit…", action: "Ouvrir" },
-	generation_failed: {
-		label: "Le chapitre n’a pas pu être écrit",
-		action: "Ouvrir",
-	},
-	in_progress: { label: "En cours", action: "Reprendre" },
-	completed: { label: "Terminée", action: "Relire" },
-} as const;
+type ListedAdventure = Awaited<ReturnType<typeof fetchAdventures>>[number];
+
+/** Where the story stands, and what the Player can do about it. */
+function describeStatus({
+	status,
+	chapterNumber,
+	canContinue,
+}: ListedAdventure) {
+	const next = `Le chapitre ${(chapterNumber ?? 0) + 1}`;
+	switch (status) {
+		case "generating":
+			return { label: `${next} s’écrit…`, action: "Ouvrir" };
+		case "generation_failed":
+			return { label: `${next} n’a pas pu être écrit`, action: "Ouvrir" };
+		case "in_progress":
+			return { label: "En cours", action: "Reprendre" };
+		case "completed":
+			return canContinue
+				? {
+						label: "Chapitre terminé, l’histoire peut continuer",
+						action: "Continuer",
+					}
+				: {
+						label: "Aventure terminée : votre personnage est mort",
+						action: "Relire",
+					};
+	}
+}
 
 function HomePage() {
 	const loaded = Route.useLoaderData();
@@ -48,55 +67,71 @@ function HomePage() {
 				</Link>
 			</div>
 			<ul className="flex flex-col gap-4">
-				{adventures.map(({ id, status, lore, title, character, createdAt }) => (
-					<li
-						key={id}
-						className="bg-card flex flex-col items-start gap-4 border p-5 sm:flex-row sm:items-center sm:justify-between"
-					>
-						<div className="flex flex-col gap-1">
-							<h2 className="text-xl font-medium wrap-anywhere">
-								{title ?? lore.title}
-							</h2>
-							{title && <p className="font-heading">{lore.title}</p>}
-							<p className="wrap-anywhere">
-								{character.name}{" "}
-								<span className="text-muted-foreground">
-									({describeCharacter(character)})
-								</span>
-							</p>
-							{/* Read again, whole, when the Chapter is ready. */}
-							<p
-								role="status"
-								className={cn(
-									"font-medium",
-									status === "generation_failed" && "text-destructive",
-								)}
-							>
-								<span className="sr-only">
-									{title ?? lore.title}, {character.name} :{" "}
-								</span>
-								{STATUSES[status].label}
-							</p>
-							<p className="text-muted-foreground text-sm">
-								Commencée le {formatDate(createdAt)}
-							</p>
-						</div>
-						<Link
-							to="/adventures/$adventure"
-							params={{ adventure: id }}
-							className={cn(
-								buttonVariants({
-									variant: status === "in_progress" ? "default" : "outline",
-								}),
-							)}
-							aria-label={`${STATUSES[status].action} : ${title ?? lore.title}, avec ${character.name}`}
-						>
-							{STATUSES[status].action}
-						</Link>
-					</li>
+				{adventures.map((adventure) => (
+					<AdventureCard key={adventure.id} adventure={adventure} />
 				))}
 			</ul>
 		</div>
+	);
+}
+
+function AdventureCard({ adventure }: { adventure: ListedAdventure }) {
+	const { id, status, lore, title, chapterNumber, character, createdAt } =
+		adventure;
+	const { label, action } = describeStatus(adventure);
+	const isOver = status === "completed" && !adventure.canContinue;
+
+	return (
+		<li className="bg-card flex flex-col items-start gap-4 border p-5 sm:flex-row sm:items-center sm:justify-between">
+			<div className="flex min-w-0 flex-col gap-1">
+				<h2 className="text-xl font-medium wrap-anywhere">
+					{title ?? lore.title}
+				</h2>
+				{title && (
+					<p className="font-heading wrap-anywhere">
+						{lore.title}, chapitre {chapterNumber}
+					</p>
+				)}
+				<p className="wrap-anywhere">
+					{character.name}{" "}
+					<span className="text-muted-foreground">
+						({describeCharacter(character)})
+					</span>
+				</p>
+				{/* Read again, whole, when the Chapter is ready. */}
+				<p
+					role="status"
+					className={cn(
+						"font-medium",
+						status === "generation_failed" && "text-destructive",
+						isOver && "text-muted-foreground",
+					)}
+				>
+					<span className="sr-only">
+						{title ?? lore.title}, {character.name} :{" "}
+					</span>
+					{label}
+				</p>
+				<p className="text-muted-foreground text-sm">
+					Commencée le {formatDate(createdAt)}
+				</p>
+			</div>
+			<Link
+				to="/adventures/$adventure"
+				params={{ adventure: id }}
+				className={cn(
+					buttonVariants({
+						variant:
+							status === "in_progress" || adventure.canContinue
+								? "default"
+								: "outline",
+					}),
+				)}
+				aria-label={`${action} : ${title ?? lore.title}, avec ${character.name}`}
+			>
+				{action}
+			</Link>
+		</li>
 	);
 }
 

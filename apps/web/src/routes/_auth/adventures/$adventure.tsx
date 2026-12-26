@@ -1,5 +1,6 @@
 import { Button } from "@gardiens/ui/components/button";
 import { Skeleton } from "@gardiens/ui/components/skeleton";
+import { cn } from "@gardiens/ui/lib/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
 	createFileRoute,
@@ -9,7 +10,9 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
+import { PastChapters } from "@/components/play/past-chapters";
 import { Play } from "@/components/play/play";
+import { PanelNews } from "@/components/play/side-panel";
 import { NewAdventure, NextChapter } from "@/components/play/way-on";
 import {
 	type Adventure,
@@ -82,13 +85,32 @@ function AdventurePage() {
 		isPaused,
 	} = useQuery(adventureQuery(loaded.id));
 	const { adventure, isReady, open, wasOvertaken } = useShownAdventure(latest);
-	const { id, lore, character, hero, chapter, status, canContinue } = adventure;
+	const {
+		id,
+		lore,
+		character,
+		hero,
+		chapter,
+		pastChapters,
+		status,
+		canContinue,
+	} = adventure;
 	const number = chapter?.number;
 	/** The Chapter shown has ended, and the page is about the next one. */
 	const isClosed = status === "generating" || status === "generation_failed";
 	const title = isReady
 		? `Le chapitre ${latest.chapter?.number} est prêt`
 		: titleOf(adventure);
+
+	const news = isReady
+		? `${title}. Fermez ce panneau pour le commencer.`
+		: status === "generation_failed"
+			? `${title}. Fermez ce panneau pour réessayer.`
+			: undefined;
+
+	// Only of a story that was over when the page opened: a death that happens on it is
+	// for the dice to tell.
+	const [isOver] = useState(status === "completed" && !canContinue);
 
 	const heading = useHeadingFocus(status, number);
 
@@ -111,88 +133,105 @@ function AdventurePage() {
 	) : undefined;
 
 	return (
-		<div className="flex flex-col gap-10">
-			<div className="flex flex-col gap-4">
-				<p className="font-heading font-medium">
-					{lore.title}
-					{chapter && !isClosed && `, chapitre ${number}`}
-				</p>
-				<h1
-					ref={heading}
-					tabIndex={-1}
-					className="text-3xl font-medium wrap-anywhere outline-none"
-				>
-					{title}
-				</h1>
-				<p className="text-muted-foreground wrap-anywhere">
-					Avec {character.name}
-				</p>
-			</div>
-			{/* One element for every state, or screen readers miss the change. */}
-			<div role="status" className={isWaiting ? undefined : "sr-only"}>
-				{isWaiting ? (
-					<div className="text-story max-w-measure flex flex-col gap-4 font-serif">
-						<p>
-							{chapter
-								? "La suite naît de votre dénouement, de votre personnage et de ce qu’il emporte."
-								: "L’histoire naît de ce monde, de votre personnage et de son passé."}{" "}
-							Il lui faut souvent une à deux minutes, et cinq au plus.
+		<PanelNews value={news}>
+			<div className="flex flex-col gap-10">
+				<div className="flex flex-col gap-4">
+					<p className="font-heading font-medium">
+						{lore.title}
+						{chapter && !isClosed && `, chapitre ${number}`}
+					</p>
+					<h1
+						ref={heading}
+						tabIndex={-1}
+						className="text-3xl font-medium wrap-anywhere outline-none"
+					>
+						{title}
+					</h1>
+					<p className="text-muted-foreground wrap-anywhere">
+						Avec {character.name}
+					</p>
+					{isOver && (
+						<p className="max-w-measure font-medium">
+							Cette aventure est terminée : votre personnage est mort à la fin
+							de ce chapitre. Vous pouvez tout relire.
 						</p>
-						<p>
-							Vous pouvez quitter cette page : votre aventure vous attendra
-							parmi les autres.
-							{chapter &&
-								" Vous pouvez aussi relire plus bas le chapitre qui vient de finir."}
-						</p>
-						{(isError || isPaused) && (
+					)}
+				</div>
+				{/* One element for every state, or screen readers miss the change. */}
+				<div role="status" className={isWaiting ? undefined : "sr-only"}>
+					{isWaiting ? (
+						<div className="text-story max-w-measure flex flex-col gap-4 font-serif">
 							<p>
-								Le serveur ne répond plus, mais l’écriture continue peut-être.
-								Cette page se mettra à jour dès qu’il répondra.
+								{chapter
+									? "La suite naît de votre dénouement, de votre personnage et de ce qu’il emporte."
+									: "L’histoire naît de ce monde, de votre personnage et de son passé."}{" "}
+								Il lui faut souvent une à deux minutes, et cinq au plus.
 							</p>
+							<p>
+								Vous pouvez quitter cette page : votre aventure vous attendra
+								parmi les autres.
+								{chapter &&
+									" Vous pouvez aussi relire plus bas ce que vous avez déjà vécu."}
+							</p>
+							{(isError || isPaused) && (
+								<p>
+									Le serveur ne répond plus, mais l’écriture continue peut-être.
+									Cette page se mettra à jour dès qu’il répondra.
+								</p>
+							)}
+						</div>
+					) : (
+						<p>{title}</p>
+					)}
+				</div>
+				{status === "generating" && <Writing wayOn={openNext} />}
+				{status === "generation_failed" && <Failure adventure={adventure} />}
+				{pastChapters.length > 0 && (
+					<PastChapters adventure={id} chapters={pastChapters} />
+				)}
+				{chapter && (
+					<div
+						className={
+							isClosed
+								? cn(
+										"flex flex-col gap-10",
+										// The reminder above has a line of its own.
+										pastChapters.length === 0 && "border-t pt-10",
+									)
+								: undefined
+						}
+					>
+						{isClosed && (
+							<h2 className="text-2xl font-medium wrap-anywhere">
+								Chapitre {number} : {chapter.title}
+							</h2>
 						)}
+						<Play
+							key={number}
+							adventure={id}
+							character={character}
+							hero={hero}
+							chapter={chapter}
+							isClosed={isClosed}
+							wasOvertaken={wasOvertaken}
+							wayOn={
+								isClosed ? (
+									openNext
+								) : canContinue ? (
+									<NextChapter
+										adventure={id}
+										after={chapter.number}
+										hero={hero}
+									/>
+								) : (
+									<NewAdventure />
+								)
+							}
+						/>
 					</div>
-				) : (
-					<p>{title}</p>
 				)}
 			</div>
-			{status === "generating" && <Writing wayOn={openNext} />}
-			{status === "generation_failed" && <Failure adventure={adventure} />}
-			{chapter && (
-				<div
-					className={
-						isClosed ? "flex flex-col gap-10 border-t pt-10" : undefined
-					}
-				>
-					{isClosed && (
-						<h2 className="text-2xl font-medium wrap-anywhere">
-							Chapitre {number} : {chapter.title}
-						</h2>
-					)}
-					<Play
-						key={number}
-						adventure={id}
-						character={character}
-						hero={hero}
-						chapter={chapter}
-						isClosed={isClosed}
-						wasOvertaken={wasOvertaken}
-						wayOn={
-							isClosed ? (
-								openNext
-							) : canContinue ? (
-								<NextChapter
-									adventure={id}
-									after={chapter.number}
-									hero={hero}
-								/>
-							) : (
-								<NewAdventure />
-							)
-						}
-					/>
-				</div>
-			)}
-		</div>
+		</PanelNews>
 	);
 }
 

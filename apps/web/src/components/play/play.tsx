@@ -16,7 +16,7 @@ import {
 import { describeCharacter } from "@/lib/characters";
 import { queryClient, trpc } from "@/utils/trpc";
 import { ChoiceForm } from "./choice-form";
-import { Ending } from "./ending";
+import { EndingText } from "./ending";
 import { Fight } from "./fight";
 import { Inventory } from "./inventory";
 import { describeLoot, FoundLoot } from "./loot";
@@ -51,8 +51,11 @@ export function Play({
 	wayOn: React.ReactNode;
 }) {
 	const { turn } = latest.chapter;
-	// A finished Chapter opens as a book to read again, from its first page.
-	const [isFinishedBook] = useState(latest.chapter.event.ending !== null);
+	// Once there is nothing more to do in it, a Chapter opens as a book to read again,
+	// from its first page. At an Ending that has a way on, the page is as it was left.
+	const [isFinishedBook] = useState(
+		isClosed || latest.chapter.event.ending === "death",
+	);
 	const { queryKey } = adventureQuery(id);
 	const play = useMutation(
 		trpc.adventure.playTurn.mutationOptions({
@@ -157,11 +160,16 @@ export function Play({
 		<div key={`panels-${shownTurn}`} className="flex flex-wrap gap-3">
 			{pastTurns.length > 0 && !isFinishedBook && (
 				<SidePanel
-					action="Relire l’histoire"
+					action="Relire le chapitre"
 					icon={BookOpen}
-					title="Votre histoire"
+					title={`Chapitre ${latest.chapter.number}`}
 				>
-					<PastTurns turns={pastTurns} />
+					<div className="flex flex-col gap-10">
+						<p className="font-heading text-3xl font-medium wrap-anywhere">
+							{latest.chapter.title}
+						</p>
+						<PastTurns turns={pastTurns} />
+					</div>
 				</SidePanel>
 			)}
 			<SidePanel action="Votre fiche" icon={UserRound} title="Votre fiche">
@@ -269,13 +277,15 @@ export function Play({
 			)}
 			{!isTestRolling && (
 				<>
-					<h2 className="text-2xl font-medium">
+					<h2 className="text-2xl font-medium wrap-anywhere">
 						{event.ending ? "Dénouement" : `Passage ${passage}`}
 					</h2>
 					{event.ending ? (
-						<Ending text={event.text} outcome={event.ending} wayOn={wayOn}>
+						<>
+							<EndingText text={event.text} outcome={event.ending} />
 							{panels}
-						</Ending>
+							{wayOn}
+						</>
 					) : (
 						<>
 							<StoryText text={event.text} />
