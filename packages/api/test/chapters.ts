@@ -2,6 +2,8 @@ type Exit = { to?: string; consequence?: string; loot?: string[] };
 
 type Choice = {
 	text?: string;
+	/** Of a Choice that needs an Item. */
+	needs?: string;
 	/** Of a plain Choice. */
 	to?: string;
 	consequence?: string;

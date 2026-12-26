@@ -12,7 +12,10 @@ type Exit = {
 	loot?: string[];
 };
 
-type Choice = Exit | { difficulty: Difficulty; success: Exit; failure: Exit };
+type Choice = {
+	/** Id of the story Item without which the hero does not see it. */
+	needs?: string;
+} & (Exit | { difficulty: Difficulty; success: Exit; failure: Exit });
 
 /** What an Event is for, in any Lore, and then its Choices or what it ends on. */
 type Step = { purpose: string } & ({ choices: Choice[] } | { ending: Outcome });
@@ -33,6 +36,8 @@ type Slot =
  * - A success never leads where a plain Choice of the same Event leads, or there
  *   would be no reason to take the risk. A failure may: its consequence says what
  *   it cost.
+ * - A Choice that needs an Item makes up for the search: it leads where only a success
+ *   does, or risks less. It comes on top of three others.
  * - The truth comes out in the "victory" Endings only, and these follow from a
  *   Skill Test only.
  * - No purpose tells how the hero came: several ways can lead to its Event.
@@ -161,6 +166,7 @@ const TWO_ROADS: Frame = {
 				{ to: "5i" },
 				{ to: "5d" },
 				{ difficulty: 10, success: { to: "5c" }, failure: { to: "5d" } },
+				{ needs: "i1", to: "5c" },
 			],
 		},
 		"4c": {
@@ -170,6 +176,12 @@ const TWO_ROADS: Frame = {
 				{ to: "5b" },
 				{ to: "5f" },
 				{ difficulty: 10, success: { to: "5e" }, failure: { to: "5d" } },
+				{
+					needs: "i2",
+					difficulty: 10,
+					success: { to: "5e" },
+					failure: { to: "5b" },
+				},
 			],
 		},
 		"4d": {
@@ -179,6 +191,12 @@ const TWO_ROADS: Frame = {
 				{ to: "5g" },
 				{ to: "5f" },
 				{ difficulty: 15, success: { to: "5a" }, failure: { to: "5h" } },
+				{
+					needs: "i2",
+					difficulty: 10,
+					success: { to: "5a" },
+					failure: { to: "5g" },
+				},
 			],
 		},
 		"5a": {
@@ -326,6 +344,7 @@ const LONG_ROAD: Frame = {
 				{ to: "6a" },
 				{ to: "5c" },
 				{ difficulty: 15, success: { to: "7a" }, failure: { to: "6c" } },
+				{ needs: "i2", to: "7a" },
 			],
 		},
 		"5c": {
@@ -358,6 +377,12 @@ const LONG_ROAD: Frame = {
 				{ to: "8b" },
 				{ to: "8d" },
 				{ difficulty: 10, success: { to: "8a" }, failure: { to: "8c" } },
+				{
+					needs: "i1",
+					difficulty: 10,
+					success: { to: "8a" },
+					failure: { to: "8d" },
+				},
 			],
 		},
 		"7b": {
@@ -437,6 +462,7 @@ const GATHERING: Frame = {
 					success: { to: "3b", loot: ["i5"] },
 					failure: { to: "4a", loot: ["i6"] },
 				},
+				{ needs: "i1", to: "3b" },
 			],
 		},
 		"2c": {
@@ -494,6 +520,12 @@ const GATHERING: Frame = {
 				{ to: "6b" },
 				{ to: "6c" },
 				{ difficulty: 10, success: { to: "6a" }, failure: { to: "6b" } },
+				{
+					needs: "i3",
+					difficulty: 10,
+					success: { to: "6a" },
+					failure: { to: "6c" },
+				},
 			],
 		},
 		"5b": {
@@ -503,6 +535,7 @@ const GATHERING: Frame = {
 				{ to: "6d" },
 				{ to: "6f" },
 				{ difficulty: 10, success: { to: "6c" }, failure: { to: "6d" } },
+				{ needs: "i2", to: "6c" },
 			],
 		},
 		"5c": {
@@ -648,6 +681,12 @@ const THREE_DOORS: Frame = {
 				{ to: "5b" },
 				{ to: "5d" },
 				{ difficulty: 10, success: { to: "5a" }, failure: { to: "5b" } },
+				{
+					needs: "i1",
+					difficulty: 5,
+					success: { to: "5a" },
+					failure: { to: "5b" },
+				},
 			],
 		},
 		"4b": {
@@ -657,6 +696,7 @@ const THREE_DOORS: Frame = {
 				{ to: "5d" },
 				{ to: "5h" },
 				{ difficulty: 10, success: { to: "5c" }, failure: { to: "5h" } },
+				{ needs: "i2", to: "4c" },
 			],
 		},
 		"4c": {
@@ -666,6 +706,12 @@ const THREE_DOORS: Frame = {
 				{ to: "5f" },
 				{ to: "5i" },
 				{ difficulty: 10, success: { to: "5e" }, failure: { to: "5g" } },
+				{
+					needs: "i3",
+					difficulty: 10,
+					success: { to: "5e" },
+					failure: { to: "5f" },
+				},
 			],
 		},
 		"4d": {
@@ -793,17 +839,30 @@ export function showEvents(frame: Frame): string {
 }
 
 function showChoice(frame: Frame, choice: Choice) {
-	if ("to" in choice) {
-		return `        { "to": "${choice.to}", "where": "...", "text": "...", ${showResult(choice)} }`;
+	const { needs } = choice;
+	const isTest = "difficulty" in choice;
+	const next = isTest ? frame.events[choice.success.to] : undefined;
+	const isOnTruth = next && "ending" in next && next.ending === "victory";
+	const hints = [
+		...(needs ? [`uses the Item ${needs}, which its sentence names`] : []),
+		// Where the model gives the answer to the mystery away.
+		...(isOnTruth
+			? [
+					needs
+						? "neither the Choice nor its success gives the answer to the mystery"
+						: "acts on a clue. Neither the Choice nor its success says what the clue proves",
+				]
+			: []),
+	];
+	const notes = [
+		...(needs ? [`"needs": "${needs}", `] : []),
+		...(hints.length > 0 ? [`"hint": "${hints.join(", and ")}", `] : []),
+	].join("");
+	if (!isTest) {
+		return `        { ${notes}"to": "${choice.to}", "where": "...", "text": "...", ${showResult(choice)} }`;
 	}
 	const { difficulty, success, failure } = choice;
-	const next = frame.events[success.to];
-	// Where the model gives the answer to the mystery away.
-	const hint =
-		next && "ending" in next && next.ending === "victory"
-			? ` "hint": "acts on a clue. Neither the Choice nor its success says what the clue proves",`
-			: "";
-	return `        { "skill": "...", "difficulty": ${difficulty},${hint} "text": "...",
+	return `        { "skill": "...", "difficulty": ${difficulty}, ${notes}"text": "...",
           "success": { "to": "${success.to}", "where": "...", ${showResult(success)} },
           "failure": { "to": "${failure.to}", "where": "...", ${showResult(failure)} } }`;
 }

@@ -5,7 +5,13 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { describeLore, nextNumber, showAdventure } from "../adventure-view";
-import { chapterSchema, findEvent, findLoot, followChoice } from "../chapter";
+import {
+	chapterSchema,
+	findEvent,
+	findLoot,
+	followChoice,
+	listOpenChoices,
+} from "../chapter";
 import { characterSchema } from "../character";
 import type { Context } from "../context";
 import { creationKeySchema } from "../creation-key";
@@ -192,7 +198,12 @@ export const adventureRouter = router({
 			}
 			const chapter = chapterSchema.parse(stored.document);
 			const event = findEvent(chapter, found.currentEvent);
-			const choice = event.choices.find(({ id }) => id === input.choice);
+			const character = characterSchema.parse(found.character);
+			const hero = readHero(found.hero, character);
+			const choice = listOpenChoices(event, hero).find(
+				({ choice }) => choice.id === input.choice,
+			)?.choice;
+			// The same whether it does not exist or needs an Item the hero lacks.
 			if (!choice) {
 				throw new TRPCError({
 					code: "BAD_REQUEST",
@@ -200,18 +211,12 @@ export const adventureRouter = router({
 				});
 			}
 
-			const character = characterSchema.parse(found.character);
 			const roll =
 				"skill" in choice
 					? rollSkillTest(ctx.dice, character.sheet, choice)
 					: null;
 			const exit = followChoice(choice, roll);
 			const nextEvent = findEvent(chapter, exit.to);
-			const hero = addLoot(
-				leaveNearbyItems(readHero(found.hero, character)),
-				findLoot(chapter, exit),
-				stored.number,
-			);
 			await tx.insert(turn).values({
 				adventureId: found.id,
 				number,
@@ -226,7 +231,11 @@ export const adventureRouter = router({
 				.set({
 					currentEvent: nextEvent.id,
 					status: nextEvent.ending ? "completed" : "in_progress",
-					hero,
+					hero: addLoot(
+						leaveNearbyItems(hero),
+						findLoot(chapter, exit),
+						stored.number,
+					),
 				})
 				.where(eq(adventure.id, found.id));
 		}),

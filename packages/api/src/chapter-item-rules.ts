@@ -86,6 +86,32 @@ export function findItemProblems(
 			);
 		}
 	}
+
+	const storyItems = new Set(
+		[...items, ...listCarried(hero)]
+			.filter(({ kind }) => kind === "story")
+			.map(({ id }) => id),
+	);
+	for (const event of events) {
+		for (const [index, { needs }] of event.choices.entries()) {
+			if (!needs) continue;
+			const name = `Event "${event.id}", Choice ${index + 1}`;
+			if (!storyItems.has(needs)) {
+				problems.push(
+					`${name}: it "needs" "${needs}", which is not a story Item.`,
+				);
+			} else if (
+				!carried.has(needs) &&
+				!ways.some(
+					({ exit }) => exit.loot.includes(needs) && leadsTo(exit.to, event.id),
+				)
+			) {
+				problems.push(
+					`${name}: it "needs" "${needs}", which no path to it can find.`,
+				);
+			}
+		}
+	}
 	return problems;
 }
 

@@ -3,7 +3,7 @@ import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { dice as realDice } from "../src/dice";
 import type { Ability, Skill } from "../src/srd";
 import type { StoryModel } from "../src/story-model";
-import { type Reply, validReply } from "./chapters";
+import { eventOf, type Reply, validReply } from "./chapters";
 import { createCharacter, newKey, type Player, settled } from "./play";
 import { recordedDndMcp } from "./recorded-dnd-mcp";
 import { chosenDice, replyWith, setupApi } from "./setup";
@@ -106,6 +106,7 @@ test("a plain Choice leads to its Event, without a roll", async () => {
 				id: expect.any(String),
 				text: `SECRET 2b, choix ${position}`,
 				skill: null,
+				item: null,
 			})),
 		),
 	);
@@ -474,6 +475,18 @@ test("no answer, refusals included, gives away what comes next", async () => {
 			failure: { to: failure, consequence: `SECRET ${event.id}-4-failure` },
 		});
 	}
+	// For a hero who still has the key, which this one leaves behind.
+	for (const [id, to] of [
+		["3b", "4a"],
+		["4b", "5a"],
+	] as const) {
+		eventOf(reply, id).choices?.push({
+			needs: "item-key",
+			text: `SECRET ${id}-hidden`,
+			to,
+			consequence: `SECRET ${id}-hidden`,
+		});
+	}
 	const { player, adventure } = await start(
 		JSON.parse(JSON.stringify(reply).replaceAll(/"(\d[abc])"/g, '"event-$1"')),
 	);
@@ -485,7 +498,7 @@ test("no answer, refusals included, gives away what comes next", async () => {
 		const secrets = text.match(/SECRET [\w-]+/g) ?? [];
 		for (const secret of secrets) expect(reached).toContain(secret.slice(7));
 		expect(text).not.toMatch(/event-|item-/);
-		expect(text).not.toMatch(/"(to|success|failure|nextEvent)"/);
+		expect(text).not.toMatch(/"(to|success|failure|nextEvent|needs)"/);
 	};
 	const refusals = async (shown: Adventure) => {
 		const turn = shown.chapter?.turn ?? 0;
@@ -522,6 +535,11 @@ test("no answer, refusals included, gives away what comes next", async () => {
 		for (const refusal of await refusals(shown)) {
 			expect(refusal).toBeInstanceOf(Error);
 			check(refusal, reached);
+		}
+		const key = shown.hero.carried.find(({ name }) => name === "SECRET key");
+		if (key) {
+			const left = { id, action: "put-down", item: key.id } as const;
+			check(await player.adventure.handleItem(left), reached);
 		}
 		// Only that of the tests already rolled.
 		expect(json(shown).match(/"difficulty"/g) ?? []).toHaveLength(

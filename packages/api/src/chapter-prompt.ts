@@ -50,14 +50,14 @@ const writeInstructions = (
 # Events
 
 - "purpose" is what an Event is for in this Chapter. Give it a place, people and facts of the Lore. It is a note for you: the reader never sees it.
-- "from" lists every way into an Event. Its text comes after any of them, so it starts when the hero is already there, and shows what is true for everyone who comes: the place, the people, what they do and say now. It never tells or guesses how the hero came, what they did before, what they hold or what they know, and nobody in it mentions these. When the Event needs an object, it puts one within reach.
+- "from" lists every way into an Event. Its text comes after any of them, so it starts when the hero is already there, and shows what is true for everyone who comes: the place, the people, what they do and say now. It never tells or guesses how the hero came, what they did before, what they hold or what they know, and nobody in it mentions these. When the Event needs an object, it puts one within reach, but never an Item.
 
 # Choices
 
 - A Choice is one sentence of at most 20 words that says what the hero does: « Vous suivez le berger jusqu’au col. » It does not tell the result.
 - "where" is a note: in 2 to 6 words, the place of the Event that "to" names. The Choice and its consequence set out for that place, and no other.
 - "hint" is a note that some Choices have. Follow it.
-- A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. The hero may have come another way, without the object or the secret of an earlier Event: « Vous lui montrez la lettre » is wrong when the text above has no letter.
+- A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. The hero may have come another way, without the object or the secret of an earlier Event: « Vous lui montrez la lettre » is wrong when the text above has no letter. Only a Choice with "needs" does otherwise.
 - The Choices of an Event are real alternatives, with different intentions, risks or values. None is obviously right or useless.
 - A Skill Test is a Choice whose success is uncertain. Its sentence says what the hero attempts, and its skill is the one this takes.
 - Difficulty: ${DIFFICULTIES.join(", ")}, for very easy, easy, medium and hard. Vary the skills. Offer some that the hero masters and some that they do not.
@@ -67,7 +67,7 @@ const writeInstructions = (
 
 - The reader sees a consequence right after their Choice, and then the text of the Event it leads to. In 1 to 3 sentences, 20 to 45 words, it tells what this act brings at once, then has the hero arrive at the place in "where". It stops there: the Event describes the place and the people, and nothing is said twice.
 - It is the only text that knows what the hero has just done, so it is precise: who answers, what moves, what opens or closes, who now trusts or distrusts the hero.
-- A Skill Test has two. That of "success" shows the attempt succeed, and gives the hero something that no other Choice of the Event gives: a confidence, an ally, time, a way in. That of "failure" shows it fail, and costs the hero someone’s trust, time or an opportunity, never a wound or an object.
+- A Skill Test has two. That of "success" shows the attempt succeed, and gives the hero something that no plain Choice of the Event gives: a confidence, an ally, time, a way in. That of "failure" shows it fail, and costs the hero someone’s trust, time or an opportunity, never a wound or an object.
 
 # Items
 
@@ -76,6 +76,7 @@ const writeInstructions = (
 - The hero gains an Item only where "loot" has its id. The consequence beside it then shows this Item, by its name, within reach or held out to the hero, and says why it is there. It stops at that: it never says that the hero takes, receives, wears or keeps it, because the reader decides.
 - No text gives the hero any other object: nobody hands one over, and the hero picks none up. No text breaks, uses up, loses or takes away what the hero carries. An object that the text of an Event names can be used on the spot, and stays there.
 - Without "loot", a consequence brings no object. An Event and its Choices never mention an Item, because the hero may not have found it.
+- A Choice with "needs" is the one exception. Only a hero who carries that Item sees it, so its sentence says what the hero does with the Item, and names it as in "name": « Vous tendez la Dague du passeur à la veuve. » The hero still has the Item after. The text of the Event is read by everyone, with or without the Item: it does not mention it, does not put one like it within reach, and does not hint that something is missing or could help.
 - Weapons have one of these "key", and armours too. Choose for each another type than those the hero has already, and a name that shows its type:
 ${listKeys("weapon", trainedWeapons(key), WEAPONS)}
 ${listKeys("armour", trainedArmours(key), ARMOURS)}
@@ -85,12 +86,12 @@ ${listKeys("armour", trainedArmours(key), ARMOURS)}
 The server rejects the Chapter if one of these rules is broken:
 
 - ${events.min} to ${events.max} Events, ids included once each, and one start.
-- An Event has ${choices.min} to ${choices.max} Choices that lead to at least ${destinations.min} different Events, or it is an Ending without Choices.
+- An Event has ${choices.min} to ${choices.max} Choices, those with "needs" included, or it is an Ending without Choices. At least ${choices.min} Choices have no "needs", and these lead to at least ${destinations.min} different Events.
 - Every id a Choice leads to exists. Every Event can be reached from the start. No path ever comes back to an Event already read.
 - Every path from the start to an Ending has ${path.min} to ${path.max} Events, both included.
 - At least ${endings.min} Endings, each with its outcome: ${OUTCOMES.join(", ")}.
 - At least ${skillTests.min} Skill Test. Its success and its failure lead to different Events.
-- ${items.min} to ${items.max} Items, ids included once each, with at most ${loot.max} in one "loot". Each is in the "loot" of at least one Choice, and no path finds the same one twice.
+- ${items.min} to ${items.max} Items, ids included once each, with at most ${loot.max} in one "loot". Each is in the "loot" of at least one Choice, and no path finds the same one twice. The Item that a Choice "needs" is a "story" one, found on a path that leads to this Choice.
 - Every plain Choice has its "consequence", and every Skill Test one in "success" and one in "failure".
 
 The JSON to fill in, below, already keeps all of them, so spend your effort on the story.
@@ -117,7 +118,7 @@ ${showEvents(frame)}
   ]
 }
 
-- Keep every Item, every Event and every Choice, in this order, with its id, "kind", "purpose", "from", "ending", "hint", and every "to" and "loot" exactly as they are. Add none, remove none: write the story for these links, never the links for the story.
+- Keep every Item, every Event and every Choice, in this order, with its id, "kind", "purpose", "from", "ending", "hint", and every "to", "loot" and "needs" exactly as they are. Add none, remove none: write the story for these links, never the links for the story.
 - Replace every "..." with a text, plain, without Markdown or HTML. The title has 2 to 6 words. It comes from this hero's own story, and gives nothing away.
 - "skill" is one of: ${SKILL_KEYS.join(", ")}.
 - "difficulty" may change to suit what the hero attempts, but only to ${DIFFICULTIES.join(", ")}. No other number exists.

@@ -4,6 +4,7 @@ import {
 	findEvent,
 	findLoot,
 	followChoice,
+	listOpenChoices,
 } from "./chapter";
 import { type Character, characterSchema } from "./character";
 import type { Context } from "./context";
@@ -19,7 +20,8 @@ export function describeLore(lores: Context["lores"], slug: string) {
 /** An Adventure as its Player may see it now. */
 export function showAdventure(lores: Context["lores"], found: Found) {
 	const character = characterSchema.parse(found.character);
-	const chapter = showChapter(found);
+	const hero = readHero(found.hero, character);
+	const chapter = showChapter(found, hero);
 	const isDead = chapter?.event.ending === "death";
 	return {
 		id: found.id,
@@ -27,7 +29,7 @@ export function showAdventure(lores: Context["lores"], found: Found) {
 		lore: describeLore(lores, found.lore),
 		/** As created, whatever happened to the hero since. */
 		character,
-		hero: showHero(readHero(found.hero, character), character, isDead),
+		hero: showHero(hero, character, isDead),
 		chapter,
 	};
 }
@@ -59,10 +61,13 @@ function showHero(hero: Hero, character: Character, isDead: boolean) {
  * difficulty of the tests still to roll stay behind, and so does the id of the
  * Events, which the model chose and which can tell where in the story they stand.
  */
-function showChapter({ chapters: [stored], turns, currentEvent }: Found) {
+function showChapter(
+	{ chapters: [stored], turns, currentEvent }: Found,
+	hero: Hero,
+) {
 	if (!stored) return null;
 	const chapter = chapterSchema.parse(stored.document);
-	const { text, ending, choices } = findEvent(chapter, currentEvent);
+	const event = findEvent(chapter, currentEvent);
 	return {
 		title: chapter.title,
 		/** Number of the Turn to play next, from 1. */
@@ -72,14 +77,17 @@ function showChapter({ chapters: [stored], turns, currentEvent }: Found) {
 			.filter((played) => played.chapter === stored.number)
 			.map((played) => showTurn(chapter, played)),
 		event: {
-			text,
+			text: event.text,
 			/** What the Ending brings, or null for any other Event. */
-			ending,
-			choices: choices.map((choice) => ({
+			ending: event.ending,
+			/** Those the hero can make with what they carry now. */
+			choices: listOpenChoices(event, hero).map(({ choice, item }) => ({
 				id: choice.id,
 				text: choice.text,
 				/** The skill it puts to the test, if any. */
 				skill: "skill" in choice ? choice.skill : null,
+				/** Name of the Item it uses, which the hero keeps, if any. */
+				item: item?.name ?? null,
 			})),
 		},
 	};
