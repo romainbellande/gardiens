@@ -66,6 +66,20 @@
 	--text-story: 1.1875rem;
 	--text-story--line-height: 1.65;
 	--container-measure: 36rem;
+	/* A die thrown on the table, and its number once it is about to stop. */
+	--animate-die-roll: die-roll 1.5s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+	--animate-die-value: die-value 1.5s linear both;
+	@keyframes die-roll {
+		from {
+			transform: translate(-1rem, -0.5rem) rotate(-3turn);
+		}
+	}
+	@keyframes die-value {
+		from,
+		70% {
+			opacity: 0;
+		}
+	}
 	--color-ring: var(--ring);
 	--color-input: var(--input);
 	--color-border: var(--border);
