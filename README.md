@@ -153,7 +153,9 @@ A production build looks for the same folder: deploy `apps/server/.dnd-mcp` next
 
 dnd-mcp declares the MIT licence in its `package.json`, but its repository has no licence file. Confirm this with its author before distributing the game together with it.
 
-Only `packages/api/src/rules.ts` reads its answers. The tests replay answers recorded from the real program. To record them again, run this command, then look at `git diff` to see what changed:
+Only `packages/api/src/rules.ts` reads its answers. The numbers of weapons, armour and enemies do not come from it: they are in a static table, `packages/api/src/srd-gear.ts`, which a test compares with what dnd-mcp says. Never remove an entry from that table, because stored Adventures refer to it.
+
+The tests replay answers recorded from the real program. To record them again, run this command, then look at `git diff` to see what changed:
 
 ```bash
 bun run --filter @gardiens/api dnd-mcp:record
