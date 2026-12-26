@@ -33,6 +33,8 @@ export function readPastChapter(
 
 /** What a next Chapter follows from. */
 export type StorySoFar = {
+	/** Of all the earlier Chapters. */
+	titles: string[];
 	/**
 	 * Of the earlier Chapters, in order. One that was continued before Summaries
 	 * existed is missing.
@@ -49,6 +51,7 @@ export function recallStory(past: PastChapter[]): StorySoFar | null {
 	const last = past.at(-1);
 	if (!last) return null;
 	return {
+		titles: past.map(({ chapter: { title } }) => title),
 		summaries: past.flatMap(({ number, summary }) =>
 			summary === null ? [] : [{ chapter: number, summary }],
 		),

@@ -224,7 +224,7 @@ function showChoice(frame: FittedFrame, choice: Choice<string[]>) {
 			? [
 					needs
 						? "neither the Choice nor its success gives the answer to the mystery"
-						: "acts on a clue. Neither the Choice nor its success says what the clue proves",
+						: "acts on a clue. Neither the Choice nor its success says what the clue proves, or anything false about it",
 				]
 			: []),
 	];
@@ -266,9 +266,12 @@ function showFight(frame: FittedFrame, fight: Fight) {
 	return `"fight": {\n        "enemy": "...",\n${results.join(",\n")}\n      }`;
 }
 
-/** The loot comes just before the text that shows it. */
-function showResult({ loot }: Exit) {
-	return `${loot ? `"loot": ${JSON.stringify(loot)}, ` : ""}"consequence": "..."`;
+/**
+ * The loot comes just before the text that shows it. It is there even when empty: the
+ * model otherwise forgets it on the other results too, once it has written a few without.
+ */
+function showResult({ loot = [] }: Exit) {
+	return `"loot": ${JSON.stringify(loot)}, "consequence": "..."`;
 }
 
 const FIGHT_WAYS = {

@@ -56,7 +56,7 @@ const TWO_SIDES_OF_AN_ENDING: NextFrame = {
 		},
 		"2b": {
 			purpose:
-				"With someone who paid for the last Ending: what they have lost, what they hold against the hero or hope from them, and what they are about to do. A clue.",
+				"With someone who paid for the last Ending: what they have lost, what they hold against the hero or hope from them, and what they are about to do. A clue. What the hero’s backstory left open comes back here, in their words.",
 			choices: [
 				{ to: "3a", loot: ["i1"] },
 				{ to: "3c", loot: ["i2"] },
@@ -120,9 +120,9 @@ const TWO_SIDES_OF_AN_ENDING: NextFrame = {
 		},
 		"4b": {
 			purpose: {
-				open: "The villain’s people hold the hero, and want to know what they know. One of them has not forgotten the last Ending, and wavers.",
+				open: "The villain’s people hold the hero, and want to know what they have seen since the last Ending. One of them has not forgotten what the hero did then, and wavers.",
 				settled:
-					"Those who gain from the new trouble hold the hero, and want to know what they know. One of them has not forgotten the last Ending, and wavers.",
+					"Those who gain from the new trouble hold the hero, and want to know what they have seen since the last Ending. One of them has not forgotten what the hero did then, and wavers.",
 			},
 			choices: [
 				{ to: "5a" },
@@ -155,9 +155,9 @@ const TWO_SIDES_OF_AN_ENDING: NextFrame = {
 		},
 		"5a": {
 			purpose: {
-				open: "Face to face with the villain, who knows what the hero did in the last Ending, and has a use for them. A clue is in sight.",
+				open: "Face to face with the villain, who knows what the hero did in the last Ending and something of their backstory, and has a use for them. A clue is in sight.",
 				settled:
-					"Face to face with the one behind the new trouble, who knows what the hero did in the last Ending, and has a use for them. A clue is in sight.",
+					"Face to face with the one behind the new trouble, who knows what the hero did in the last Ending and something of their backstory, and has a use for them. A clue is in sight.",
 			},
 			choices: [
 				{ to: "6e" },
@@ -207,7 +207,7 @@ const TWO_SIDES_OF_AN_ENDING: NextFrame = {
 		},
 		"6d": {
 			purpose:
-				"One faction has what it wanted. Who pays, and what the hero has become to the other.",
+				"One faction has what it wanted. Who pays, what the hero has become to the other, and what this changes for the hero’s own past.",
 			ending: "other",
 		},
 		"6e": {
@@ -274,7 +274,7 @@ const SOMEONE_IS_MISSING: NextFrame = {
 	events: {
 		"1a": {
 			purpose:
-				"Where the last Ending left the hero, after some rest. What it has changed for the people there. Someone whom this Ending touched has been gone since the night before. Those who care want them back before it is too late, and others would rather nobody looked.",
+				"Where the last Ending left the hero, after some rest. What it has changed for the people there. Someone whom this Ending touched, but who never went missing in an earlier Chapter, has been gone since the night before. Those who care want them back before it is too late, and others would rather nobody looked.",
 			choices: [
 				{ to: "2a" },
 				{ to: "2b", loot: ["i3"] },
@@ -305,7 +305,7 @@ const SOMEONE_IS_MISSING: NextFrame = {
 		},
 		"3a": {
 			purpose:
-				"What the missing person was doing in secret since the last Ending, and for whom. A clue.",
+				"What the missing person was doing in secret since the last Ending, and for whom. A clue. It touches what the hero’s backstory left open.",
 			choices: [
 				{ to: "4a" },
 				{ to: "4b", loot: ["i2"] },
@@ -367,9 +367,9 @@ const SOMEONE_IS_MISSING: NextFrame = {
 		},
 		"5a": {
 			purpose: {
-				open: "Face to face with the villain, from whom the missing person has run. The villain speaks well, and offers to forget the matter. A clue is in sight.",
+				open: "Face to face with the villain, from whom the missing person has run. The villain speaks well, knows something of the hero’s backstory, and offers to forget the matter. A clue is in sight.",
 				settled:
-					"Face to face with the one behind the new trouble, from whom the missing person has run. This one speaks well, and offers to forget the matter. A clue is in sight.",
+					"Face to face with the one behind the new trouble, from whom the missing person has run. This one speaks well, knows something of the hero’s backstory, and offers to forget the matter. A clue is in sight.",
 			},
 			choices: [
 				{ to: "6d" },
@@ -419,7 +419,7 @@ const SOMEONE_IS_MISSING: NextFrame = {
 		},
 		"6c": {
 			purpose:
-				"The missing person goes away for good, free. What they leave the others to face, and what the hero must keep silent.",
+				"The missing person goes away for good, free. What they leave the others to face, what the hero must keep silent, and what this changes for the hero’s own past.",
 			ending: "other",
 		},
 		"6d": {

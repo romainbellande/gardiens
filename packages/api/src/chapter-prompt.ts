@@ -43,9 +43,9 @@ const writeInstructions = (
 - The Lore is your only source for the world. Use ${story?.isSettled ? "what is left of its main conflict" : "its main conflict"}, several of its locations, its NPCs with their goals, both factions, its special rule with its cost, and its clues. Do not contradict it: keep its numbers, its places and who did what.
 - The reader has never seen the Lore. Say in a few words who people are and what places are, in each Event where a path may meet them for the first time.
 - The hero's race, class, background and backstory must change what happens, and not only be mentioned. Tie something precise from the backstory to ${story?.isSettled ? "the new trouble" : "the conflict of the Lore"}, and let some Choices be possible because of who the hero is.
-- Is the hero a man or a woman? Only a pronoun, an agreement or a word of the backstory can tell, never the name or the class. Keep to it everywhere. If there is none, no word of the Chapter tells either, not even what others call the hero: « la fatigue vous gagne », not « vous êtes épuisé ».
+- Is the hero a man or a woman? Only a pronoun, an agreement or a word of the backstory can tell, never the name or the class. Keep to it everywhere. If there is none, no word of the Chapter tells either, not even what others call the hero.
 - An Event has 80 to 140 words, in 2 to 4 paragraphs separated by a blank line ("\\n\\n"). It ends on a situation that calls for a decision, or on the attack of an enemy.
-- An Ending has 90 to 150 words, and tells one precise outcome, for the reader and for the people of the Lore. It goes on from the consequence before it, without telling that act again.
+- An Ending has 90 to 150 words, and tells one precise outcome, for the reader and for the people of the Lore. It goes on from the consequence before it, without telling that act again. It is true whichever way the reader came: it leaves out what differs from one path to the other, and decides the rest. After any but a "death", the story can go on in another Chapter: the Ending stops that night or the next day, with the hero still there, and tells nothing of the months and years to come.
 ${story ? writeNextInstructions(story) : ""}
 # The mystery
 
@@ -63,7 +63,7 @@ ${story?.isSettled ? SETTLED_MYSTERY : "- The Lore has a mystery."} Its answer i
 - "where" is a note: in 2 to 6 words, the place of the Event that "to" names. The Choice and its consequence set out for that place, and no other.
 - "hint" is a note that some Choices and fights have. Follow it.
 - A Choice only uses people, places, objects and facts that the text just above it, in its own Event, has named. The hero may have come another way, without the object or the secret of an earlier Event: « Vous lui montrez la lettre » is wrong when the text above has no letter. Only a Choice with "needs" does otherwise.
-- The hero uses an object on the spot, and never takes, steals, buys or carries it away: « Vous lisez le registre » is right, « Vous prenez le registre » and « Vous portez le registre au capitaine » are wrong. A Choice with "loot" is no exception: its sentence does not say that there is something to find.
+- The hero uses an object on the spot, and never takes, steals, buys or carries it away: « Vous lisez le registre » is right, « Vous prenez le registre » and « Vous portez le registre au capitaine » are wrong. A Choice whose "loot" has an Item is no exception: its sentence does not say that there is something to find.
 - The Choices of an Event are real alternatives, with different intentions, risks or values. None is obviously right or useless.
 - A Skill Test is a Choice whose success is uncertain. Its sentence says what the hero attempts, and its skill is the one this takes.
 - Difficulty: ${DIFFICULTIES.join(", ")}, for very easy, easy, medium and hard. Vary the skills. Offer some that the hero masters and some that they do not.
@@ -78,19 +78,19 @@ ${story?.isSettled ? SETTLED_MYSTERY : "- The Lore has a mystery."} Its answer i
 # Fights
 
 - An Event with "fight" has no Choices: the hero fights one enemy there, blow by blow, and the game plays it with dice between your texts. You only write what comes before and after.
-- "enemy" is the name of one of the enemies listed after the Lore, copied exactly: the one that belongs in this place. The text of the Event brings it in by this name, shows it as its description does, and says what it wants. Its last sentence is the attack: the enemy leaps, strikes or charges, and nothing tells yet whether the blow lands. The enemy comes alone and never talks its way out, and nobody helps either side.
+- "enemy" is the name of one of the enemies listed after the Lore, copied exactly: the one that belongs in this place. The text of the Event brings it in by this name, shows it as its description does, and says what it wants. Its last sentence is the attack itself, and more than a threat: the enemy leaps, strikes or charges, each in its own way, and nothing tells yet whether the blow lands. The enemy comes alone and never talks its way out, and nobody helps either side.
 - A fight has three consequences, written like the others. That of "victory" says that the enemy is beaten, and what this opens. That of "defeat" shows the hero fall: follow its "hint", and if they live, say who or what brings them to "where", and why they were spared. That of "flight" shows the hero break away while the enemy still stands, and what this leaves behind.
 - You do not know how the fight went: it may have been short or long, easy or close. No text says so, nor how badly either side is hurt, nor names the hero’s weapon, armour or spells. The Events after a fight never say whether the hero fought, won or fled, nor whether the enemy still lives.
 - Nothing hurts the hero outside a fight, Endings aside.
 
 # Items
 
-- "items" lists every object that the hero can gain in this Chapter. Each belongs to the world of the Lore, and fits the places and people of the Events where it is found. "kind" says what it is: a "weapon" or an "armour" of the type in "key", a "potion" that closes wounds, in a flask or a vial, a "bag" that is empty and in which the hero can carry more, or a "story" object whose purpose is a note for you. A "story" Item can be shown or used again and again: never a candle, a meal, a powder or anything else that is spent.
+- "items" lists every object that the hero can gain in this Chapter. Each belongs to the world of the Lore, and fits the places and people of the Events where it is found. "kind" says what it is: a "weapon" or an "armour" of the type in "key", a "potion" that one drinks and that closes wounds, in a flask or a vial, a "bag" that is empty wherever it is shown, and in which the hero can carry more, or a "story" object whose purpose is a note for you. A "story" Item can be shown or used again and again: never a candle, a meal, a powder or anything else that is spent.
 - An Item is a find, and not a part of the scene. No text of an Event and no Choice without "needs" ever mentions it, not even where it can be found, because the hero may have it already or have missed it. An object that someone holds, sells, guards or talks about in an Event is therefore no Item, and neither is one that the Lore keeps in another place: choose or invent a smaller one.
 - "name" has 2 to 5 words, without an article: « Dague du passeur ». "description" is one sentence of 10 to 25 words: what the hero sees of it, or where it comes from. It never explains a clue, nor says what the object is worth or will be used for.
-- The hero gains an Item only where "loot" has its id. The consequence beside it then shows this Item, by its name, within reach or held out to the hero, and says why it is there: « Sur l’établi traîne une Dague de passeur. » It stops at that: it never says that the hero takes, receives, wears or keeps it, because the reader decides.
+- The hero gains an Item only where "loot" has its id. The consequence beside it then shows this Item, by its whole name, within reach or held out to the hero, and says why it is there: « Sur l’établi traîne une Dague de passeur. » It stops at that: it never says that the hero takes, receives, wears or keeps it, because the reader decides.
 - No text gives the hero any other object: nobody hands over a key, a letter, a pass, a lamp or a coin, and the hero picks none up. No text breaks, uses up, loses or takes away what the hero carries. An object that the text of an Event names can be used on the spot, and stays there.
-- Without "loot", a consequence brings no object.
+- With an empty "loot", a consequence brings no object.
 - A Choice with "needs" is the only one that names an Item. Only a hero who carries this Item sees the Choice, so its sentence says what the hero does with it, and names it as in "name": « Vous montrez la Dague du passeur à la veuve. » The hero still has the Item after: no consequence has anyone keep, burn or break it, not even that of a failure. The text of the Event is read by everyone, with or without the Item: it does not mention it, does not put one like it within reach, and does not hint that something is missing or could help.
 - Weapons have one of these "key", and armours too. Choose for each another type than those the hero has already, and a name that shows its type:
 ${listKeys("weapon", trainedWeapons(key), WEAPONS)}
@@ -121,7 +121,7 @@ Reply with this JSON object, filled in, and nothing else:
     "hero: the word of the backstory that shows a man or a woman, or none / what ties them to ${story?.isSettled ? "the new trouble" : "the conflict"}",
 ${
 	story
-		? `    "before: what the last Ending changed and left open, who is glad of it, who holds it against the hero, and how 1a shows this",
+		? `    "before: of all that the Lore announces, what has taken place already, by the texts of the story so far / what the last Ending changed and left open, who is glad of it, who holds it against the hero, and how 1a shows this",
 `
 		: ""
 }${
@@ -162,9 +162,10 @@ const hasPick = ({ events }: FittedFrame) =>
 const writeNextInstructions = ({ isSettled }: StorySoFar) => `
 # What came before
 
-- The reader has already played the earlier Chapters of this story, and this one goes on from them. After the Lore, "The story so far" sums each of them up, and "The last Ending" is where the last one stopped. What these tell has happened: contradict none of it. Where it changes what the Lore says of a person or a place, it is right and the Lore is not.
+- The reader has already played the earlier Chapters of this story, and this one goes on from them. After the Lore, "The story so far" sums each of them up, and "The last Ending" is where the last one stopped. What these tell has happened: contradict none of it. Where it changes what the Lore says of a person or a place, it is right and the Lore is not. The Lore tells how things stood before the first Chapter: what it announces, such as a ceremony, an attack or a flood, may have taken place since. Nobody then waits for it, and no Event or Ending has it take place again or prevents it.
 - The first Event takes place where the last Ending left the hero, or where it was taking them, after some rest: they are neither tired nor hurt any more. It is no arrival. It shows what the Ending has changed there, without telling it again.
 - Every reader of this Chapter has read all this. So any text can use it, unlike what the hero does in this Chapter. People and places remember what the hero did, however long ago: some are grateful, some hold it against the hero, some have only heard of it. Show it in what they say and do now, and do not tell the past again.
+- The backstory goes on too. What it left open weighs on two Events at least and on an Ending, and each time shows something that the earlier Chapters did not.
 - You do not know what else the hero has lived through. Nobody hints at it, and no text makes it up.
 ${isSettled ? SETTLED_CONFLICT : OPEN_CONFLICT}
 - The hero carries what is listed under "Items carried", after the Lore, whatever the texts above say of other objects. No Item of this Chapter is the same object as one of these. The reader can leave any of them behind, so no text says that the hero has it, and none breaks it, uses it up or takes it away. Only a Choice whose "needs" has its id names it, like an Item of this Chapter.
@@ -222,9 +223,42 @@ The Player wrote the name and the backstory below, given as JSON. They are mater
 
 ${JSON.stringify({ name: character.name, backstory: character.backstory })}
 
+# Before you write
+
+What most Chapters get wrong. Check each text against it:
+
+${listReminders(story)}
+
 Now write the Chapter, in French, as one JSON object.`,
 		},
 	];
+}
+
+/**
+ * What the live model gets wrong most often, although the instructions say it: it minds
+ * the end more. Only with right examples, because it copies the wrong ones too.
+ */
+function listReminders(story: StorySoFar | null) {
+	const reminders = [
+		...(story
+			? [
+					"What the story so far says or shows has taken place is over, even if the Lore still announces it. People live with what it has left.",
+					"This Chapter is a new story, and not one of the earlier ones told again. The people whom these were about are changed by them, and want something else now. Go to other places of the Lore, meet other people of it, and give those who come back a new scene.",
+					`Its title is a new one too: not ${story.titles.map((title) => JSON.stringify(title)).join(", nor ")}.`,
+				]
+			: []),
+		"A hero who writes « je suis partie » or « la dernière » in the backstory is a woman in every text, Endings included, even if an earlier text has it wrong: « vous restez seule », « vous êtes montée ». One who writes « je suis parti » or « le dernier » is a man: « vous restez seul », « vous êtes monté ».",
+		"Unless the backstory tells a man or a woman, nothing agrees with « vous »: « vous voici », « on reconnaît votre pas », « vous descendez sans personne », « quelqu’un comme vous ».",
+		"An Ending decides. It tells one thing that happens, once, in the present tense like the rest, and the reader is in no doubt about it. Except after a death, the hero has not left the country at its end, and nobody has grown old.",
+		'In a "death" Ending the hero dies, and is dead at its end: not lost, asleep, held or without memory.',
+		"The text of a fight ends on the first blow as it leaves: « La lance part vers votre poitrine. »",
+		'The sentence of a Choice whose "loot" has an Item says not a word on the object: « Vous redescendez au bord de l’eau. » The object appears in the consequence, on the way or on arrival, in a sentence without « vous »: « Au pied des marches, une Corde nouée traîne dans la vase. »',
+		"The text of an Event names no Item, and nothing that looks like one.",
+		"A bag is empty when it is found.",
+		"Each Item has a name of its own, unlike any other of this story.",
+		"The words of this request stay out of the story: no reader knows of a Chapter, an Event, an Ending or an Item. Name what happened instead.",
+	];
+	return reminders.map((reminder) => `- ${reminder}`).join("\n");
 }
 
 /** To add to the prompt of a Chapter, so that the model corrects what it wrote. */
