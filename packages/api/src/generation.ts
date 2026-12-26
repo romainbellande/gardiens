@@ -5,7 +5,7 @@ import { TRPCError } from "@trpc/server";
 import { and, eq, not, type SQL, sql, sum } from "drizzle-orm";
 
 import { type ChapterDraft, sealChapter } from "./chapter";
-import { FRAMES, type Frame, fitFrame } from "./chapter-frames";
+import { FRAMES } from "./chapter-frames";
 import {
 	listProblems,
 	writeChapterPrompt,
@@ -14,6 +14,7 @@ import {
 import { readChapter } from "./chapter-rules";
 import type { Character } from "./character";
 import type { Context } from "./context";
+import { type Frame, fitFrame } from "./frame";
 import type { Hero } from "./hero";
 import type { Lore } from "./lores";
 import { type StoryModel, StoryModelError } from "./story-model";
