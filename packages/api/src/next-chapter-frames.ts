@@ -1,9 +1,8 @@
-import type { NextFrame } from "./frame";
+import { EARLIER, type NextFrame } from "./frame";
 
 /**
  * What the last Ending set going, seen from both sides: one gained from it, the other
  * paid for it.
- *
  */
 const TWO_SIDES_OF_AN_ENDING: NextFrame = {
 	items: {
@@ -26,7 +25,7 @@ const TWO_SIDES_OF_AN_ENDING: NextFrame = {
 		i3: { kind: "weapon" },
 		i4: { kind: "armour" },
 		i5: { kind: "potion" },
-		i6: { kind: "potion" },
+		i6: { kind: "bag", capacity: 40 },
 	},
 	events: {
 		"1a": {
@@ -116,6 +115,7 @@ const TWO_SIDES_OF_AN_ENDING: NextFrame = {
 					success: { to: "4c", loot: ["i6"] },
 					failure: { to: "5b" },
 				},
+				{ needs: EARLIER, to: "4c" },
 			],
 		},
 		"4b": {
@@ -269,7 +269,7 @@ const SOMEONE_IS_MISSING: NextFrame = {
 		i3: { kind: "weapon" },
 		i4: { kind: "armour" },
 		i5: { kind: "potion" },
-		i6: { kind: "potion" },
+		i6: { kind: "bag", capacity: 30 },
 	},
 	events: {
 		"1a": {
@@ -327,6 +327,7 @@ const SOMEONE_IS_MISSING: NextFrame = {
 					success: { to: "5b" },
 					failure: { to: "4a", loot: ["i4"] },
 				},
+				{ needs: EARLIER, to: "5b" },
 			],
 		},
 		"3c": {

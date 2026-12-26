@@ -1,7 +1,7 @@
 import { DIFFICULTIES, OUTCOMES } from "./chapter";
 import { CHAPTER_LIMITS } from "./chapter-limits";
 import type { Character } from "./character";
-import { type Frame, showEvents, showItems } from "./frame";
+import { type FittedFrame, showEvents, showItems } from "./frame";
 import { type Hero, listCarried } from "./hero";
 import { itemSchema } from "./item";
 import type { Lore } from "./lores";
@@ -26,11 +26,12 @@ const {
 	skillTests,
 	fights,
 	items,
+	bags,
 	loot,
 } = CHAPTER_LIMITS;
 
 const writeInstructions = (
-	frame: Frame,
+	frame: FittedFrame,
 	{ class: key }: Character,
 	story: StorySoFar | null,
 ) => `You are the author of a gamebook in the tradition of "The Book Where You Are the Hero". You write one complete Chapter for one reader, in French.
@@ -84,7 +85,7 @@ ${story?.isSettled ? SETTLED_MYSTERY : "- The Lore has a mystery."} Its answer i
 
 # Items
 
-- "items" lists every object that the hero can gain in this Chapter. Each belongs to the world of the Lore, and fits the places and people of the Events where it is found. "kind" says what it is: a "weapon" or an "armour" of the type in "key", a "potion" that closes wounds, in a flask or a vial, or a "story" object whose purpose is a note for you. A "story" Item can be shown or used again and again: never a candle, a meal, a powder or anything else that is spent.
+- "items" lists every object that the hero can gain in this Chapter. Each belongs to the world of the Lore, and fits the places and people of the Events where it is found. "kind" says what it is: a "weapon" or an "armour" of the type in "key", a "potion" that closes wounds, in a flask or a vial, a "bag" that is empty and in which the hero can carry more, or a "story" object whose purpose is a note for you. A "story" Item can be shown or used again and again: never a candle, a meal, a powder or anything else that is spent.
 - An Item is a find, and not a part of the scene. No text of an Event and no Choice without "needs" ever mentions it, not even where it can be found, because the hero may have it already or have missed it. An object that someone holds, sells, guards or talks about in an Event is therefore no Item, and neither is one that the Lore keeps in another place: choose or invent a smaller one.
 - "name" has 2 to 5 words, without an article: « Dague du passeur ». "description" is one sentence of 10 to 25 words: what the hero sees of it, or where it comes from. It never explains a clue, nor says what the object is worth or will be used for.
 - The hero gains an Item only where "loot" has its id. The consequence beside it then shows this Item, by its name, within reach or held out to the hero, and says why it is there: « Sur l’établi traîne une Dague de passeur. » It stops at that: it never says that the hero takes, receives, wears or keeps it, because the reader decides.
@@ -106,7 +107,7 @@ The server rejects the Chapter if one of these rules is broken:
 - Every path from the start to an Ending has ${path.min} to ${path.max} Events, both included.
 - At least ${endings.min} Endings, each with its outcome: ${OUTCOMES.join(", ")}.
 - At least ${skillTests.min} Skill Test. Its success and its failure lead to different Events.
-- ${items.min} to ${items.max} Items, ids included once each, with at most ${loot.max} in one "loot". Each is in the "loot" of at least one Choice or fight, and no path finds the same one twice. The Item that a Choice "needs" is a "story" one, found on a path that leads to this Choice.
+- ${items.min} to ${items.max} Items, ids included once each, with at most ${loot.max} in one "loot". Each is in the "loot" of at least one Choice or fight, and no path finds the same one twice. At most ${bags.max} is a "bag". The Item that a Choice "needs" is a "story" one, found on a path that leads to this Choice${story ? ', or listed under "Items carried"' : ""}.
 - Every plain Choice has its "consequence", every Skill Test one in "success" and one in "failure", and every fight one in each of its results.
 
 The JSON to fill in, below, already keeps all of them, so spend your effort on the story.
@@ -143,11 +144,19 @@ ${showEvents(frame)}
   ]
 }
 
-- Keep every Item, every Event and every Choice, in this order, with its id, "kind", "purpose", "from", "ending", "hint", and every "to", "loot" and "needs" exactly as they are. Add none, remove none: write the story for these links, never the links for the story.
+- Keep every Item, every Event and every Choice, in this order, with its id, "kind", "capacity", "purpose", "from", "ending", "hint", and every "to", "loot" and "needs" exactly as they are. Add none, remove none: write the story for these links, never the links for the story.${hasPick(frame) ? '\n- Where "needs" has several ids with "|" between them, keep one, the same that the sentence names. "Items carried" says what each is.' : ""}
 - Replace every "..." with a text, plain, without Markdown or HTML. The title has 2 to 6 words. It comes from this hero's own story, and gives nothing away.
 - "skill" is one of: ${SKILL_KEYS.join(", ")}.
 - "difficulty" may change to suit what the hero attempts, but only to ${DIFFICULTIES.join(", ")}. No other number exists.
 - "plan" has the ${story ? (story.isSettled ? "five" : "four") : "three"} lines above, then one short line per Event. It is the only place to plan or draft: do not do it before you reply. Then write each Event once, following it.`;
+
+/** Whether a Choice of the frame leaves the model to pick its Item. */
+const hasPick = ({ events }: FittedFrame) =>
+	Object.values(events).some(
+		(step) =>
+			"choices" in step &&
+			step.choices.some(({ needs }) => needs && needs.length > 1),
+	);
 
 /** What only a next Chapter has to follow. */
 const writeNextInstructions = ({ isSettled }: StorySoFar) => `
@@ -158,7 +167,7 @@ const writeNextInstructions = ({ isSettled }: StorySoFar) => `
 - Every reader of this Chapter has read all this. So any text can use it, unlike what the hero does in this Chapter. People and places remember what the hero did, however long ago: some are grateful, some hold it against the hero, some have only heard of it. Show it in what they say and do now, and do not tell the past again.
 - You do not know what else the hero has lived through. Nobody hints at it, and no text makes it up.
 ${isSettled ? SETTLED_CONFLICT : OPEN_CONFLICT}
-- The hero carries what is listed under "Items carried", after the Lore, whatever the texts above say of other objects. No Item of this Chapter is the same object as one of these. The reader can leave any of them behind, so no text says that the hero has it, and none breaks it, uses it up or takes it away.
+- The hero carries what is listed under "Items carried", after the Lore, whatever the texts above say of other objects. No Item of this Chapter is the same object as one of these. The reader can leave any of them behind, so no text says that the hero has it, and none breaks it, uses it up or takes it away. Only a Choice whose "needs" has its id names it, like an Item of this Chapter.
 `;
 
 const OPEN_CONFLICT = `- The main conflict of the Lore is still open, and this Chapter continues it: the threat has grown, come nearer or changed its shape. A "victory" Ending settles it.`;
@@ -186,7 +195,7 @@ export function writeChapterPrompt(
 	lore: Lore,
 	character: Character,
 	hero: Hero,
-	frame: Frame,
+	frame: FittedFrame,
 	story: StorySoFar | null,
 ): StoryMessage[] {
 	return [

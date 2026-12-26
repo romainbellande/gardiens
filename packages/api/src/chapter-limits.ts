@@ -12,6 +12,7 @@ export const CHAPTER_LIMITS = {
 	/** Combat Events in the Chapter, and on any path. */
 	fights: { min: 1, maxOnPath: 2 },
 	items: { min: 3, max: 12 },
+	bags: { max: 1 },
 	/** Items that one exit brings. */
 	loot: { max: 3 },
 } as const;

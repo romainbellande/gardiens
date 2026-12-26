@@ -523,6 +523,29 @@ test.each<Rule>([
 		"srd-2024_wizard",
 	],
 	[
+		"two bags",
+		(r) => {
+			hide(r, ["2a", 1], { id: "item-sack", kind: "bag", capacity: 30 });
+			hide(r, ["2b", 1], { id: "item-trunk", kind: "bag", capacity: 40 });
+		},
+		"2 bags",
+	],
+	...[undefined, 20, 35, 50].map(
+		(capacity): Rule => [
+			`a bag of ${capacity} places`,
+			(r) => hide(r, ["2a", 1], { id: "item-sack", kind: "bag", capacity }),
+			`"capacity" is ${capacity}, and the hero can carry 20 Items already. Use one of: 30, 40`,
+		],
+	),
+	[
+		"a Choice that needs a bag",
+		(r) => {
+			hide(r, ["1a", 1], { id: "item-sack", kind: "bag", capacity: 30 });
+			lock(r, "2a", "item-sack");
+		},
+		'"item-sack", which is not a story Item',
+	],
+	[
 		"7 Choices, some of which need an Item",
 		(r) => {
 			for (let count = 0; count < 4; count++) lock(r, "2c", "item-key");

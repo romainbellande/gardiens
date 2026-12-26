@@ -40,6 +40,7 @@ const looseSchema = z.object({
 				id: looseId,
 				kind: z.unknown().optional(),
 				key: z.unknown().optional(),
+				capacity: z.unknown().optional(),
 				name: looseText,
 				description: looseText,
 			}),

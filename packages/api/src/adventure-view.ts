@@ -6,7 +6,14 @@ import {
 } from "./chapter";
 import { type Character, characterSchema } from "./character";
 import type { Context } from "./context";
-import { CAPACITY, type Hero, type HeroItem, rate, readHero } from "./hero";
+import {
+	countCapacity,
+	findBag,
+	type Hero,
+	type HeroItem,
+	rate,
+	readHero,
+} from "./hero";
 import { readTurns, showFight } from "./passages";
 import type { Found, listPastChapters } from "./routers/adventure";
 import type { PastChapter } from "./story-so-far";
@@ -77,18 +84,27 @@ export function canContinue(
 function showHero(hero: Hero, character: Character, isDead: boolean) {
 	const showItems = (place: HeroItem["place"]) =>
 		hero.items
+			.filter((item) => item.kind !== "bag")
 			.filter((item) => item.place === place)
 			.map(({ place: _, chapter: __, drunk: ___, ...item }) => ({
 				...item,
 				isEquipped: item.id === hero.weapon || item.id === hero.armour,
 			}));
+	const bag = findBag(hero);
 	return {
 		/** 0 once dead, even if the wound that killed was only told in the story. */
 		hitPoints: isDead ? 0 : hero.hitPoints,
 		maxHitPoints: character.sheet.hitPoints,
 		...rate(hero, character),
 		/** How many Items `carried` can have. */
-		capacity: CAPACITY,
+		capacity: countCapacity(hero),
+		/** What makes room for more than the usual, if anything. It takes no place. */
+		bag: bag && {
+			id: bag.id,
+			name: bag.name,
+			description: bag.description,
+			capacity: bag.capacity,
+		},
 		carried: showItems("carried"),
 		/** Within reach until the next Turn is played, and then lost. */
 		nearby: showItems("nearby"),
