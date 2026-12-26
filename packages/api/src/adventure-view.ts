@@ -8,7 +8,8 @@ import { type Character, characterSchema } from "./character";
 import type { Context } from "./context";
 import { CAPACITY, type Hero, type HeroItem, rate, readHero } from "./hero";
 import { readTurns, showFight } from "./passages";
-import type { Found } from "./routers/adventure";
+import type { Found, listPastChapters } from "./routers/adventure";
+import type { PastChapter } from "./story-so-far";
 
 /** An Adventure outlives its Lore, whose file someone may remove. */
 export function describeLore(lores: Context["lores"], slug: string) {
@@ -16,7 +17,11 @@ export function describeLore(lores: Context["lores"], slug: string) {
 }
 
 /** An Adventure as its Player may see it now. */
-export function showAdventure(lores: Context["lores"], found: Found) {
+export function showAdventure(
+	lores: Context["lores"],
+	found: Found,
+	pastChapters: Awaited<ReturnType<typeof listPastChapters>>,
+) {
 	const character = characterSchema.parse(found.character);
 	const hero = readHero(found.hero, character);
 	const chapter = showChapter(found, hero);
@@ -31,7 +36,32 @@ export function showAdventure(lores: Context["lores"], found: Found) {
 		/** As created, whatever happened to the hero since. */
 		character,
 		hero: showHero(hero, character, isDead),
+		/**
+		 * The current one, which stays there while the next is being written or has failed.
+		 */
 		chapter,
+		/** Those before it, in order. */
+		pastChapters,
+	};
+}
+
+/** What the Player lived through in an earlier Chapter, and nothing else of it. */
+export function showPastChapter({
+	chapter: { title },
+	number,
+	passages,
+	ending,
+	summary,
+}: PastChapter) {
+	return {
+		number,
+		title,
+		outcome: ending.ending,
+		summary,
+		/** As in the current Chapter. */
+		pastTurns: passages,
+		/** Text of the Ending. */
+		ending: ending.text,
 	};
 }
 
