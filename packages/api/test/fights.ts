@@ -92,10 +92,14 @@ export async function setupFights() {
 
 /** Confirms the Choice whose text ends like this. */
 export function choose(player: Player, shown: Adventure, text: string) {
-	const { turn = 0, event } = shown.chapter ?? {};
-	const choice = event?.choices.find((it) => it.text.endsWith(text));
-	if (!choice) throw new Error(`No Choice "${text}"`);
-	return player.adventure.playTurn({ id: shown.id, turn, choice: choice.id });
+	return player.adventure.playTurn(pick(shown, text));
+}
+
+/** The request for that Choice. */
+export function pick({ id, chapter }: Adventure, text: string) {
+	const choice = chapter?.event.choices.find((it) => it.text.endsWith(text));
+	if (!chapter || !choice) throw new Error(`No Choice "${text}"`);
+	return { id, turn: chapter.turn, choice: choice.id };
 }
 
 /** The request for a Round. */

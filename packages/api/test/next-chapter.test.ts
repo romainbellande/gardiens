@@ -1,40 +1,19 @@
-import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 
+import { type StoryModel, StoryModelError } from "../src/story-model";
+import { labelled, openReply, validReply } from "./chapters";
+import { type Adventure, choose } from "./fights";
+import { newKey, playTo, settled } from "./play";
+import { lateReply, replyWith } from "./setup";
 import {
-	type StoryMessage,
-	type StoryModel,
-	StoryModelError,
-} from "../src/story-model";
-import {
-	choiceOf,
-	labelled,
-	openReply,
-	type Reply,
-	validReply,
-} from "./chapters";
-import { createCharacter, newKey, type Player, playTo, settled } from "./play";
-import { chosenDice, lateReply, replyWith, setupApi } from "./setup";
+	type Action,
+	ids,
+	objects,
+	replyWithLoot,
+	setupStories,
+} from "./stories";
 
-const dice = chosenDice();
-let storyModel: StoryModel;
-/** What the story model was sent, for each Chapter. */
-let requests: StoryMessage[][];
-const api = await setupApi({
-	storyModel: (...request) => {
-		requests.push(request[0]);
-		return storyModel(...request);
-	},
-	dice,
-});
-
-const errorLog = spyOn(console, "error");
-beforeEach(() => {
-	requests = [];
-	errorLog.mockImplementation(() => {});
-});
-afterAll(() => {
-	errorLog.mockRestore();
-});
+const { api, dice, requests, write, start } = await setupStories();
 
 const conflict = { code: "CONFLICT" };
 const notFound = { code: "NOT_FOUND" };
@@ -45,68 +24,19 @@ const refusal: StoryModel = async () => {
 };
 const silence: StoryModel = () => new Promise(() => {});
 
-const chapterOf = (label: string, reply = openReply()) =>
-	replyWith(labelled(label, reply));
-
-type Adventure = Awaited<ReturnType<typeof settled>>;
-type Action = Parameters<Player["adventure"]["handleItem"]>[0]["action"];
-
-/** A new Adventure of Oudra, a monk with a weapon and two potions. */
-async function start(model: StoryModel = chapterOf("UN")) {
-	storyModel = model;
-	const player = await api.signIn();
-	const character = await createCharacter(player);
-	const { id } = await player.adventure.create({
-		key: newKey(),
-		character: character.id,
-	});
-	const adventure = await settled(player, id);
-	return {
-		player,
-		character,
-		id,
-		adventure,
-		act: (action: Action, item: string) =>
-			player.adventure.handleItem({ id, action, item }),
-		/** Asks for the Chapter after this one, and waits for its end. */
-		goOn: async (after: number, model: StoryModel) => {
-			storyModel = model;
-			await player.adventure.startNextChapter({ id, after });
-			return settled(player, id);
-		},
-	};
-}
-
-/** The same at an Ending. */
+/** A new Adventure at an Ending. */
 async function startAndEnd(
 	outcome: "victory" | "other" | "death" = "other",
 	reply = outcome === "victory" ? validReply() : openReply(),
 ) {
-	const started = await start(chapterOf("UN", reply));
+	const started = await start(labelled("UN", reply));
 	const ended = await playTo(started.player, started.adventure, outcome);
-	requests = [];
+	requests.length = 0;
 	return { ...started, ended };
 }
 
-/** Confirms the Choice whose text ends like this. */
-function confirm(
-	player: Player,
-	{ id, chapter }: Adventure,
-	text: string,
-): Promise<Adventure> {
-	const choice = chapter?.event.choices.find((it) => it.text.endsWith(text));
-	if (!chapter || !choice) throw new Error(`No Choice "${text}"`);
-	return player.adventure.playTurn({
-		id,
-		turn: chapter.turn,
-		choice: choice.id,
-	});
-}
-
-const ids = (items: { id: string }[]) => items.map(({ id }) => id);
-
 test("a story goes on over three Chapters", async () => {
-	const { player, id, adventure, goOn } = await start();
+	const { player, id, adventure, goOn } = await start(labelled("UN"));
 	const first = await playTo(player, adventure, "other");
 	expect(first).toMatchObject({
 		status: "completed",
@@ -114,7 +44,7 @@ test("a story goes on over three Chapters", async () => {
 		chapter: { number: 1, title: "UN", turn: 5, event: { ending: "other" } },
 	});
 
-	const second = await goOn(1, chapterOf("DEUX"));
+	const second = await goOn(1, labelled("DEUX"));
 	expect(second).toMatchObject({
 		status: "in_progress",
 		canContinue: false,
@@ -127,9 +57,9 @@ test("a story goes on over three Chapters", async () => {
 
 	// The ids of the Events are the same in each Chapter.
 	dice.choose(20);
-	let shown = await confirm(player, second, "montez sans bruit.");
+	let shown = await choose(player, second, "montez sans bruit.");
 	for (const text of ["choix 1", "choix 2", "choix 1"]) {
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 	}
 	expect(shown).toMatchObject({
 		status: "completed",
@@ -153,7 +83,7 @@ test("a story goes on over three Chapters", async () => {
 	});
 	expect(shown.chapter?.pastTurns).toHaveLength(4);
 
-	const third = await goOn(2, chapterOf("TROIS"));
+	const third = await goOn(2, labelled("TROIS"));
 	expect(third).toMatchObject({ chapter: { number: 3, turn: 9 } });
 	const dead = await playTo(player, third, "death");
 	expect(dead).toMatchObject({
@@ -170,12 +100,12 @@ test("a story goes on over three Chapters", async () => {
 		"DEUX key",
 		"DEUX club",
 	]);
-	await expect(goOn(3, chapterOf("QUATRE"))).rejects.toMatchObject(conflict);
+	await expect(goOn(3, labelled("QUATRE"))).rejects.toMatchObject(conflict);
 });
 
 test("asking for a next Chapter gives the wait, and the Chapter that ended", async () => {
 	const { player, id, ended } = await startAndEnd();
-	storyModel = silence;
+	write(silence);
 
 	const waiting = await player.adventure.startNextChapter({ id, after: 1 });
 
@@ -192,8 +122,8 @@ test("asking for a next Chapter gives the wait, and the Chapter that ended", asy
 
 test("one Chapter follows another, however often it is asked for", async () => {
 	const { player, id } = await startAndEnd();
-	const { reply, arrives } = lateReply(chapterOf("DEUX"));
-	storyModel = reply;
+	const { reply, arrives } = lateReply(replyWith(labelled("DEUX")));
+	write(reply);
 	const ask = () => player.adventure.startNextChapter({ id, after: 1 });
 
 	const answers = await Promise.all(Array.from({ length: 8 }, ask));
@@ -237,14 +167,14 @@ test("a Chapter follows a victory", async () => {
 	const { ended, goOn } = await startAndEnd("victory");
 	expect(ended).toMatchObject({ status: "completed", canContinue: true });
 
-	expect(await goOn(1, chapterOf("DEUX"))).toMatchObject({
+	expect(await goOn(1, labelled("DEUX"))).toMatchObject({
 		status: "in_progress",
 		chapter: { number: 2, title: "DEUX", pastTurns: [] },
 	});
 });
 
 test("no Chapter follows one that has not ended, or that is not there", async () => {
-	const { player, id, adventure } = await start();
+	const { player, id, adventure } = await start(labelled("UN"));
 	const refuses = async (after: number) => {
 		const before = await player.adventure.get({ id });
 		await expect(
@@ -259,7 +189,7 @@ test("no Chapter follows one that has not ended, or that is not there", async ()
 	await refuses(2);
 	expect(requests).toHaveLength(1);
 
-	storyModel = silence;
+	write(silence);
 	const other = await player.adventure.create({
 		key: newKey(),
 		character: adventure.character.id,
@@ -286,12 +216,12 @@ test("no Chapter follows without the Lore", async () => {
 		api.lores.set(lore.slug, lore);
 	}
 	expect(requests).toEqual([]);
-	expect((await goOn(1, chapterOf("DEUX"))).chapter?.number).toBe(2);
+	expect((await goOn(1, labelled("DEUX"))).chapter?.number).toBe(2);
 });
 
 test("a next Chapter counts among the three that a Player can have written", async () => {
 	const { player, character, id, ended } = await startAndEnd();
-	storyModel = silence;
+	write(silence);
 	const create = () =>
 		player.adventure.create({ key: newKey(), character: character.id });
 	const tooMany = { code: "TOO_MANY_REQUESTS" };
@@ -329,15 +259,15 @@ test("nobody else can continue the story of a Player", async () => {
 });
 
 test("the model gets the last Ending and the Items, and no path not taken", async () => {
-	const { player, adventure, goOn } = await start();
+	const { player, adventure, goOn } = await start(labelled("UN"));
 	dice.choose(20);
-	let shown = await confirm(player, adventure, "montez sans bruit.");
+	let shown = await choose(player, adventure, "montez sans bruit.");
 	for (const text of ["choix 1", "choix 1", "choix 1"]) {
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 	}
-	requests = [];
+	requests.length = 0;
 
-	const { hero } = await goOn(1, chapterOf("DEUX"));
+	const { hero } = await goOn(1, labelled("DEUX"));
 
 	const [instructions, story] = requests[0] ?? [];
 	const prompt = `${instructions?.content}${story?.content}`;
@@ -369,7 +299,7 @@ test("the model gets the last Ending and the Items, and no path not taken", asyn
 });
 
 test("the first Chapter is asked for without a story so far", async () => {
-	await start();
+	await start(labelled("UN"));
 
 	const prompt = requests[0]?.map(({ content }) => content).join("\n");
 	expect(prompt).not.toContain("last Ending");
@@ -377,9 +307,9 @@ test("the first Chapter is asked for without a story so far", async () => {
 });
 
 test("the hero starts a Chapter rested, without what they left nearby", async () => {
-	const { player, adventure, act, goOn } = await start();
-	const second = await confirm(player, adventure, "longez la grève.");
-	const met = await confirm(player, second, "choix 3");
+	const { player, adventure, act, goOn } = await start(labelled("UN"));
+	const second = await choose(player, adventure, "longez la grève.");
+	const met = await choose(player, second, "choix 3");
 	// The hero acts first, and flees from an attack that hits for 4 + 2.
 	dice.choose(20, 1, 15, 4);
 	const fled = await player.adventure.playTurn({
@@ -387,11 +317,11 @@ test("the hero starts a Chapter rested, without what they left nearby", async ()
 		turn: met.chapter?.turn ?? 0,
 		round: { action: "flee" },
 	});
-	await confirm(player, fled, "choix 1");
+	await choose(player, fled, "choix 1");
 	const left = await act("put-down", "starting-potion-1");
 	expect(left.hero).toMatchObject({ hitPoints: 3, maxHitPoints: 9 });
 
-	const { hero } = await goOn(1, chapterOf("DEUX"));
+	const { hero } = await goOn(1, labelled("DEUX"));
 
 	expect(hero).toMatchObject({ hitPoints: 9, nearby: [] });
 	expect(ids(hero.carried)).toEqual([
@@ -412,7 +342,7 @@ test.each<[string, number, string[]]>([
 	const { ended, act, goOn } = await startAndEnd();
 	for (const potion of without) await act("put-down", potion);
 
-	const { hero } = await goOn(1, chapterOf("DEUX"));
+	const { hero } = await goOn(1, labelled("DEUX"));
 
 	const potions = hero.carried.filter(({ kind }) => kind === "potion");
 	expect(potions).toHaveLength(2);
@@ -426,54 +356,31 @@ test.each<[string, number, string[]]>([
 });
 
 test("a hero with three potions keeps them, and gets no other", async () => {
-	const { player, adventure, goOn } = await start();
+	const { player, adventure, goOn } = await start(labelled("UN"));
 	dice.choose(1);
-	let shown = await confirm(player, adventure, "montez sans bruit.");
+	let shown = await choose(player, adventure, "montez sans bruit.");
 	for (const text of ["choix 1", "choix 1", "choix 1"]) {
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 	}
 	expect(shown.hero.carried).toHaveLength(4);
 
-	const { hero } = await goOn(1, chapterOf("DEUX"));
+	const { hero } = await goOn(1, labelled("DEUX"));
 
 	expect(hero).toEqual(shown.hero);
 });
 
 /** `openReply()` with 12 Items on the way of `playTo`, three for each Choice. */
-function replyFullOfItems(): Reply {
-	const reply = openReply();
-	const { success, failure } = choiceOf(reply, "1a", 3);
-	for (const exit of [success, failure, choiceOf(reply, "4b", 1)]) {
-		delete exit?.loot;
-	}
-	const items = Array.from({ length: 12 }, (_, index) => ({
-		id: `item-${index}`,
-		kind: "story",
-		name: `SECRET ${index}`,
-		description: "Un objet.",
-	}));
-	const way = [
-		["1a", 2],
-		["2b", 1],
-		["3a", 1],
-		["4a", 1],
-	] as const;
-	for (const [index, [id, position]] of way.entries()) {
-		choiceOf(reply, id, position).loot = ids(
-			items.slice(index * 3, index * 3 + 3),
-		);
-	}
-	return { ...reply, items };
-}
+const replyFullOfItems = () =>
+	replyWithLoot(...["a", "b", "c", "d"].map((prefix) => objects(prefix, 3)));
 
 /** The hero in the second Chapter, where 21 Items were found for 20 places. */
 async function overfill() {
 	const started = await startAndEnd("other", replyFullOfItems());
 	expect(started.ended.hero.carried).toHaveLength(15);
 	const { player, goOn } = started;
-	const second = await goOn(1, chapterOf("DEUX", replyFullOfItems()));
-	const third = await confirm(player, second, "longez la grève.");
-	return { ...started, full: await confirm(player, third, "choix 1") };
+	const second = await goOn(1, labelled("DEUX", replyFullOfItems()));
+	const third = await choose(player, second, "longez la grève.");
+	return { ...started, full: await choose(player, third, "choix 1") };
 }
 
 test("what does not fit stays nearby, until something is put down for it", async () => {
@@ -491,6 +398,8 @@ test("what does not fit stays nearby, until something is put down for it", async
 
 	await act("put-down", "starting-potion-1");
 	const swapped = await act("take", found);
+	// Done already, even with no place left.
+	expect(await act("take", found)).toEqual(swapped);
 	expect(ids(swapped.hero.carried)).toEqual([
 		...ids(full.hero.carried).filter((it) => it !== "starting-potion-1"),
 		found,
@@ -500,7 +409,7 @@ test("what does not fit stays nearby, until something is put down for it", async
 		conflict,
 	);
 
-	const next = await confirm(player, swapped, "choix 1");
+	const next = await choose(player, swapped, "choix 1");
 	expect(ids(next.hero.carried)).toEqual(ids(swapped.hero.carried));
 	expect(ids(next.hero.nearby)).toEqual(
 		ids(next.chapter?.pastTurns.at(-1)?.loot ?? []),
@@ -517,8 +426,8 @@ test.each([
 	"with %i places left, a hero without potions gets %i",
 	async (places, potions) => {
 		const { player, full, act, goOn } = await overfill();
-		const third = await confirm(player, full, "choix 1");
-		let ended = await confirm(player, third, "choix 1");
+		const third = await choose(player, full, "choix 1");
+		let ended = await choose(player, third, "choix 1");
 		for (const potion of ["starting-potion-1", "starting-potion-2"]) {
 			await act("put-down", potion);
 		}
@@ -531,7 +440,7 @@ test.each([
 		ended = await player.adventure.get({ id: ended.id });
 		expect(ended.hero.carried).toHaveLength(20 - places);
 
-		const { hero } = await goOn(2, chapterOf("TROIS"));
+		const { hero } = await goOn(2, labelled("TROIS"));
 
 		expect(hero.nearby).toEqual([]);
 		expect(ids(hero.carried).slice(0, 20 - places)).toEqual(
@@ -566,8 +475,8 @@ test("a Chapter that fails or comes late leaves everything as it was", async () 
 		});
 	};
 
-	const late = lateReply(chapterOf("TARD"));
-	storyModel = late.reply;
+	const late = lateReply(replyWith(labelled("TARD")));
+	write(late.reply);
 	await player.adventure.startNextChapter({ id, after: 1 });
 	await isAsItWas("generating");
 	await api.minutesPass(5);
@@ -575,13 +484,13 @@ test("a Chapter that fails or comes late leaves everything as it was", async () 
 	await late.arrives();
 	await isAsItWas("generation_failed");
 
-	storyModel = refusal;
+	write(refusal);
 	await player.adventure.retry({ id });
 	await settled(player, id);
 	await isAsItWas("generation_failed");
 	expect(requests).toHaveLength(2);
 
-	storyModel = chapterOf("DEUX");
+	write(labelled("DEUX"));
 	await player.adventure.retry({ id });
 	const second = await settled(player, id);
 	expect(second).toMatchObject({
@@ -592,25 +501,25 @@ test("a Chapter that fails or comes late leaves everything as it was", async () 
 	expect(second.hero.carried).toHaveLength(3);
 	// The last retry was asked for the same as the first.
 	expect(requests[2]?.[1]?.content).toContain('"UN 5a"');
-	expect((await goOn(1, chapterOf("TROIS"))).chapter?.number).toBe(2);
+	expect((await goOn(1, labelled("TROIS"))).chapter?.number).toBe(2);
 	expect((await playTo(player, second, "other")).canContinue).toBe(true);
 });
 
 test("a next Chapter does not change the shape of the next first one", async () => {
 	/** What is asked for a second Adventure, and the first. */
 	const askForTwo = async (between: (first: Started) => Promise<unknown>) => {
-		const first = await start();
+		const first = await start(labelled("UN"));
 		const [before] = requests;
 		await between(first);
-		requests = [];
-		storyModel = chapterOf("UN");
+		requests.length = 0;
+		write(labelled("UN"));
 		const { id } = await first.player.adventure.create({
 			key: newKey(),
 			character: first.character.id,
 		});
 		await settled(first.player, id);
 		const [after] = requests;
-		requests = [];
+		requests.length = 0;
 		return [before?.[0]?.content, after?.[0]?.content];
 	};
 	type Started = Awaited<ReturnType<typeof start>>;
@@ -620,10 +529,10 @@ test("a next Chapter does not change the shape of the next first one", async () 
 		async ({ player, id, adventure, goOn }) => {
 			await playTo(player, adventure, "other");
 			await goOn(1, refusal);
-			storyModel = chapterOf("DEUX");
+			write(labelled("DEUX"));
 			await player.adventure.retry({ id });
 			await playTo(player, await settled(player, id), "other");
-			await goOn(2, chapterOf("TROIS"));
+			await goOn(2, labelled("TROIS"));
 		},
 	);
 
@@ -643,13 +552,13 @@ test.each<["victory" | "other" | "death", boolean]>([
 		expect(await player.adventure.get({ id })).toEqual(ended);
 		expect(ended.canContinue).toBe(goesOn);
 		if (!goesOn) {
-			await expect(goOn(1, chapterOf("DEUX"))).rejects.toMatchObject(conflict);
+			await expect(goOn(1, labelled("DEUX"))).rejects.toMatchObject(conflict);
 			expect(await player.adventure.get({ id })).toEqual(ended);
 			return;
 		}
 
 		await act("put-down", "starting-potion-1");
-		const second = await goOn(1, chapterOf("DEUX"));
+		const second = await goOn(1, labelled("DEUX"));
 
 		expect(second).toMatchObject({
 			status: "in_progress",
@@ -661,14 +570,14 @@ test.each<["victory" | "other" | "death", boolean]>([
 );
 
 test("a request from before the next Chapter does not play in it", async () => {
-	const { player, id, adventure, goOn } = await start();
+	const { player, id, adventure, goOn } = await start(labelled("UN"));
 	const { choice, turn } = {
 		turn: 1,
 		choice: adventure.chapter?.event.choices[0]?.id ?? "",
 	};
 	let shown = adventure;
 	for (const text of ["longez la grève.", "choix 1", "choix 1"]) {
-		shown = await confirm(player, shown, text);
+		shown = await choose(player, shown, text);
 	}
 	const last = {
 		id,
@@ -678,7 +587,7 @@ test("a request from before the next Chapter does not play in it", async () => {
 				?.id ?? "",
 	};
 	await player.adventure.playTurn(last);
-	const second = await goOn(1, chapterOf("DEUX"));
+	const second = await goOn(1, labelled("DEUX"));
 
 	// The answer to the last Turn got lost, and the page asks again.
 	expect(await player.adventure.playTurn(last)).toEqual(second);

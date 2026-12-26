@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
 import { choiceOf, eventOf, putFight, type Reply } from "./chapters";
 import { type Adventure, ask, choose, setupFights } from "./fights";
+import { expectNoSecret } from "./secrets";
 
 const { api, dice, start, meet } = await setupFights();
 
@@ -237,13 +238,11 @@ test("no answer, refusals included, gives away what a fight leads to", async () 
 	const reached = ["1a-2", "2b", "2b-1", "3a"];
 	/** Everything a Player got, with what they may know at that point. */
 	const check = (answer: unknown) => {
+		expectNoSecret(answer, reached);
 		const text =
 			answer instanceof Error ? Bun.inspect(answer) : JSON.stringify(answer);
-		for (const secret of text.match(/SECRET [\w-]+/g) ?? []) {
-			expect([...reached, "2b, choix 1"]).toContain(secret.slice(7));
-		}
-		expect(text).not.toMatch(/item-|goblin|zombie|srd-2024_guard|creature/);
-		expect(text).not.toMatch(/"(to|victory|defeat|flight|nextEvent)":/);
+		expect(text).not.toMatch(/goblin|zombie|srd-2024_guard|creature/);
+		expect(text).not.toMatch(/"(victory|defeat|flight)":/);
 	};
 	const checkAll = async (shown: Adventure) => {
 		check(shown);
