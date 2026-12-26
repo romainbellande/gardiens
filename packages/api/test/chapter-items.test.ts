@@ -11,7 +11,7 @@ const dice = chosenDice();
 let storyModel: StoryModel;
 const api = await setupApi({
 	loresFolder: await createLoreOfEveryRace(),
-	storyModel: (messages, signal) => storyModel(messages, signal),
+	storyModel: (...request) => storyModel(...request),
 	dice,
 });
 

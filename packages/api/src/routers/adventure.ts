@@ -30,6 +30,7 @@ import {
 import { ACTIONS, handleItem, prepareHero, readHero } from "../hero";
 import { protectedProcedure, router } from "../index";
 import { playTurn } from "../play-turn";
+import { readPastChapter } from "../story-so-far";
 import { findCharacter } from "./character";
 import { findLore } from "./lore";
 
@@ -112,7 +113,7 @@ export const adventureRouter = router({
 					lore,
 					character,
 					number: 1,
-					story: null,
+					past: [],
 					hero: readHero(null, character),
 				});
 				return { id };
@@ -362,15 +363,18 @@ async function writeMissingChapter(
 
 		const lore = findLore(ctx.lores, found.lore);
 		const character = characterSchema.parse(found.character);
-		const [last] = found.chapters;
-		const number = (last?.number ?? 0) + 1;
+		const chapters = await tx.query.chapter.findMany({
+			where: { adventureId: id },
+			orderBy: { number: "asc" },
+		});
+		const number = chapters.length + 1;
 		return {
 			adventureId: id,
 			generation: await restartGeneration(tx, id, number),
 			lore,
 			character,
 			number,
-			story: last ? { ending: findCurrentEvent(found, last).text } : null,
+			past: chapters.map((chapter) => readPastChapter(chapter, found.turns)),
 			hero: prepareHero(readHero(found.hero, character), character, number),
 		};
 	});

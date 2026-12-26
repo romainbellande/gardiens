@@ -40,8 +40,7 @@ export function canContinue(
 	status: Found["status"],
 	ending: Chapter["events"][number]["ending"],
 ) {
-	// No frame tells yet what follows a victory, which settles the conflict of the Lore.
-	return status === "completed" && ending === "other";
+	return status === "completed" && ending !== "death";
 }
 
 /** The Character as this Adventure has changed it. */

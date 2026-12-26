@@ -171,17 +171,18 @@ A Player never assigns ability scores. They answer the scenes of `packages/api/s
 
 ## Story model
 
-Starting an Adventure has its first Chapter written by a language model, in the background, in a little over a minute. The next ones are written the same way, each when the Player asks for it at an Ending that their hero survived. The server needs `MODEL_API_KEY` to start. Two more variables have defaults:
+Starting an Adventure has its first Chapter written by a language model, in the background, in a little over a minute. The next ones are written the same way, each when the Player asks for it at an Ending that their hero survived. Before that, the model sums up the Chapter that ended. The server needs `MODEL_API_KEY` to start. Two more variables have defaults:
 
 - `MODEL_BASE_URL` (`https://api.neuralwatt.com/v1`): any API that follows OpenAI's chat completions, with streaming. The requests also carry `thinking_token_budget`, which vLLM and Neuralwatt know. Another provider may refuse it.
 - `MODEL_NAME` (`deepseek-v4.1-flash`)
 
-The full Lore, the Character's sheet, name and backstory are sent to that provider. For a next Chapter, so are the last Ending and the Items the hero carries. The Player's account is not.
+The full Lore, the Character's sheet, name and backstory are sent to that provider. For a next Chapter, so are the Summaries of the earlier ones, the last Ending and the Items the hero carries. For a Summary, only what the Player read and did in that Chapter is. The Player's account is never sent.
 
-- `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply.
-- `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame to fill in, which keeps every rule.
+- `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply, and whether it was a `summary` or a `chapter`. The limits of tokens for each are there too.
+- `packages/api/src/chapter-prompt.ts` is the prompt of a Chapter. It gives the model a frame to fill in, which keeps every rule.
 - `packages/api/src/chapter-frames.ts` holds the frames: the kind of every Item, every Event with its purpose and its links, which Events are fights, where the Items are found, and which Choices need one. Their shapes differ (18 to 20 Events, two of them fights, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame. `frame.ts` says what to keep in every frame, and shows a frame to the model.
-- `packages/api/src/next-chapter-frames.ts` holds those of the next Chapters, which start from the last Ending and not from an arrival. An Adventure goes through this list by itself, without changing which frame a first Chapter takes.
+- `packages/api/src/next-chapter-frames.ts` holds those of the next Chapters, which start from the last Ending and not from an arrival. Some of their purposes have two wordings, one for a conflict that is still open and one for after a victory. An Adventure goes through this list by itself, without changing which frame a first Chapter takes. It skips the frame of the Chapter that has just ended, so two in a row never have the same shape, even after failures.
+- `packages/api/src/summary.ts` is the prompt of a Summary, and refuses one that is empty, cut off or over 2,000 characters. `story-so-far.ts` gathers what a next Chapter follows from.
 - `packages/api/src/chapter-rules.ts` refuses a Chapter that breaks a rule, with the list of every problem. `chapter-item-rules.ts` does so for the Items, and the size limits are in `chapter-limits.ts`.
 
 Several Choices can lead to the same Event, so its text only says what is true for every Player who reaches it. What a Choice did is told by its consequence, a short text shown before the next Event. A Skill Test has two, one for a success and one for a failure. In a frame, a success leads where no plain Choice of the same Event does. The consequence of a Choice that was not taken, or of the other result, never leaves the server.
@@ -194,11 +195,15 @@ Some Choices need a story Item. The server sends them only while the hero carrie
 
 A test fills in every frame for every class, and fails when one no longer respects the limits. Tune both together. A new frame only has to join its list.
 
-A next Chapter is saved together with its hero: back at full hit points, without the Items left nearby, and with two potions again if there is room. Until then nothing of the Adventure changes, so a failed generation costs nothing. No Chapter follows a death. None follows a victory either for now, because no frame tells what comes after one.
+A next Chapter is saved together with its hero: back at full hit points, without the Items left nearby, and with two potions again if there is room. Until then nothing of the Adventure changes, so a failed generation costs nothing. No Chapter follows a death.
 
-When a Chapter is refused, the server logs the problems and sends them back to the model with the Chapter, to correct it. A generation makes up to three attempts. A reply that never comes is a failed attempt too: the server waits before the next one, for as long as the provider's `Retry-After` header says or 15 seconds. It does not repeat a request that the provider will always refuse, for example with a wrong key.
+The model knows the earlier Chapters by their Summaries alone, in order, and the last Ending in full. A Summary is written from the Events read, the Choices made, their results and the Ending. The Lore and the ways not taken stay out of it, so it cannot give a secret away. It is saved with its Chapter as soon as it is written, and a retry does not ask for it again. A Chapter that was continued without one stays without one.
 
-A generation has 5 minutes, all attempts and waits included. After that it counts as failed, even if the server stopped in the middle, and what it still brings is dropped. The Player then finds a button to start a new one. The rules are in `packages/api/src/generation.ts`, and the time for one reply is in `apps/server/src/story-model.ts`.
+As long as no Chapter of the Adventure ended in `victory`, the main conflict of the Lore goes on, and its mystery is kept for the `victory` Endings. Once one did, however long ago, the prompt says that the conflict is settled: the next Chapters tell what the victory cost or left open, and their own `victory` settles that.
+
+When a Chapter is refused, the server logs the problems and sends them back to the model with the Chapter, to correct it. A generation makes up to three attempts. A Summary has two, of 40 seconds each, and the same is asked again: if both fail, so does the generation. The logs say which of the two requests failed and why, without the text of the story. A reply that never comes is a failed attempt too: the server waits before the next one, for as long as the provider's `Retry-After` header says or 15 seconds. It does not repeat a request that the provider will always refuse, for example with a wrong key.
+
+A generation has 5 minutes, the Summary and all attempts and waits included. After a slow Summary, only two attempts may be left for the Chapter. After that it counts as failed, even if the server stopped in the middle, and what it still brings is dropped. The Player then finds a button to start a new one. The rules are in `packages/api/src/generation.ts`, and the time for one reply is in `apps/server/src/story-model.ts`.
 
 A Player can have three Chapters written at the same time, `MAX_RUNNING` in the same file. The server refuses more until one ends. Nothing limits how many a Player starts in a day, so set a spending limit with the provider if that matters.
 

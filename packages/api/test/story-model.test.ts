@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
 import { createStoryModel } from "../src/story-model";
-import { validReply } from "./chapters";
-import { createCharacter, newKey, settled } from "./play";
+import { openReply, validReply } from "./chapters";
+import { createCharacter, newKey, playTo, settled } from "./play";
 import { setupApi } from "./setup";
 
 const API_KEY = "not-a-real-key";
@@ -32,15 +32,14 @@ const provider = Bun.serve({
 	},
 });
 
-const api = await setupApi({
-	storyModel: createStoryModel({
-		apiKey: API_KEY,
-		baseUrl: `${provider.url}v1`,
-		model: "conteur",
-		timeoutMs: 300,
-		pauseMs: PAUSE_MS,
-	}),
+const storyModel = createStoryModel({
+	apiKey: API_KEY,
+	baseUrl: `${provider.url}v1`,
+	model: "conteur",
+	timeoutMs: 300,
+	pauseMs: PAUSE_MS,
 });
+const api = await setupApi({ storyModel, summaryModel: storyModel });
 
 const errorLog = spyOn(console, "error");
 const infoLog = spyOn(console, "info");
@@ -78,8 +77,8 @@ function stream(text: string, finishReason: string | null) {
 	});
 }
 
-/** The status of a new Adventure once the provider has answered like this. */
-async function statusAfter(respond: typeof answer) {
+/** A new Adventure once the provider has answered like this. */
+async function start(respond: typeof answer) {
 	answer = respond;
 	const player = await api.signIn();
 	const character = await createCharacter(player);
@@ -87,8 +86,11 @@ async function statusAfter(respond: typeof answer) {
 		key: newKey(),
 		character: character.id,
 	});
-	return (await settled(player, id)).status;
+	return { player, adventure: await settled(player, id) };
 }
+
+const statusAfter = async (respond: typeof answer) =>
+	(await start(respond)).adventure.status;
 
 function logged() {
 	return [errorLog, infoLog]
@@ -117,6 +119,32 @@ test("the provider gets the settings and options of the game", async () => {
 		},
 	]);
 	expect(logged()).toContain("8000 tokens in, 9000 out");
+});
+
+test("a Summary is asked for with less to think and to write", async () => {
+	const reply = JSON.stringify(openReply());
+	const { player, adventure } = await start(() => stream(reply, "stop"));
+	const { id } = await playTo(player, adventure, "other");
+	requests = [];
+	infoLog.mockClear();
+	answer = () =>
+		stream(
+			requests.length === 1 ? JSON.stringify({ summary: "Fin." }) : reply,
+			"stop",
+		);
+
+	await player.adventure.startNextChapter({ id, after: 1 });
+
+	expect((await settled(player, id)).chapter?.number).toBe(2);
+	expect(requests.map(({ body }) => body)).toEqual([
+		expect.objectContaining({
+			model: "conteur",
+			max_completion_tokens: 4000,
+			thinking_token_budget: 1500,
+		}),
+		expect.objectContaining({ max_completion_tokens: 32_000 }),
+	]);
+	expect(logged()).toMatch(/summary: 8000 tokens[\s\S]*chapter: 8000 tokens/);
 });
 
 test("a reply stopped by the token limit is not a Chapter", async () => {
