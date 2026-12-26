@@ -35,17 +35,17 @@ test.each<[string, (reply: Reply) => void, string]>([
 	[
 		"an enemy that the Lore does not have",
 		(r) => (fightOf(r).enemy = "dragon"),
-		'Event "3a": "dragon" is not an enemy of the Lore. Use one of: giant-rat, mastiff,',
+		'Event "3a": its "enemy" is not in the Lore. Use one of: giant-rat, mastiff,',
 	],
 	[
 		"a fight without an enemy",
 		(r) => delete fightOf(r).enemy,
-		'Event "3a": "" is not an enemy of the Lore',
+		'Event "3a": its "enemy" is not in the Lore',
 	],
 	[
 		"an enemy left to choose",
 		(r) => (fightOf(r).enemy = "..."),
-		'Event "3a": "" is not an enemy of the Lore',
+		'Event "3a": its "enemy" is not in the Lore',
 	],
 	...(["victory", "defeat", "flight"] as const).flatMap(
 		(result): [string, (reply: Reply) => void, string][] => [
