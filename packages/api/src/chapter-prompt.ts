@@ -1,5 +1,6 @@
-import { CHAPTER_LIMITS, DIFFICULTIES, OUTCOMES } from "./chapter";
+import { DIFFICULTIES, OUTCOMES } from "./chapter";
 import { type Frame, showFrame } from "./chapter-frames";
+import { CHAPTER_LIMITS } from "./chapter-rules";
 import type { Character } from "./character";
 import type { Lore } from "./lores";
 import {
