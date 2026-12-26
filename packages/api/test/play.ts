@@ -34,18 +34,21 @@ export async function settled(player: Player, id: string) {
 
 type Adventure = Awaited<ReturnType<typeof settled>>;
 
-/** Plays the whole of `validReply()` from its first Event to one of its Endings. */
+/**
+ * Plays the whole of `validReply()`, or of `openReply()`, from its first Event to one of
+ * its Endings.
+ */
 export async function playTo(
 	player: Player,
 	adventure: Adventure,
-	outcome: "victory" | "death",
+	outcome: "victory" | "other" | "death",
 ) {
 	let shown = adventure;
 	for (const text of [
 		"longez la grève.",
 		"choix 1",
 		"choix 1",
-		outcome === "victory" ? "choix 1" : "choix 2",
+		outcome === "death" ? "choix 2" : "choix 1",
 	]) {
 		const { turn = 0, event } = shown.chapter ?? {};
 		const choice = event?.choices.find((it) => it.text.endsWith(text));

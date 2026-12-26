@@ -8,6 +8,7 @@ import { type ChapterDraft, sealChapter } from "./chapter";
 import { FRAMES } from "./chapter-frames";
 import {
 	listProblems,
+	type StorySoFar,
 	writeChapterPrompt,
 	writeRepairPrompt,
 } from "./chapter-prompt";
@@ -17,6 +18,7 @@ import type { Context } from "./context";
 import { type Frame, fitFrame } from "./frame";
 import type { Hero } from "./hero";
 import type { Lore } from "./lores";
+import { NEXT_CHAPTER_FRAMES } from "./next-chapter-frames";
 import { type StoryModel, StoryModelError } from "./story-model";
 
 const MAX_ATTEMPTS = 3;
@@ -42,7 +44,11 @@ type Request = {
 	generation: number;
 	lore: Lore;
 	character: Character;
-	/** As the Chapter will find them. */
+	/** Number of the Chapter to write, from 1. */
+	number: number;
+	/** What this Chapter follows from. Null for the first. */
+	story: StorySoFar | null;
+	/** As the Chapter will find them, and as they are saved with it. */
 	hero: Hero;
 };
 
@@ -105,8 +111,8 @@ export async function claimGeneration<Claimed>(
 }
 
 /**
- * Has the first Chapter of an Adventure written, in the background. The status of
- * the Adventure tells how it went. Never throws, and logs what goes wrong.
+ * Has a Chapter of an Adventure written, in the background. The status of the
+ * Adventure tells how it went. Never throws, and logs what goes wrong.
  */
 export function startGeneration(services: Services, request: Request): void {
 	generate(services, request).catch((error) => {
@@ -115,33 +121,26 @@ export function startGeneration(services: Services, request: Request): void {
 }
 
 /**
- * Starts a new generation if the last one has failed, and does nothing otherwise.
- * However many ask at the same time, one only succeeds. Refused like any other
- * when the Player has too many running.
+ * Marks an Adventure as being written once more, for the Chapter of this number, and
+ * gives the number of the generation to start then.
  */
-export async function retryGeneration(
-	services: Services,
-	playerId: string,
-	request: Omit<Request, "generation">,
-): Promise<void> {
-	const claimed = await claimGeneration(services.db, playerId, async (tx) => {
-		const [retried] = await tx
-			.update(adventure)
-			.set({
-				status: "generating",
-				generation: sql`${adventure.generation} + 1`,
-				generationStartedAt: sql`now()`,
-			})
-			.where(
-				and(
-					eq(adventure.id, request.adventureId),
-					eq(statusNow(adventure), "generation_failed"),
-				),
-			)
-			.returning({ generation: adventure.generation });
-		return retried;
-	});
-	if (claimed) startGeneration(services, { ...request, ...claimed });
+export async function restartGeneration(
+	tx: Transaction,
+	adventureId: string,
+	number: number,
+): Promise<number> {
+	const [restarted] = await tx
+		.update(adventure)
+		.set({
+			status: "generating",
+			generation: sql`${adventure.generation} + 1`,
+			nextChapterGenerations: sql`${adventure.nextChapterGenerations} + ${number > 1 ? 1 : 0}`,
+			generationStartedAt: sql`now()`,
+		})
+		.where(eq(adventure.id, adventureId))
+		.returning({ generation: adventure.generation });
+	if (!restarted) throw new Error("The Adventure to go on with has gone");
+	return restarted.generation;
 }
 
 async function generate({ db, storyModel }: Services, request: Request) {
@@ -164,35 +163,49 @@ async function generate({ db, storyModel }: Services, request: Request) {
 }
 
 /**
- * Every generation of a Player takes the frame after that of the one before, so
- * that playing again never brings back the shape just played.
+ * Every generation takes the frame after that of the one before, so that the shape
+ * just played never comes back at once. The first Chapters of a Player take turns
+ * with their frames, and the next Chapters of an Adventure with others.
  */
-async function nextFrame(db: Database, { adventureId }: Request) {
+async function nextFrame(db: Database, { adventureId, number }: Request) {
+	const { generation, nextChapterGenerations, playerId } = adventure;
 	const player = db
-		.select({ id: adventure.playerId })
+		.select({ id: playerId })
 		.from(adventure)
 		.where(eq(adventure.id, adventureId));
+	const isFirst = number === 1;
 	const [generations] = await db
-		.select({ count: sum(adventure.generation).mapWith(Number) })
+		.select({
+			count: sum(
+				isFirst
+					? sql`${generation} - ${nextChapterGenerations}`
+					: nextChapterGenerations,
+			).mapWith(Number),
+		})
 		.from(adventure)
-		.where(eq(adventure.playerId, player));
-	const frame = FRAMES[(generations?.count ?? 0) % FRAMES.length];
+		.where(isFirst ? eq(playerId, player) : eq(adventure.id, adventureId));
+	const frames: Frame[] = isFirst ? FRAMES : NEXT_CHAPTER_FRAMES;
+	const frame = frames[(generations?.count ?? 0) % frames.length];
 	if (!frame) throw new Error("There is no frame for a Chapter");
 	return frame;
 }
 
-/** Tells whether it was still time to. */
+/** With the hero, ready for the Chapter. Tells whether it was still time to. */
 async function save(db: Database, request: Request, draft: ChapterDraft) {
 	return db.transaction(async (tx) => {
 		const started = await tx
 			.update(adventure)
-			.set({ status: "in_progress", currentEvent: draft.start })
+			.set({
+				status: "in_progress",
+				currentEvent: draft.start,
+				hero: request.hero,
+			})
 			.where(and(isCurrent(request), not(isOverdue(adventure))))
 			.returning({ id: adventure.id });
 		if (started.length === 0) return false;
 		await tx.insert(chapter).values({
 			adventureId: request.adventureId,
-			number: 1,
+			number: request.number,
 			document: sealChapter(draft, request.lore),
 		});
 		return true;
@@ -220,6 +233,7 @@ async function write(
 		request.character,
 		request.hero,
 		fitFrame(frame, request.character),
+		request.story,
 	);
 	let messages = prompt;
 

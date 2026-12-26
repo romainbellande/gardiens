@@ -26,16 +26,28 @@ export function showAdventure(lores: Context["lores"], found: Found) {
 	const character = characterSchema.parse(found.character);
 	const hero = readHero(found.hero, character);
 	const chapter = showChapter(found, hero);
-	const isDead = chapter?.event.ending === "death";
+	const ending = chapter?.event.ending ?? null;
+	const isDead = ending === "death";
 	return {
 		id: found.id,
 		status: found.statusNow,
+		/** Whether the Player can ask for the Chapter that follows this one. */
+		canContinue: canContinue(found.statusNow, ending),
 		lore: describeLore(lores, found.lore),
 		/** As created, whatever happened to the hero since. */
 		character,
 		hero: showHero(hero, character, isDead),
 		chapter,
 	};
+}
+
+/** Whether a Chapter can follow the one of this status, which ended like this. */
+export function canContinue(
+	status: Found["status"],
+	ending: Chapter["events"][number]["ending"],
+) {
+	// No frame tells yet what follows a victory, which settles the conflict of the Lore.
+	return status === "completed" && ending === "other";
 }
 
 /** The Character as this Adventure has changed it. */
@@ -82,6 +94,8 @@ function showChapter(
 		turns.filter((played) => played.chapter === stored.number),
 	);
 	return {
+		/** From 1 in the Adventure. */
+		number: stored.number,
 		title: chapter.title,
 		/** Number of the Turn to play next, from 1. A Round is a Turn. */
 		turn: nextNumber(turns.at(-1)),

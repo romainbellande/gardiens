@@ -80,6 +80,7 @@ test("a plain Choice leads to its Event, without a roll", async () => {
 	expect(next).toEqual({
 		...adventure,
 		chapter: {
+			number: 1,
 			title: "La lanterne froide",
 			turn: 2,
 			pastTurns: [

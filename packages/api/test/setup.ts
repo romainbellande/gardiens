@@ -40,6 +40,22 @@ export function replyWith(reply: unknown): StoryModel {
 	return async () => ({ text, isCutOff: false });
 }
 
+/** A reply that comes when the test says so. */
+export function lateReply(model: StoryModel) {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	return {
+		reply: (async (...request) => {
+			await promise;
+			return model(...request);
+		}) satisfies StoryModel,
+		/** Lets it come, and the server deal with it. */
+		arrives: async () => {
+			resolve();
+			await Bun.sleep(100);
+		},
+	};
+}
+
 /** Dice that show what a test chose, in order, and fail once it is used up. */
 export function chosenDice() {
 	let next: number[] = [];

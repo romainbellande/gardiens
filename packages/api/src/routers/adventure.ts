@@ -4,7 +4,12 @@ import { TRPCError } from "@trpc/server";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { describeLore, nextNumber, showAdventure } from "../adventure-view";
+import {
+	canContinue,
+	describeLore,
+	nextNumber,
+	showAdventure,
+} from "../adventure-view";
 import { chapterSchema, findEvent } from "../chapter";
 import { characterSchema } from "../character";
 import {
@@ -17,12 +22,12 @@ import type { Context } from "../context";
 import { creationKeySchema } from "../creation-key";
 import {
 	claimGeneration,
-	retryGeneration,
+	restartGeneration,
 	startGeneration,
 	statusNow,
 	type Transaction,
 } from "../generation";
-import { ACTIONS, handleItem, readHero } from "../hero";
+import { ACTIONS, handleItem, prepareHero, readHero } from "../hero";
 import { protectedProcedure, router } from "../index";
 import { playTurn } from "../play-turn";
 import { findCharacter } from "./character";
@@ -56,6 +61,13 @@ const newActionSchema = z.object({
 	/** Id of an Item of the hero. */
 	item: z.string(),
 	action: z.enum(ACTIONS),
+});
+
+const newChapterSchema = z.object({
+	/** Id of the Adventure. */
+	id: z.string(),
+	/** Number of the Chapter to follow, from `chapter.number`. */
+	after: z.int().positive(),
 });
 
 const listedCharacterSchema = characterSchema.pick({
@@ -99,6 +111,8 @@ export const adventureRouter = router({
 					generation,
 					lore,
 					character,
+					number: 1,
+					story: null,
 					hero: readHero(null, character),
 				});
 				return { id };
@@ -112,22 +126,37 @@ export const adventureRouter = router({
 		}),
 
 	/**
-	 * Has the Chapter written again after a failure. Does nothing in any other
+	 * Has the missing Chapter written again after a failure. Does nothing in any other
 	 * state, so it is safe to ask twice: `get` tells what is going on.
 	 * TOO_MANY_REQUESTS as for `create`.
 	 */
 	retry: protectedProcedure
 		.input(z.object({ id: z.string() }))
-		.mutation(async ({ ctx, input }): Promise<void> => {
-			const playerId = ctx.session.user.id;
-			const found = await findAdventure(ctx.db, playerId, input.id);
-			const character = characterSchema.parse(found.character);
-			await retryGeneration(ctx, playerId, {
-				adventureId: found.id,
-				lore: findLore(ctx.lores, found.lore),
-				character,
-				hero: readHero(found.hero, character),
-			});
+		.mutation(
+			({ ctx, input }): Promise<void> =>
+				writeMissingChapter(
+					ctx,
+					input.id,
+					({ statusNow }) => statusNow === "generation_failed",
+				),
+		),
+
+	/**
+	 * Has the Chapter written that follows this one, in the background, and gives the
+	 * Adventure as `get` does. Safe to ask again: one Chapter follows another, whether
+	 * it is being written, has failed, for `retry` to write it, or is there already.
+	 * CONFLICT when `canContinue` is false. TOO_MANY_REQUESTS as for `create`.
+	 */
+	startNextChapter: protectedProcedure
+		.input(newChapterSchema)
+		.mutation(async ({ ctx, input }) => {
+			await writeMissingChapter(ctx, input.id, (found) =>
+				isNextChapterMissing(found, input.after),
+			);
+			return showAdventure(
+				ctx.lores,
+				await findAdventure(ctx.db, ctx.session.user.id, input.id),
+			);
 		}),
 
 	/** The Player's own Adventures, the newest first. */
@@ -251,8 +280,7 @@ export const adventureRouter = router({
 						message: "There is no Chapter to play",
 					});
 				}
-				const chapter = chapterSchema.parse(stored.document);
-				if (findEvent(chapter, found.currentEvent).ending === "death") {
+				if (findCurrentEvent(found, stored).ending === "death") {
 					throw new TRPCError({
 						code: "CONFLICT",
 						message: "The hero is dead",
@@ -289,10 +317,69 @@ function isSameMove({ choice, round }: Found["turns"][number], asked: NewTurn) {
 	return round !== null && isSameRound(roundSchema.parse(round), asked.round);
 }
 
+/** The Event of this Chapter, the current one, that the Player is reading. */
+function findCurrentEvent(
+	{ currentEvent }: Found,
+	{ document }: Found["chapters"][number],
+) {
+	return findEvent(chapterSchema.parse(document), currentEvent);
+}
+
+/**
+ * Whether the Chapter after this one was never asked for. Throws CONFLICT when none
+ * can follow it now.
+ */
+function isNextChapterMissing(found: Found, after: number) {
+	const { status } = found;
+	const [current] = found.chapters;
+	if (current && current.number > after) return false;
+	if (current?.number === after) {
+		if (status === "generating" || status === "generation_failed") return false;
+		const { ending } = findCurrentEvent(found, current);
+		if (canContinue(status, ending)) return true;
+	}
+	throw new TRPCError({
+		code: "CONFLICT",
+		message: "No Chapter can follow this one now",
+	});
+}
+
+/**
+ * Has the Chapter written that comes after the last one of an Adventure, in the
+ * background, unless `isMissing` says that there is nothing to do. However many ask
+ * at the same time, one only starts it.
+ */
+async function writeMissingChapter(
+	ctx: Context & { session: Session },
+	id: string,
+	isMissing: (found: Found) => boolean,
+): Promise<void> {
+	const playerId = ctx.session.user.id;
+	await findAdventure(ctx.db, playerId, id);
+	const request = await claimGeneration(ctx.db, playerId, async (tx) => {
+		const found = await lockAdventure(tx, playerId, id);
+		if (!isMissing(found)) return;
+
+		const lore = findLore(ctx.lores, found.lore);
+		const character = characterSchema.parse(found.character);
+		const [last] = found.chapters;
+		const number = (last?.number ?? 0) + 1;
+		return {
+			adventureId: id,
+			generation: await restartGeneration(tx, id, number),
+			lore,
+			character,
+			number,
+			story: last ? { ending: findCurrentEvent(found, last).text } : null,
+			hero: prepareHero(readHero(found.hero, character), character, number),
+		};
+	});
+	if (request) startGeneration(ctx, request);
+}
+
 /**
  * Lets `change` update one of the Player's own Adventures, and gives it as `get`
- * does. Simultaneous changes to an Adventure wait for each other: each finds what
- * the one before saved.
+ * does.
  */
 async function changeAdventure(
 	{ db, lores, session }: Context & { session: Session },
@@ -302,14 +389,22 @@ async function changeAdventure(
 	const playerId = session.user.id;
 	await findAdventure(db, playerId, id);
 	return db.transaction(async (tx) => {
-		await tx
-			.select({ id: adventure.id })
-			.from(adventure)
-			.where(eq(adventure.id, id))
-			.for("update");
-		await change(tx, await findAdventure(tx, playerId, id));
+		await change(tx, await lockAdventure(tx, playerId, id));
 		return showAdventure(lores, await findAdventure(tx, playerId, id));
 	});
+}
+
+/**
+ * One of the Player's own Adventures, to change. Simultaneous changes to it wait for
+ * each other: each finds what the one before saved.
+ */
+async function lockAdventure(tx: Transaction, playerId: string, id: string) {
+	await tx
+		.select({ id: adventure.id })
+		.from(adventure)
+		.where(eq(adventure.id, id))
+		.for("update");
+	return findAdventure(tx, playerId, id);
 }
 
 export type Found = Awaited<ReturnType<typeof findAdventure>>;

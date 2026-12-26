@@ -128,6 +128,13 @@ export function validReply(): Reply {
 	return reply;
 }
 
+/** `validReply()` with an outcome that settles nothing in place of its victory. */
+export function openReply() {
+	const reply = validReply();
+	eventOf(reply, "5a").ending = "other";
+	return reply;
+}
+
 /** An Event of the reply, to change. */
 export function eventOf(reply: Reply, id: string) {
 	const found = reply.events.find((candidate) => candidate.id === id);
