@@ -259,7 +259,7 @@ const LONG_ROAD: Frame = {
 		},
 		"4a": {
 			purpose:
-				"Someone whom the villain has silenced knows more than they say, and begs the hero to take them far from here. Another clue.",
+				"Someone whom the villain has silenced knows more than they say, and begs the hero to hide them until morning. Another clue.",
 			choices: [
 				{ to: "5a", loot: ["i1"] },
 				{ to: "4b" },
@@ -268,7 +268,7 @@ const LONG_ROAD: Frame = {
 		},
 		"4b": {
 			purpose:
-				"The hero is far away, with the one who begged. What they will never know.",
+				"The hero is hidden nearby, with the one who begged, out of the villain’s reach for tonight. What the two of them do not know.",
 			ending: "other",
 		},
 		"5a": {
