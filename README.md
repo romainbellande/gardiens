@@ -199,6 +199,8 @@ A next Chapter is saved together with its hero: back at full hit points, without
 
 The model knows the earlier Chapters by their Summaries alone, in order, and the last Ending in full. A Summary is written from the Events read, the Choices made, their results and the Ending. The Lore and the ways not taken stay out of it, so it cannot give a secret away. It is saved with its Chapter as soon as it is written, and a retry does not ask for it again. A Chapter that was continued without one stays without one.
 
+The Player gets the Summaries too, as a reminder: `adventure.get` lists the earlier Chapters with their number, title, outcome and Summary. `adventure.rereadChapter` gives one of them in full, with only what the Player read, did, rolled and found. Both read what is stored, so they work without the Lore.
+
 As long as no Chapter of the Adventure ended in `victory`, the main conflict of the Lore goes on, and its mystery is kept for the `victory` Endings. Once one did, however long ago, the prompt says that the conflict is settled: the next Chapters tell what the victory cost or left open, and their own `victory` settles that.
 
 When a Chapter is refused, the server logs the problems and sends them back to the model with the Chapter, to correct it. A generation makes up to three attempts. A Summary has two, of 40 seconds each, and the same is asked again: if both fail, so does the generation. The logs say which of the two requests failed and why, without the text of the story. A reply that never comes is a failed attempt too: the server waits before the next one, for as long as the provider's `Retry-After` header says or 15 seconds. It does not repeat a request that the provider will always refuse, for example with a wrong key.

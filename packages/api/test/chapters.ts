@@ -35,6 +35,8 @@ type Item = {
 	id: string;
 	kind?: string;
 	key?: string;
+	/** Of a bag. */
+	capacity?: number;
 	name?: string;
 	description?: string;
 };
