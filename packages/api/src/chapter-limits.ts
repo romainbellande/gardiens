@@ -9,8 +9,8 @@ export const CHAPTER_LIMITS = {
 	path: { min: 4, max: 8 },
 	endings: { min: 2 },
 	skillTests: { min: 1 },
-	/** Combat Events on any path. */
-	fights: { max: 2 },
+	/** Combat Events in the Chapter, and on any path. */
+	fights: { min: 1, maxOnPath: 2 },
 	items: { min: 3, max: 12 },
 	/** Items that one exit brings. */
 	loot: { max: 3 },

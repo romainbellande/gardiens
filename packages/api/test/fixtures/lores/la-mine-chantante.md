@@ -12,6 +12,9 @@ enemies:
   - name: Mineur ensorcelé
     description: Il fredonne, les yeux clos, et lève sa pioche.
     creature: srd-2024_cultist
+  - name: wolf
+    description: Il attend, à l’entrée de la mine, ceux qui en sortent seuls.
+    creature: srd-2024_wolf
 ---
 
 CACHÉ-TON : un conte de mer, froid et salé.

@@ -351,7 +351,7 @@ test("every problem of a Chapter is found at once", async () => {
 	skillTest(reply).difficulty = 12;
 	choiceOf(reply, "2a", 1).to = "7a";
 	eventOf(reply, "5b").ending = "gloire";
-	delete choiceOf(reply, "3c", 1).consequence;
+	delete choiceOf(reply, "3b", 1).consequence;
 
 	await startWith(replyWith(reply));
 

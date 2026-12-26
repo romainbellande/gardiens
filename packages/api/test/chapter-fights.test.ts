@@ -92,12 +92,22 @@ test.each<[string, (reply: Reply) => void, string]>([
 		'Event "3a" is an Ending, so it cannot be a fight',
 	],
 	[
+		"no fight",
+		(r) => {
+			for (const id of ["3a", "3c"]) {
+				delete eventOf(r, id).fight;
+				eventOf(r, id).choices = structuredClone(eventOf(r, "3b").choices);
+			}
+		},
+		"The Chapter has 0 fights. It needs at least 1",
+	],
+	[
 		"three fights on a path",
 		(r) => {
 			putFight(r, "2b", "wolf", { victory: "3a", defeat: "3b", flight: "3c" });
 			putFight(r, "4a", "wolf", { victory: "5a", defeat: "5b", flight: "5b" });
 		},
-		'has 3 fights. It can have at most 2: "1a" → "2b" → "3a" → "4a"',
+		'has 3 fights. It can have at most 2: "1a" → "2b" → "3c" → "4a"',
 	],
 	[
 		"a loop that only a defeat closes",
@@ -271,7 +281,7 @@ test("no answer, refusals included, gives away what a fight leads to", async () 
 	const text = JSON.stringify(fled);
 	expect(text).toContain("SECRET 3a-flight");
 	expect(text).toContain("zombie");
-	expect(text).not.toMatch(/3a-victory|3a-defeat|crown|goblin|4a|4b/);
+	expect(text).not.toMatch(/3a-victory|3a-defeat|SECRET 4[ab]|crown|goblin/);
 });
 
 test("a hero who runs at once never learns the armour class of the enemy", async () => {

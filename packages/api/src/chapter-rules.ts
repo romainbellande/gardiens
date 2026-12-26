@@ -78,6 +78,12 @@ function findProblems(
 			`The Chapter has ${endings.length} Endings. It needs at least ${limits.endings.min}.`,
 		);
 	}
+	const fightCount = events.filter(({ fight }) => fight).length;
+	if (fightCount < fights.min) {
+		problems.push(
+			`The Chapter has ${fightCount} fights. It needs at least ${fights.min}.`,
+		);
+	}
 	const tests = events.flatMap(({ choices }) => choices.filter(isSkillTest));
 	if (tests.length < limits.skillTests.min) {
 		problems.push(
@@ -108,10 +114,10 @@ function findProblems(
 			continue;
 		}
 		const { shortest, longest, hardest } = reached;
-		const fightCount = hardest.filter(isFight).length;
-		if (event.fight && fightCount > fights.max) {
+		const metCount = hardest.filter(isFight).length;
+		if (event.fight && metCount > fights.maxOnPath) {
 			problems.push(
-				`A path to the fight "${id}" has ${fightCount} fights. It can have at most ${fights.max}: ${show(hardest)}.`,
+				`A path to the fight "${id}" has ${metCount} fights. It can have at most ${fights.maxOnPath}: ${show(hardest)}.`,
 			);
 		}
 		if (!event.ending) continue;

@@ -46,8 +46,8 @@ type Slot =
  *   does, or risks less. It comes on top of three others.
  * - The truth comes out in the "victory" Endings only, and these follow from a
  *   Skill Test only.
- * - After a defeat that the hero survives, no path meets another fight: 1 hit point is
- *   not enough for one.
+ * - There are two to four fights. After a defeat that the hero survives, no path meets
+ *   another: 1 hit point is not enough for one.
  * - No purpose tells how the hero came: several ways can lead to its Event.
  * - No purpose gives, breaks or takes an object that is not an Item, or wounds the hero.
  * - Loot is on ways that no path takes one after the other, or it would be found twice.
@@ -107,7 +107,7 @@ const TWO_ROADS: Frame = {
 			purpose:
 				"With the other faction, at its own place: who leads it, the task it gives the hero, and what that task will cost someone.",
 			choices: [
-				{ to: "3c" },
+				{ to: "3c", loot: ["i3"] },
 				{ to: "3d", loot: ["i2"] },
 				{
 					difficulty: 10,
@@ -135,16 +135,12 @@ const TWO_ROADS: Frame = {
 		},
 		"3c": {
 			purpose:
-				"Another dangerous place. What the hero sees there proves the other faction right. A clue.",
-			choices: [
-				{ to: "4c" },
-				{ to: "4d" },
-				{
-					difficulty: 15,
-					success: { to: "4b", loot: ["i3"] },
-					failure: { to: "4d" },
-				},
-			],
+				"Another dangerous place. What the hero sees there proves the other faction right. A clue. An enemy bars the way and attacks.",
+			fight: {
+				victory: { to: "4b", loot: ["i4"] },
+				defeat: { to: "4d" },
+				flight: { to: "4c" },
+			},
 		},
 		"3d": {
 			purpose: "Someone shows the hero what the other faction hides. A clue.",
@@ -276,7 +272,7 @@ const LONG_ROAD: Frame = {
 		"2a": {
 			purpose: "Someone with a goal of their own offers to help, for a price.",
 			choices: [
-				{ to: "3a" },
+				{ to: "3a", loot: ["i3"] },
 				{ to: "3b", loot: ["i2"] },
 				{
 					difficulty: 10,
@@ -299,22 +295,19 @@ const LONG_ROAD: Frame = {
 			],
 		},
 		"3a": {
-			purpose: "A dangerous place, and a clue.",
-			choices: [
-				{ to: "4a", loot: ["i1"] },
-				{ to: "5b" },
-				{
-					difficulty: 10,
-					success: { to: "5a", loot: ["i3"] },
-					failure: { to: "4a" },
-				},
-			],
+			purpose:
+				"A dangerous place, and a clue. An enemy bars the way and attacks.",
+			fight: {
+				victory: { to: "5a", loot: ["i4"] },
+				defeat: { to: "4a" },
+				flight: { to: "5b" },
+			},
 		},
 		"3b": {
 			purpose: "Another dangerous place, and the same clue in another form.",
 			choices: [
-				{ to: "4a", loot: ["i1"] },
-				{ to: "5b" },
+				{ to: "4a" },
+				{ to: "5b", loot: ["i4"] },
 				{
 					difficulty: 10,
 					success: { to: "5a", loot: ["i3"] },
@@ -326,9 +319,9 @@ const LONG_ROAD: Frame = {
 			purpose:
 				"Someone whom the villain has silenced knows more than they say, and begs the hero to take them far from here. Another clue.",
 			choices: [
-				{ to: "5a", loot: ["i4"] },
+				{ to: "5a", loot: ["i1"] },
 				{ to: "4b" },
-				{ difficulty: 10, success: { to: "6a" }, failure: { to: "5b" } },
+				{ difficulty: 10, success: { to: "6a" }, failure: { to: "5a" } },
 			],
 		},
 		"4b": {
@@ -339,22 +332,21 @@ const LONG_ROAD: Frame = {
 		"5a": {
 			purpose:
 				"The way on demands the special rule of the Lore, and its cost, paid from the backstory. What it takes is there.",
-			choices: [{ to: "6a", loot: ["i6"] }, { to: "6a" }, { to: "6b" }],
-		},
-		"5b": {
-			purpose:
-				"The danger of the Lore bars the way. Someone offers the hero what they came for, which is no object, if they stop here.",
 			choices: [
+				{ to: "6a", loot: ["i6"] },
 				{ to: "6a" },
-				{ to: "5c" },
-				{ difficulty: 15, success: { to: "7a" }, failure: { to: "6c" } },
+				{ to: "6b" },
 				{ needs: "i2", to: "7a" },
 			],
 		},
-		"5c": {
+		"5b": {
 			purpose:
-				"The hero has what they came for, which is no object, and stops. What becomes of the others.",
-			ending: "other",
+				"On the way to the villain, where the danger of the Lore is at its worst. An enemy that belongs to this danger attacks.",
+			fight: {
+				victory: { to: "7a", loot: ["i6"] },
+				defeat: { to: "6c" },
+				flight: { to: "6a" },
+			},
 		},
 		"6a": {
 			purpose:
@@ -451,7 +443,7 @@ const GATHERING: Frame = {
 				{
 					difficulty: 10,
 					success: { to: "3a", loot: ["i5"] },
-					failure: { to: "4a", loot: ["i6"] },
+					failure: { to: "3c", loot: ["i6"] },
 				},
 			],
 		},
@@ -459,35 +451,31 @@ const GATHERING: Frame = {
 			purpose:
 				"The second place, and the person who keeps it. A clue, and something hidden further in.",
 			choices: [
-				{ to: "2c", loot: ["i2"] },
+				{ to: "2c", loot: ["i4"] },
 				{ to: "4a" },
 				{
 					difficulty: 10,
 					success: { to: "3b", loot: ["i5"] },
-					failure: { to: "4a", loot: ["i6"] },
+					failure: { to: "3c", loot: ["i6"] },
 				},
 				{ needs: "i1", to: "3b" },
 			],
 		},
 		"2c": {
 			purpose:
-				"The third place, the most dangerous, and who is found there. A clue, and something hidden further in.",
-			choices: [
-				{ to: "4a", loot: ["i3"] },
-				{ to: "4a" },
-				{
-					difficulty: 15,
-					success: { to: "3c", loot: ["i4"] },
-					failure: { to: "4a", loot: ["i6"] },
-				},
-			],
+				"The third place, the most dangerous. A clue, and a way further in, to where the danger comes from. An enemy guards it and attacks.",
+			fight: {
+				victory: { to: "5c", loot: ["i5"] },
+				defeat: { to: "4a" },
+				flight: { to: "4a" },
+			},
 		},
 		"3a": {
 			purpose:
 				"What the first place hid: another clue, and a way to reach the villain alone.",
 			choices: [
 				{ to: "5a" },
-				{ to: "4a" },
+				{ to: "4a", loot: ["i2"] },
 				{
 					difficulty: 15,
 					success: { to: "5c", loot: ["i4"] },
@@ -506,12 +494,12 @@ const GATHERING: Frame = {
 		},
 		"3c": {
 			purpose:
-				"What the third place hid: another clue, and a way to where the danger comes from.",
-			choices: [
-				{ to: "5c" },
-				{ to: "4a" },
-				{ difficulty: 15, success: { to: "5b" }, failure: { to: "4a" } },
-			],
+				"Outside, between two places. A clue. An enemy whom the hero’s questions have drawn there, and who serves the villain, knowingly or not, attacks.",
+			fight: {
+				victory: { to: "5a", loot: ["i3"] },
+				defeat: { to: "4a" },
+				flight: { to: "4a" },
+			},
 		},
 		"4a": {
 			purpose:
@@ -611,7 +599,7 @@ const THREE_DOORS: Frame = {
 		"1a": {
 			purpose:
 				"The hero arrives, for a reason taken from the backstory, and learns what threatens and when. Three people each want something from them, and there is only time for one.",
-			choices: [{ to: "2a" }, { to: "2b" }, { to: "2c" }],
+			choices: [{ to: "2a" }, { to: "2b", loot: ["i4"] }, { to: "2c" }],
 		},
 		"2a": {
 			purpose:
@@ -654,27 +642,27 @@ const THREE_DOORS: Frame = {
 		},
 		"3a": {
 			purpose:
-				"A dangerous place on the way, which takes time and courage from whoever crosses it.",
-			choices: [
-				{ to: "4a", loot: ["i5"] },
-				{ to: "4a" },
-				{
-					difficulty: 10,
-					success: { to: "4c", loot: ["i4"] },
-					failure: { to: "4d" },
-				},
-			],
+				"A dangerous place on the way, which takes courage from whoever crosses it. An enemy that belongs there attacks.",
+			fight: {
+				victory: { to: "4a", loot: ["i4"] },
+				defeat: { to: "4d" },
+				flight: { to: "4c" },
+			},
 		},
 		"3b": {
 			purpose:
-				"The villain’s people have found out that someone talks, and an innocent is about to pay for it.",
-			choices: [{ to: "4b", loot: ["i5"] }, { to: "4b" }, { to: "5h" }],
+				"The villain’s people have found out that someone talks, and an innocent is about to pay for it. One of them, an enemy, attacks the hero, who is in the way.",
+			fight: {
+				victory: { to: "4b", loot: ["i5"] },
+				defeat: { to: "5h" },
+				flight: { to: "4c" },
+			},
 		},
 		"3c": {
 			purpose:
 				"The way on demands the special rule of the Lore, and its cost, paid from the backstory. What it takes is there.",
 			choices: [
-				{ to: "4c" },
+				{ to: "4c", loot: ["i5"] },
 				{ to: "4c", loot: ["i4"] },
 				{ difficulty: 15, success: { to: "4b" }, failure: { to: "5i" } },
 			],
