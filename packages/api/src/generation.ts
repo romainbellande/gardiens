@@ -4,13 +4,14 @@ import { user } from "@gardiens/db/schema/auth";
 import { TRPCError } from "@trpc/server";
 import { and, eq, not, type SQL, sql, sum } from "drizzle-orm";
 
-import { type ChapterDraft, readChapter, sealChapter } from "./chapter";
+import { type ChapterDraft, sealChapter } from "./chapter";
 import { FRAMES, type Frame } from "./chapter-frames";
 import {
 	listProblems,
 	writeChapterPrompt,
 	writeRepairPrompt,
 } from "./chapter-prompt";
+import { readChapter } from "./chapter-rules";
 import type { Character } from "./character";
 import type { Context } from "./context";
 import type { Lore } from "./lores";

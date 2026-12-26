@@ -179,7 +179,7 @@ The full Lore, the Character's sheet, name and backstory are sent to that provid
 - `packages/api/src/story-model.ts` sends the request. The server logs the tokens and seconds of each reply.
 - `packages/api/src/chapter-prompt.ts` is the prompt. It gives the model a frame to fill in, which keeps every rule.
 - `packages/api/src/chapter-frames.ts` holds the frames: every Event with its purpose and its links. Their shapes differ (18 to 20 Events, 4 to 8 on a path, 7 to 10 Endings). Each Adventure of a Player takes the next frame in the list, and so does each retry. The repairs of a Chapter keep its frame.
-- `packages/api/src/chapter.ts` holds the size limits of a Chapter, `CHAPTER_LIMITS`, and refuses a Chapter that breaks a rule, with the list of every problem.
+- `packages/api/src/chapter-rules.ts` holds the size limits of a Chapter, `CHAPTER_LIMITS`, and refuses a Chapter that breaks a rule, with the list of every problem.
 
 Several Choices can lead to the same Event, so its text only says what is true for every Player who reaches it. What a Choice did is told by its consequence, a short text shown before the next Event. A Skill Test has two, one for a success and one for a failure. In a frame, a success leads where no plain Choice of the same Event does. The consequence of a Choice that was not taken, or of the other result, never leaves the server.
 
