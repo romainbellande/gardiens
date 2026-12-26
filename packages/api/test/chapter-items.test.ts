@@ -11,7 +11,7 @@ const dice = chosenDice();
 let storyModel: StoryModel;
 const api = await setupApi({
 	loresFolder: await createLoreOfEveryRace(),
-	storyModel: (messages, signal) => storyModel(messages, signal),
+	storyModel: (...request) => storyModel(...request),
 	dice,
 });
 
@@ -521,6 +521,29 @@ test.each<Rule>([
 		(r) => hide(r, ["2a", 1], { ...HALF_PLATE, key: "srd-2024_leather-armor" }),
 		"cannot use any armour",
 		"srd-2024_wizard",
+	],
+	[
+		"two bags",
+		(r) => {
+			hide(r, ["2a", 1], { id: "item-sack", kind: "bag", capacity: 30 });
+			hide(r, ["2b", 1], { id: "item-trunk", kind: "bag", capacity: 40 });
+		},
+		"2 bags",
+	],
+	...[undefined, 20, 35, 50].map(
+		(capacity): Rule => [
+			`a bag of ${capacity} places`,
+			(r) => hide(r, ["2a", 1], { id: "item-sack", kind: "bag", capacity }),
+			`"capacity" is ${capacity}, and the hero can carry 20 Items already. Use one of: 30, 40`,
+		],
+	),
+	[
+		"a Choice that needs a bag",
+		(r) => {
+			hide(r, ["1a", 1], { id: "item-sack", kind: "bag", capacity: 30 });
+			lock(r, "2a", "item-sack");
+		},
+		'"item-sack", which is not a story Item',
 	],
 	[
 		"7 Choices, some of which need an Item",

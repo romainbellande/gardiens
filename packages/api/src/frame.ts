@@ -1,5 +1,12 @@
-import { type DIFFICULTIES, FIGHT_RESULTS, type OUTCOMES } from "./chapter";
+import {
+	type Chapter,
+	type DIFFICULTIES,
+	FIGHT_RESULTS,
+	type OUTCOMES,
+} from "./chapter";
 import type { Character } from "./character";
+import { countCapacity, type Hero, listCarried } from "./hero";
+import type { BAG_CAPACITIES } from "./item";
 import { trainedArmours } from "./srd-gear";
 
 type Difficulty = (typeof DIFFICULTIES)[number];
@@ -12,26 +19,40 @@ type Exit = {
 	loot?: string[];
 };
 
-type Choice = {
-	/** Id of the story Item without which the hero does not see it. */
-	needs?: string;
+/**
+ * For a Choice that needs a story Item of an earlier Chapter, whichever the model picks
+ * among those that the hero carries.
+ */
+export const EARLIER = "earlier";
+
+type Choice<Needs> = {
+	/** Id of the story Item without which the hero does not see it, or `EARLIER`. */
+	needs?: Needs;
 } & (Exit | { difficulty: Difficulty; success: Exit; failure: Exit });
 
 type Fight = Record<(typeof FIGHT_RESULTS)[number], Exit>;
 
+/**
+ * In the frame of a next Chapter, some purposes depend on whether an earlier victory has
+ * settled the main conflict of the Lore.
+ */
+type NextPurpose = string | { open: string; settled: string };
+
 /** What an Event is for, in any Lore, and then what it offers or ends on. */
-type Step = { purpose: string } & (
-	| { choices: Choice[] }
+type Step<Purpose = string, Needs = string[]> = { purpose: Purpose } & (
+	| { choices: Choice<Needs>[] }
 	| { fight: Fight }
 	| { ending: Outcome }
 );
 
 /**
- * An object to find. What a weapon, an armour or a potion does is known: only a story
- * Item needs a purpose.
+ * An object to find. What a weapon, an armour, a potion or a bag does is known: only a
+ * story Item needs a purpose.
  */
-type Slot =
-	{ kind: "weapon" | "armour" | "potion" } | { kind: "story"; purpose: string };
+type Slot<Purpose = string> =
+	| { kind: "weapon" | "armour" | "potion" }
+	| { kind: "bag"; capacity: (typeof BAG_CAPACITIES)[number] }
+	| { kind: "story"; purpose: Purpose };
 
 /**
  * The Items of a Chapter by id, then every Event and link: the start first, each
@@ -44,6 +65,9 @@ type Slot =
  *   it cost.
  * - A Choice that needs an Item makes up for the search: it leads where only a success
  *   does, or risks less. It comes on top of three others.
+ * - A Choice for an `EARLIER` Item, in a next Chapter only, makes sense with any object.
+ *   A hero without one never knows of it, and the frame does not count on it.
+ * - There is one bag at most.
  * - The truth comes out in the "victory" Endings only, and these follow from a
  *   Skill Test only.
  * - There are two to four fights. After a defeat that the hero survives, no path meets
@@ -53,32 +77,82 @@ type Slot =
  * - No purpose gives, breaks or takes an object that is not an Item, or wounds the hero.
  * - Loot is on ways that no path takes one after the other, or it would be found twice.
  *   Those to a death bring none.
+ * - No other frame has the same Events: their ids tell which one a Chapter is made from.
  */
-export type Frame = {
-	items: Record<string, Slot>;
-	events: Record<string, Step>;
+export type Frame<Purpose = string, Needs = string> = {
+	items: Record<string, Slot<Purpose>>;
+	events: Record<string, Step<Purpose, Needs>>;
 };
 
+export type NextFrame = Frame<NextPurpose>;
+
+/** A frame to fill in. Each Choice that needs an Item has the ids to pick one from. */
+export type FittedFrame = Frame<string, string[]>;
+
 /**
- * The frame without what a hero of this class cannot use: a potion takes the place of
- * an armour for those who wear none.
+ * The frame as this story needs it, without what this hero cannot use. A potion takes
+ * the place of an armour for a class that wears none, and of a bag no larger than the one
+ * they have. Without a story Item of an earlier Chapter, the Choice for one goes.
  */
-export function fitFrame(frame: Frame, { class: key }: Character): Frame {
-	if (trainedArmours(key).length > 0) return frame;
-	const items = Object.entries(frame.items).map(
-		([id, slot]): [string, Slot] => [
-			id,
-			slot.kind === "armour" ? { kind: "potion" } : slot,
-		],
+export function fitFrame(
+	frame: NextFrame,
+	{ class: key }: Character,
+	hero: Hero,
+	isSettled: boolean,
+): FittedFrame {
+	const word = (purpose: NextPurpose) =>
+		typeof purpose === "string"
+			? purpose
+			: purpose[isSettled ? "settled" : "open"];
+	const wearsArmour = trainedArmours(key).length > 0;
+	const capacity = countCapacity(hero);
+	const fitSlot = (slot: Slot<NextPurpose>): Slot => {
+		if (slot.kind === "story") return { ...slot, purpose: word(slot.purpose) };
+		const isUseless =
+			(slot.kind === "armour" && !wearsArmour) ||
+			(slot.kind === "bag" && slot.capacity <= capacity);
+		return isUseless ? { kind: "potion" } : slot;
+	};
+	const earlier = listCarried(hero)
+		.filter(({ kind }) => kind === "story")
+		.map(({ id }) => id);
+	const fitChoice = ({ needs, ...choice }: Choice<string>) => {
+		if (!needs) return [choice];
+		if (needs !== EARLIER) return [{ ...choice, needs: [needs] }];
+		return earlier.length > 0 ? [{ ...choice, needs: earlier }] : [];
+	};
+	const fitStep = (step: Step<NextPurpose, string>): Step => {
+		const purpose = word(step.purpose);
+		return "choices" in step
+			? { purpose, choices: step.choices.flatMap(fitChoice) }
+			: { ...step, purpose };
+	};
+	return {
+		items: mapValues(frame.items, fitSlot),
+		events: mapValues(frame.events, fitStep),
+	};
+}
+
+function mapValues<From, To>(
+	record: Record<string, From>,
+	change: (value: From) => To,
+): Record<string, To> {
+	return Object.fromEntries(
+		Object.entries(record).map(([key, value]) => [key, change(value)]),
 	);
-	return { ...frame, items: Object.fromEntries(items) };
+}
+
+/** Whether the model filled in this frame to write the Chapter. */
+export function isMadeFrom({ events }: Chapter, frame: NextFrame) {
+	const list = (ids: string[]) => ids.sort().join();
+	return list(events.map(({ id }) => id)) === list(Object.keys(frame.events));
 }
 
 /**
  * The "items" of a Chapter as the JSON to fill in. They come before the Events, whose
  * texts name them. "purpose" is a note, as in the Events.
  */
-export function showItems({ items }: Frame): string {
+export function showItems({ items }: FittedFrame): string {
 	return Object.entries(items)
 		.map(([id, slot]) => {
 			const fields = [
@@ -90,6 +164,7 @@ export function showItems({ items }: Frame): string {
 				...(slot.kind === "weapon" || slot.kind === "armour"
 					? [`"key": "..."`]
 					: []),
+				...(slot.kind === "bag" ? [`"capacity": ${slot.capacity}`] : []),
 				`"name": "..."`,
 				`"description": "..."`,
 			];
@@ -109,7 +184,7 @@ export function showItems({ items }: Frame): string {
  * Nothing goes deeper than the results of a Skill Test. In deeper objects, the
  * model loses count of the braces and can then write blanks until it is cut off.
  */
-export function showEvents(frame: Frame): string {
+export function showEvents(frame: FittedFrame): string {
 	const waysIn = findWaysIn(frame);
 	return Object.entries(frame.events)
 		.map(([id, step]) => {
@@ -126,21 +201,23 @@ export function showEvents(frame: Frame): string {
 		.join(",\n");
 }
 
-function showWaysOut(frame: Frame, step: Step) {
+function showWaysOut(frame: FittedFrame, step: Step) {
 	if ("ending" in step) return `"choices": []`;
 	if ("fight" in step) return showFight(frame, step.fight);
 	const choices = step.choices.map((choice) => showChoice(frame, choice));
 	return `"choices": [\n${choices.join(",\n")}\n      ]`;
 }
 
-function showChoice(frame: Frame, choice: Choice) {
+function showChoice(frame: FittedFrame, choice: Choice<string[]>) {
 	const { needs } = choice;
 	const isTest = "difficulty" in choice;
 	const next = isTest ? frame.events[choice.success.to] : undefined;
 	const isOnTruth = next && "ending" in next && next.ending === "victory";
 	const hints = [
 		...(needs
-			? [`uses the Item ${needs}, which its sentence names and the hero keeps`]
+			? [
+					`uses ${describeNeeds(frame, needs)}, which its sentence names and the hero keeps`,
+				]
 			: []),
 		// Where the model gives the answer to the mystery away.
 		...(isOnTruth
@@ -152,7 +229,7 @@ function showChoice(frame: Frame, choice: Choice) {
 			: []),
 	];
 	const notes = [
-		...(needs ? [`"needs": "${needs}", `] : []),
+		...(needs ? [`"needs": "${needs.join(" | ")}", `] : []),
 		...(hints.length > 0 ? [`"hint": "${hints.join(", and ")}", `] : []),
 	].join("");
 	if (!isTest) {
@@ -164,7 +241,17 @@ function showChoice(frame: Frame, choice: Choice) {
           "failure": { "to": "${failure.to}", "where": "...", ${showResult(failure)} } }`;
 }
 
-function showFight(frame: Frame, fight: Fight) {
+function describeNeeds({ items }: FittedFrame, needs: string[]) {
+	const [id = "", ...others] = needs;
+	if (others.length > 0) {
+		return "one Item of an earlier Chapter, the one that says most to the people here";
+	}
+	return id in items
+		? `the Item ${id}`
+		: `the Item ${id} of an earlier Chapter`;
+}
+
+function showFight(frame: FittedFrame, fight: Fight) {
 	const next = frame.events[fight.defeat.to];
 	const isDeath = next && "ending" in next && next.ending === "death";
 	const hints = {
@@ -191,7 +278,7 @@ const FIGHT_WAYS = {
 };
 
 /** For each Event, every Choice and result that leads to it, in words. */
-function findWaysIn(frame: Frame) {
+function findWaysIn(frame: FittedFrame) {
 	const waysIn = new Map<string, string[]>();
 	const add = ({ to }: Exit, way: string) =>
 		waysIn.set(to, [...(waysIn.get(to) ?? []), way]);

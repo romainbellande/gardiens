@@ -1,20 +1,22 @@
 import {
 	type Chapter,
 	chapterSchema,
-	type Enemy,
-	type Exit,
 	findEvent,
-	findLoot,
-	followChoice,
 	listOpenChoices,
 } from "./chapter";
 import { type Character, characterSchema } from "./character";
-import { type Round, roundSchema } from "./combat";
 import type { Context } from "./context";
-import { CAPACITY, type Hero, type HeroItem, rate, readHero } from "./hero";
-import type { Found } from "./routers/adventure";
-import { type Roll, rollSchema } from "./skill-test";
-import { CREATURES } from "./srd-gear";
+import {
+	countCapacity,
+	findBag,
+	type Hero,
+	type HeroItem,
+	rate,
+	readHero,
+} from "./hero";
+import { readTurns, showFight } from "./passages";
+import type { Found, listPastChapters } from "./routers/adventure";
+import type { PastChapter } from "./story-so-far";
 
 /** An Adventure outlives its Lore, whose file someone may remove. */
 export function describeLore(lores: Context["lores"], slug: string) {
@@ -22,7 +24,11 @@ export function describeLore(lores: Context["lores"], slug: string) {
 }
 
 /** An Adventure as its Player may see it now. */
-export function showAdventure(lores: Context["lores"], found: Found) {
+export function showAdventure(
+	lores: Context["lores"],
+	found: Found,
+	pastChapters: Awaited<ReturnType<typeof listPastChapters>>,
+) {
 	const character = characterSchema.parse(found.character);
 	const hero = readHero(found.hero, character);
 	const chapter = showChapter(found, hero);
@@ -37,7 +43,32 @@ export function showAdventure(lores: Context["lores"], found: Found) {
 		/** As created, whatever happened to the hero since. */
 		character,
 		hero: showHero(hero, character, isDead),
+		/**
+		 * The current one, which stays there while the next is being written or has failed.
+		 */
 		chapter,
+		/** Those before it, in order. */
+		pastChapters,
+	};
+}
+
+/** What the Player lived through in an earlier Chapter, and nothing else of it. */
+export function showPastChapter({
+	chapter: { title },
+	number,
+	passages,
+	ending,
+	summary,
+}: PastChapter) {
+	return {
+		number,
+		title,
+		outcome: ending.ending,
+		summary,
+		/** As in the current Chapter. */
+		pastTurns: passages,
+		/** Text of the Ending. */
+		ending: ending.text,
 	};
 }
 
@@ -46,26 +77,34 @@ export function canContinue(
 	status: Found["status"],
 	ending: Chapter["events"][number]["ending"],
 ) {
-	// No frame tells yet what follows a victory, which settles the conflict of the Lore.
-	return status === "completed" && ending === "other";
+	return status === "completed" && ending !== "death";
 }
 
 /** The Character as this Adventure has changed it. */
 function showHero(hero: Hero, character: Character, isDead: boolean) {
 	const showItems = (place: HeroItem["place"]) =>
 		hero.items
+			.filter((item) => item.kind !== "bag")
 			.filter((item) => item.place === place)
 			.map(({ place: _, chapter: __, drunk: ___, ...item }) => ({
 				...item,
 				isEquipped: item.id === hero.weapon || item.id === hero.armour,
 			}));
+	const bag = findBag(hero);
 	return {
 		/** 0 once dead, even if the wound that killed was only told in the story. */
 		hitPoints: isDead ? 0 : hero.hitPoints,
 		maxHitPoints: character.sheet.hitPoints,
 		...rate(hero, character),
 		/** How many Items `carried` can have. */
-		capacity: CAPACITY,
+		capacity: countCapacity(hero),
+		/** What makes room for more than the usual, if anything. It takes no place. */
+		bag: bag && {
+			id: bag.id,
+			name: bag.name,
+			description: bag.description,
+			capacity: bag.capacity,
+		},
 		carried: showItems("carried"),
 		/** Within reach until the next Turn is played, and then lost. */
 		nearby: showItems("nearby"),
@@ -120,83 +159,6 @@ function showChapter(
 			/** The enemy and the Rounds played so far, if the Event is a fight. */
 			fight: event.fight && showFight(event.fight.enemy, rounds),
 		},
-	};
-}
-
-/** A passage to reread: a Choice with its Skill Test if any, or a whole fight. */
-type Passage = {
-	/** From 1 in each Chapter. Not that of a Turn, because a fight takes several. */
-	number: number;
-	/** Text of the Event. */
-	event: string;
-	/** Text of the Choice, or null for a fight. */
-	choice: string | null;
-	/** Null for a plain Choice and for a fight. */
-	roll: Roll | null;
-	/** Null for a Choice. */
-	fight: ReturnType<typeof showFight> | null;
-	/** What happened then, on the way to the next Event. */
-	consequence: string;
-	/** The Items it brought. `hero` tells which of them are carried or nearby now. */
-	loot: ReturnType<typeof findLoot>;
-};
-
-/**
- * The passages that these Turns make, and the Rounds of the fight that goes on. The
- * Choices the Player did not take stay out of it, and so does what another roll would
- * have brought.
- */
-function readTurns(chapter: Chapter, turns: Found["turns"]) {
-	const passages: Passage[] = [];
-	let rounds: Round[] = [];
-	for (const played of turns) {
-		const { text, choices, fight } = findEvent(chapter, played.event);
-		const add = (
-			exit: Exit,
-			passage: Pick<Passage, "choice" | "roll" | "fight">,
-		) =>
-			passages.push({
-				number: passages.length + 1,
-				event: text,
-				...passage,
-				consequence: exit.consequence,
-				loot: findLoot(chapter, exit),
-			});
-
-		const round = roundSchema.nullable().parse(played.round);
-		if (round && fight) {
-			rounds.push(round);
-			if (!round.result) continue;
-			add(fight[round.result], {
-				choice: null,
-				roll: null,
-				fight: showFight(fight.enemy, rounds),
-			});
-			rounds = [];
-			continue;
-		}
-		const choice = choices.find(({ id }) => id === played.choice);
-		if (!choice) throw new Error("The Chapter lacks a Choice that was played");
-		const roll = rollSchema.nullable().parse(played.roll);
-		add(followChoice(choice, roll), { choice: choice.text, roll, fight: null });
-	}
-	return { passages, rounds };
-}
-
-/** A fight after these Rounds. */
-function showFight({ name, description, creature }: Enemy, rounds: Round[]) {
-	const { hitPoints } = CREATURES[creature];
-	const last = rounds.at(-1);
-	return {
-		enemy: {
-			name,
-			description,
-			hitPoints: last?.hitPoints.enemy ?? hitPoints,
-			maxHitPoints: hitPoints,
-		},
-		rounds,
-		/** How it ended, or null as long as it goes on. */
-		result: last?.result ?? null,
 	};
 }
 

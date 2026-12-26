@@ -2,9 +2,8 @@ import { CHAPTER_LIMITS, isOneOf, isWithin } from "./chapter-limits";
 import { traceReach } from "./chapter-paths";
 import { type LooseChapter, type LooseExit, waysOutOf } from "./chapter-reply";
 import type { Character } from "./character";
-import { type Hero, listCarried } from "./hero";
-import { ITEM_KINDS } from "./item";
-import type { Class } from "./srd";
+import { countCapacity, type Hero, listCarried } from "./hero";
+import { BAG_CAPACITIES, ITEM_KINDS } from "./item";
 import { trainedArmours, trainedWeapons } from "./srd-gear";
 
 type LooseItem = LooseChapter["items"][number];
@@ -19,7 +18,7 @@ export function findItemProblems(
 	hero: Hero,
 	linksOf: (id: string) => string[],
 ): string[] {
-	const { items: limit, loot: lootLimit } = CHAPTER_LIMITS;
+	const { items: limit, bags: bagLimit, loot: lootLimit } = CHAPTER_LIMITS;
 	const problems: string[] = [];
 	const carried = new Set(listCarried(hero).map(({ id }) => id));
 	const known = new Set<string>();
@@ -27,6 +26,12 @@ export function findItemProblems(
 	if (!isWithin(items.length, limit)) {
 		problems.push(
 			`The Chapter has ${items.length} Items. It needs ${limit.min} to ${limit.max}.`,
+		);
+	}
+	const bagCount = items.filter(({ kind }) => kind === "bag").length;
+	if (bagCount > bagLimit.max) {
+		problems.push(
+			`The Chapter has ${bagCount} bags. It can have at most ${bagLimit.max}.`,
 		);
 	}
 	for (const [index, item] of items.entries()) {
@@ -39,7 +44,7 @@ export function findItemProblems(
 			problems.push(`${name} has the id of one that the hero carries already.`);
 		}
 		known.add(id);
-		for (const problem of findOwnProblems(item, character.class)) {
+		for (const problem of findOwnProblems(item, character, hero)) {
 			problems.push(`${name}: ${problem}`);
 		}
 	}
@@ -110,8 +115,9 @@ export function findItemProblems(
 }
 
 function findOwnProblems(
-	{ kind, key, name, description }: LooseItem,
-	heroClass: Class,
+	{ kind, key, capacity, name, description }: LooseItem,
+	{ class: heroClass }: Character,
+	hero: Hero,
 ): string[] {
 	const problems: string[] = [];
 	if (!isOneOf(ITEM_KINDS, kind)) {
@@ -127,6 +133,19 @@ function findOwnProblems(
 		} else if (!isOneOf(usable, key)) {
 			problems.push(
 				`${JSON.stringify(key)} is not ${kind === "weapon" ? "a weapon" : "an armour"} key that this hero can use. Use one of: ${usable.join(", ")}.`,
+			);
+		}
+	}
+	if (kind === "bag") {
+		const current = countCapacity(hero);
+		const larger = BAG_CAPACITIES.filter((size) => size > current);
+		if (larger.length === 0) {
+			problems.push(
+				"no bag is larger than the one the hero has. Use another kind.",
+			);
+		} else if (!isOneOf(larger, capacity)) {
+			problems.push(
+				`its "capacity" is ${JSON.stringify(capacity)}, and the hero can carry ${current} Items already. Use one of: ${larger.join(", ")}.`,
 			);
 		}
 	}

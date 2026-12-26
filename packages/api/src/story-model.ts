@@ -13,6 +13,9 @@ export type StoryReply = {
 	isCutOff: boolean;
 };
 
+/** What a request asks for. */
+export type StoryKind = "summary" | "chapter";
+
 /**
  * Whoever writes the story. Gives up when the signal says so. Fails with a
  * `StoryModelError` when no reply comes.
@@ -20,6 +23,7 @@ export type StoryReply = {
 export type StoryModel = (
 	messages: StoryMessage[],
 	signal: AbortSignal,
+	kind: StoryKind,
 ) => Promise<StoryReply>;
 
 /** No reply came. The message is safe to log. */
@@ -52,15 +56,20 @@ type Options = {
 	pauseMs: number;
 };
 
-/** Reasoning included. */
-const MAX_OUTPUT_TOKENS = 32_000;
-
 /**
- * Even at low effort, the default model can draft the whole Chapter over and over
- * while it reasons, and leave no token for the reply. This setting is not
- * OpenAI's: vLLM has it, and so has Neuralwatt.
+ * How long a reply can be, reasoning included.
+ *
+ * Even at low effort, the default model can draft the whole text over and over while
+ * it reasons, and leave no token or no time for the reply. `thinking_token_budget`
+ * is not OpenAI's: vLLM has it, and so has Neuralwatt.
  */
-const REASONING_BUDGET = { thinking_token_budget: 6000 };
+const TOKEN_LIMITS: Record<
+	StoryKind,
+	{ max_completion_tokens: number; thinking_token_budget: number }
+> = {
+	summary: { max_completion_tokens: 4000, thinking_token_budget: 1500 },
+	chapter: { max_completion_tokens: 32_000, thinking_token_budget: 6000 },
+};
 
 /**
  * Below the usual 1, at which some Chapters had a dozen words that do not exist
@@ -82,7 +91,7 @@ export function createStoryModel({
 		maxRetries: 0,
 	});
 
-	return async (messages, givenUp) => {
+	return async (messages, givenUp, kind) => {
 		const startedAt = Date.now();
 		const secondsSoFar = () => ((Date.now() - startedAt) / 1000).toFixed(1);
 		const signal = AbortSignal.any([givenUp, AbortSignal.timeout(timeoutMs)]);
@@ -99,8 +108,7 @@ export function createStoryModel({
 					response_format: { type: "json_object" },
 					reasoning_effort: "low",
 					temperature: TEMPERATURE,
-					max_completion_tokens: MAX_OUTPUT_TOKENS,
-					...REASONING_BUDGET,
+					...TOKEN_LIMITS[kind],
 					stream: true,
 					stream_options: { include_usage: true },
 				},
@@ -129,7 +137,7 @@ export function createStoryModel({
 					);
 		}
 		console.info(
-			`Story model: ${usage?.prompt_tokens} tokens in, ${usage?.completion_tokens} out, ${secondsSoFar()} s.`,
+			`Story model, ${kind}: ${usage?.prompt_tokens} tokens in, ${usage?.completion_tokens} out, ${secondsSoFar()} s.`,
 		);
 		return { text, isCutOff: finishReason === "length" };
 	};

@@ -10,7 +10,7 @@ import { replyWith, setupApi } from "./setup";
 let storyModel: StoryModel;
 const api = await setupApi({
 	loresFolder: await createLoreOfEveryRace(),
-	storyModel: (messages, signal) => storyModel(messages, signal),
+	storyModel: (...request) => storyModel(...request),
 });
 
 const errorLog = spyOn(console, "error");

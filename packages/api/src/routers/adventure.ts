@@ -1,7 +1,7 @@
 import type { Session } from "@gardiens/auth";
 import { adventure, turn } from "@gardiens/db/schema/adventure";
 import { TRPCError } from "@trpc/server";
-import { eq, sql } from "drizzle-orm";
+import { type AnyColumn, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -9,8 +9,9 @@ import {
 	describeLore,
 	nextNumber,
 	showAdventure,
+	showPastChapter,
 } from "../adventure-view";
-import { chapterSchema, findEvent } from "../chapter";
+import { type Chapter, chapterSchema, findEvent } from "../chapter";
 import { characterSchema } from "../character";
 import {
 	findOngoingRound,
@@ -30,6 +31,7 @@ import {
 import { ACTIONS, handleItem, prepareHero, readHero } from "../hero";
 import { protectedProcedure, router } from "../index";
 import { playTurn } from "../play-turn";
+import { readPastChapter } from "../story-so-far";
 import { findCharacter } from "./character";
 import { findLore } from "./lore";
 
@@ -55,6 +57,8 @@ const newTurnSchema = z.union([
 
 type NewTurn = z.infer<typeof newTurnSchema>;
 
+type Outcome = NonNullable<Chapter["events"][number]["ending"]>;
+
 const newActionSchema = z.object({
 	/** Id of the Adventure. */
 	id: z.string(),
@@ -68,6 +72,13 @@ const newChapterSchema = z.object({
 	id: z.string(),
 	/** Number of the Chapter to follow, from `chapter.number`. */
 	after: z.int().positive(),
+});
+
+const pastChapterSchema = z.object({
+	/** Id of the Adventure. */
+	id: z.string(),
+	/** Number of a Chapter, from `pastChapters`. */
+	number: z.int(),
 });
 
 const listedCharacterSchema = characterSchema.pick({
@@ -112,7 +123,7 @@ export const adventureRouter = router({
 					lore,
 					character,
 					number: 1,
-					story: null,
+					past: [],
 					hero: readHero(null, character),
 				});
 				return { id };
@@ -153,10 +164,7 @@ export const adventureRouter = router({
 			await writeMissingChapter(ctx, input.id, (found) =>
 				isNextChapterMissing(found, input.after),
 			);
-			return showAdventure(
-				ctx.lores,
-				await findAdventure(ctx.db, ctx.session.user.id, input.id),
-			);
+			return getAdventure(ctx, ctx.db, input.id);
 		}),
 
 	/** The Player's own Adventures, the newest first. */
@@ -167,24 +175,36 @@ export const adventureRouter = router({
 			with: {
 				character: true,
 				chapters: {
-					columns: {},
+					columns: { number: true },
 					orderBy: { number: "desc" },
 					limit: 1,
-					// Without the rest of the document, which is long and secret.
-					extras: {
-						title: ({ document }) => sql<string>`${document} ->> 'title'`,
-					},
+					extras: OUTLINE,
 				},
 			},
 			extras: { statusNow },
 		});
 		return adventures.map(
-			({ id, statusNow, lore, character, chapters, createdAt }) => ({
+			({
+				id,
+				statusNow,
+				lore,
+				character,
+				chapters: [current],
+				currentEvent,
+				createdAt,
+			}) => ({
 				id,
 				status: statusNow,
+				/** As in `get`. */
+				canContinue: canContinue(
+					statusNow,
+					current ? findOutcome(current, currentEvent) : null,
+				),
 				lore: describeLore(ctx.lores, lore),
 				/** Of the current Chapter, or null until there is one. */
-				title: chapters[0]?.title ?? null,
+				chapterNumber: current?.number ?? null,
+				/** The same. */
+				title: current?.title ?? null,
 				character: listedCharacterSchema.parse(character),
 				createdAt,
 			}),
@@ -194,16 +214,39 @@ export const adventureRouter = router({
 	/**
 	 * What the Player can know now: their Character, the state of the hero, the Turns
 	 * they played, the Event these led to and what its Choices say, or no Chapter
-	 * until there is one.
+	 * until there is one. Of the earlier Chapters, only what sums them up:
+	 * `rereadChapter` has the rest.
 	 */
 	get: protectedProcedure
 		.input(z.object({ id: z.string() }))
-		.query(async ({ ctx, input }) =>
-			showAdventure(
-				ctx.lores,
-				await findAdventure(ctx.db, ctx.session.user.id, input.id),
-			),
-		),
+		.query(({ ctx, input }) => getAdventure(ctx, ctx.db, input.id)),
+
+	/**
+	 * A Chapter that others followed, as the Player lived it: what they read, did,
+	 * rolled and found, up to the Ending. NOT_FOUND for the current Chapter too, which
+	 * `get` gives.
+	 */
+	rereadChapter: protectedProcedure
+		.input(pastChapterSchema)
+		.query(async ({ ctx, input: { id, number } }) => {
+			const {
+				chapters: [current],
+				turns,
+			} = await findAdventure(ctx.db, ctx.session.user.id, id);
+			const stored =
+				current &&
+				number < current.number &&
+				(await ctx.db.query.chapter.findFirst({
+					where: { adventureId: id, number },
+				}));
+			if (!stored) {
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "No such past Chapter",
+				});
+			}
+			return showPastChapter(readPastChapter(stored, turns));
+		}),
 
 	/**
 	 * Confirms a Choice or plays a Round of a fight, rolls the dice it takes, and
@@ -311,6 +354,27 @@ export const adventureRouter = router({
 		),
 });
 
+/**
+ * What a list says of a Chapter, read by the database: the whole document is long. The
+ * endings are secret, by the id of their Event.
+ */
+const OUTLINE = {
+	title: ({ document }: { document: AnyColumn }) =>
+		sql<string>`${document} ->> 'title'`,
+	endings: ({ document }: { document: AnyColumn }) =>
+		sql<
+			Record<string, Outcome>
+		>`(select jsonb_object_agg(event ->> 'id', event ->> 'ending') from jsonb_array_elements(${document} -> 'events') event where event ->> 'ending' is not null)`,
+};
+
+/** What the Chapter brought when this Event is an Ending, or null. */
+function findOutcome(
+	{ endings }: { endings: Record<string, Outcome> },
+	event: string | null,
+) {
+	return (event !== null && endings[event]) || null;
+}
+
 /** Whether the Player asks again for the Turn they have just played. */
 function isSameMove({ choice, round }: Found["turns"][number], asked: NewTurn) {
 	if ("choice" in asked) return choice === asked.choice;
@@ -362,15 +426,18 @@ async function writeMissingChapter(
 
 		const lore = findLore(ctx.lores, found.lore);
 		const character = characterSchema.parse(found.character);
-		const [last] = found.chapters;
-		const number = (last?.number ?? 0) + 1;
+		const chapters = await tx.query.chapter.findMany({
+			where: { adventureId: id },
+			orderBy: { number: "asc" },
+		});
+		const number = chapters.length + 1;
 		return {
 			adventureId: id,
 			generation: await restartGeneration(tx, id, number),
 			lore,
 			character,
 			number,
-			story: last ? { ending: findCurrentEvent(found, last).text } : null,
+			past: chapters.map((chapter) => readPastChapter(chapter, found.turns)),
 			hero: prepareHero(readHero(found.hero, character), character, number),
 		};
 	});
@@ -382,15 +449,49 @@ async function writeMissingChapter(
  * does.
  */
 async function changeAdventure(
-	{ db, lores, session }: Context & { session: Session },
+	ctx: Context & { session: Session },
 	id: string,
 	change: (tx: Transaction, found: Found) => Promise<void>,
 ) {
-	const playerId = session.user.id;
-	await findAdventure(db, playerId, id);
-	return db.transaction(async (tx) => {
+	const playerId = ctx.session.user.id;
+	await findAdventure(ctx.db, playerId, id);
+	return ctx.db.transaction(async (tx) => {
 		await change(tx, await lockAdventure(tx, playerId, id));
-		return showAdventure(lores, await findAdventure(tx, playerId, id));
+		return getAdventure(ctx, tx, id);
+	});
+}
+
+/** One of the Player's own Adventures, as they may see it now. */
+async function getAdventure(
+	{ lores, session }: Pick<Context, "lores"> & { session: Session },
+	db: Pick<Context["db"], "query">,
+	id: string,
+) {
+	const found = await findAdventure(db, session.user.id, id);
+	return showAdventure(lores, found, await listPastChapters(db, found));
+}
+
+/** The Chapters before the current one, in order, without their documents. */
+export async function listPastChapters(
+	db: Pick<Context["db"], "query">,
+	{ id, chapters: [current], turns }: Found,
+) {
+	if (!current || current.number === 1) return [];
+	const past = await db.query.chapter.findMany({
+		columns: { number: true, summary: true },
+		where: { adventureId: id, number: { lt: current.number } },
+		orderBy: { number: "asc" },
+		extras: OUTLINE,
+	});
+	return past.map(({ number, title, summary, ...outline }) => {
+		const last = turns.findLast((played) => played.chapter === number);
+		return {
+			number,
+			title,
+			outcome: findOutcome(outline, last?.nextEvent ?? null),
+			/** Null for a Chapter continued before Summaries existed. */
+			summary,
+		};
 	});
 }
 

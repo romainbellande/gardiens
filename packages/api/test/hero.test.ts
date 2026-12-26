@@ -129,6 +129,7 @@ test.each<Row>([
 			damage: { count: Number(count), sides: Number(sides) },
 			damageBonus: Number(damageBonus),
 			capacity: 20,
+			bag: null,
 			carried: expect.any(Array),
 			nearby: [],
 			drunk: [],

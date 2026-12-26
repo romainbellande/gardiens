@@ -3,16 +3,17 @@ import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { dice as realDice } from "../src/dice";
 import type { Ability, Skill } from "../src/srd";
 import type { StoryModel } from "../src/story-model";
-import { eventOf, type Reply, validReply } from "./chapters";
-import { createCharacter, newKey, type Player, settled } from "./play";
+import { eventOf, openReply, type Reply, validReply } from "./chapters";
+import { createCharacter, newKey, type Player, playTo, settled } from "./play";
 import { recordedDndMcp } from "./recorded-dnd-mcp";
+import { expectNoSecret, withTellingIds } from "./secrets";
 import { chosenDice, replyWith, setupApi } from "./setup";
 
 const dice = chosenDice();
 let storyModel: StoryModel;
 let isRulesServiceUp: boolean;
 const api = await setupApi({
-	storyModel: (messages, signal) => storyModel(messages, signal),
+	storyModel: (...request) => storyModel(...request),
 	dndMcp: async (...call) => {
 		if (!isRulesServiceUp) throw new Error("dnd-mcp is down");
 		return recordedDndMcp(...call);
@@ -304,7 +305,7 @@ test("the story can be reread from its start, up to the Ending", async () => {
 	expect(reopened.character).toEqual(character);
 });
 
-test("neither the story, the sheet nor the hero needs the rules service", async () => {
+test("only a new Character needs the rules service", async () => {
 	const { player, character, adventure } = await start();
 	isRulesServiceUp = false;
 	await expect(createCharacter(player)).rejects.toMatchObject({
@@ -327,6 +328,18 @@ test("neither the story, the sheet nor the hero needs the rules service", async 
 	expect(chapter?.pastTurns).toHaveLength(1);
 	expect(shown).toEqual(character);
 	expect(hero.nearby).toMatchObject([{ id: "starting-potion-1" }]);
+
+	storyModel = replyWith(openReply());
+	const other = await player.adventure.create({
+		key: newKey(),
+		character: character.id,
+	});
+	await playTo(player, await settled(player, other.id), "other");
+	await player.adventure.startNextChapter({ id: other.id, after: 1 });
+	expect(await settled(player, other.id)).toMatchObject({
+		status: "in_progress",
+		chapter: { number: 2 },
+	});
 });
 
 test("another path leads to another Ending", async () => {
@@ -498,19 +511,9 @@ test("no answer, refusals included, gives away what comes next", async () => {
 			consequence: `SECRET ${id}-hidden`,
 		});
 	}
-	const { player, adventure } = await start(
-		JSON.parse(JSON.stringify(reply).replaceAll(/"(\d[abc])"/g, '"event-$1"')),
-	);
+	const { player, adventure } = await start(withTellingIds(reply));
 	const { id } = adventure;
 
-	/** Everything a Player got, with what they may know at that point. */
-	const check = (answer: unknown, reached: string[]) => {
-		const text = answer instanceof Error ? Bun.inspect(answer) : json(answer);
-		const secrets = text.match(/SECRET [\w-]+/g) ?? [];
-		for (const secret of secrets) expect(reached).toContain(secret.slice(7));
-		expect(text).not.toMatch(/event-|item-/);
-		expect(text).not.toMatch(/"(to|success|failure|nextEvent|needs)"/);
-	};
 	const refusals = async (shown: Adventure) => {
 		const turn = shown.chapter?.turn ?? 0;
 		return Promise.all(
@@ -527,7 +530,7 @@ test("no answer, refusals included, gives away what comes next", async () => {
 
 	let shown = adventure;
 	const reached: string[] = [];
-	check(shown, reached);
+	expectNoSecret(shown, reached);
 	expect(json(shown)).not.toContain("difficulty");
 	dice.choose(20, 1);
 	for (const [text, consequence, next, ...loot] of [
@@ -540,17 +543,17 @@ test("no answer, refusals included, gives away what comes next", async () => {
 		// What did happen, once, and never what would have on another roll.
 		reached.push(consequence, next, ...loot);
 		expect(json(shown)).toContain(`SECRET ${consequence}"`);
-		check(shown, reached);
-		check(await player.adventure.get({ id }), reached);
-		check(await player.adventure.list(), reached);
+		expectNoSecret(shown, reached);
+		expectNoSecret(await player.adventure.get({ id }), reached);
+		expectNoSecret(await player.adventure.list(), reached);
 		for (const refusal of await refusals(shown)) {
 			expect(refusal).toBeInstanceOf(Error);
-			check(refusal, reached);
+			expectNoSecret(refusal, reached);
 		}
 		const key = shown.hero.carried.find(({ name }) => name === "SECRET key");
 		if (key) {
 			const left = { id, action: "put-down", item: key.id } as const;
-			check(await player.adventure.handleItem(left), reached);
+			expectNoSecret(await player.adventure.handleItem(left), reached);
 		}
 		// Only that of the tests already rolled.
 		expect(json(shown).match(/"difficulty"/g) ?? []).toHaveLength(

@@ -35,6 +35,8 @@ type Item = {
 	id: string;
 	kind?: string;
 	key?: string;
+	/** Of a bag. */
+	capacity?: number;
 	name?: string;
 	description?: string;
 };
@@ -133,6 +135,14 @@ export function openReply() {
 	const reply = validReply();
 	eventOf(reply, "5a").ending = "other";
 	return reply;
+}
+
+/** The reply with this word in place of `SECRET` in its texts, and as its title. */
+export function labelled(label: string, reply = openReply()): Reply {
+	return {
+		...JSON.parse(JSON.stringify(reply).replaceAll("SECRET", label)),
+		title: label,
+	};
 }
 
 /** An Event of the reply, to change. */

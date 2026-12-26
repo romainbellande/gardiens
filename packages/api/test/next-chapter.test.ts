@@ -5,18 +5,24 @@ import {
 	type StoryModel,
 	StoryModelError,
 } from "../src/story-model";
-import { choiceOf, openReply, type Reply, validReply } from "./chapters";
+import {
+	choiceOf,
+	labelled,
+	openReply,
+	type Reply,
+	validReply,
+} from "./chapters";
 import { createCharacter, newKey, type Player, playTo, settled } from "./play";
 import { chosenDice, lateReply, replyWith, setupApi } from "./setup";
 
 const dice = chosenDice();
 let storyModel: StoryModel;
-/** What the story model was sent, for each request. */
+/** What the story model was sent, for each Chapter. */
 let requests: StoryMessage[][];
 const api = await setupApi({
-	storyModel: (messages, signal) => {
-		requests.push(messages);
-		return storyModel(messages, signal);
+	storyModel: (...request) => {
+		requests.push(request[0]);
+		return storyModel(...request);
 	},
 	dice,
 });
@@ -39,12 +45,8 @@ const refusal: StoryModel = async () => {
 };
 const silence: StoryModel = () => new Promise(() => {});
 
-/** The same Chapter with this word in place of `SECRET` in its texts, and as its title. */
 const chapterOf = (label: string, reply = openReply()) =>
-	replyWith({
-		...JSON.parse(JSON.stringify(reply).replaceAll("SECRET", label)),
-		title: label,
-	});
+	replyWith(labelled(label, reply));
 
 type Adventure = Awaited<ReturnType<typeof settled>>;
 type Action = Parameters<Player["adventure"]["handleItem"]>[0]["action"];
@@ -219,20 +221,27 @@ test("asking again after a failure leaves it to a retry", async () => {
 	expect(requests).toHaveLength(1);
 });
 
-test.each(["death", "victory"] as const)(
-	"no Chapter follows a %s",
-	async (outcome) => {
-		const { player, id, ended } = await startAndEnd(outcome);
-		expect(ended.canContinue).toBe(false);
+test("no Chapter follows a death", async () => {
+	const { player, id, ended } = await startAndEnd("death");
+	expect(ended.canContinue).toBe(false);
 
-		await expect(
-			player.adventure.startNextChapter({ id, after: 1 }),
-		).rejects.toMatchObject(conflict);
+	await expect(
+		player.adventure.startNextChapter({ id, after: 1 }),
+	).rejects.toMatchObject(conflict);
 
-		expect(await player.adventure.get({ id })).toEqual(ended);
-		expect(requests).toEqual([]);
-	},
-);
+	expect(await player.adventure.get({ id })).toEqual(ended);
+	expect(requests).toEqual([]);
+});
+
+test("a Chapter follows a victory", async () => {
+	const { ended, goOn } = await startAndEnd("victory");
+	expect(ended).toMatchObject({ status: "completed", canContinue: true });
+
+	expect(await goOn(1, chapterOf("DEUX"))).toMatchObject({
+		status: "in_progress",
+		chapter: { number: 2, title: "DEUX", pastTurns: [] },
+	});
+});
 
 test("no Chapter follows one that has not ended, or that is not there", async () => {
 	const { player, id, adventure } = await start();
@@ -622,14 +631,14 @@ test("a next Chapter does not change the shape of the next first one", async () 
 	expect(withOthers).toEqual(alone);
 });
 
-test.each<["other" | "death", boolean]>([
+test.each<["victory" | "other" | "death", boolean]>([
+	["victory", true],
 	["other", true],
 	["death", false],
 ])(
 	"an Adventure from before heroes were stored that ended in %s goes on: %p",
 	async (outcome, goesOn) => {
-		const { player, id, adventure, act, goOn } = await start();
-		const ended = await playTo(player, adventure, outcome);
+		const { player, id, ended, act, goOn } = await startAndEnd(outcome);
 		await api.backToMvp(id);
 		expect(await player.adventure.get({ id })).toEqual(ended);
 		expect(ended.canContinue).toBe(goesOn);

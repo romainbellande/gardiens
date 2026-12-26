@@ -12,7 +12,7 @@ import { replyWith, setupApi } from "./setup";
 /** What the story model does. Each test can change it. */
 let storyModel: StoryModel;
 const api = await setupApi({
-	storyModel: (messages, signal) => storyModel(messages, signal),
+	storyModel: (...request) => storyModel(...request),
 });
 
 const errorLog = spyOn(console, "error");
@@ -69,6 +69,7 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 		// The starting state: hero.test.ts looks into it.
 		hero: expect.objectContaining({ hitPoints: 9, maxHitPoints: 9 }),
 		chapter: null,
+		pastChapters: [],
 	};
 	expect(await player.adventure.get({ id })).toEqual(expected);
 
@@ -482,9 +483,9 @@ test("the order of the Choices does not follow the one of the model", async () =
 
 test("the model gets the whole Lore, the Character and the rules", async () => {
 	let messages: StoryMessage[] = [];
-	const { player } = await startWith(async (received, signal) => {
-		messages = received;
-		return replyWith(validReply())(received, signal);
+	const { player } = await startWith(async (...request) => {
+		[messages] = request;
+		return replyWith(validReply())(...request);
 	});
 	const prompt = messages.map(({ content }) => content).join("\n");
 
@@ -579,7 +580,7 @@ test("the list has every Adventure with its status and title, the newest first",
 	const {
 		chapter: _,
 		hero: _hero,
-		canContinue: _canContinue,
+		pastChapters: _pastChapters,
 		...shown
 	} = adventure;
 	const {
@@ -594,10 +595,16 @@ test("the list has every Adventure with its status and title, the newest first",
 			...summary,
 			id: failed.id,
 			status: "generation_failed",
+			chapterNumber: null,
 			title: null,
 			createdAt: expect.any(Date),
 		},
-		{ ...summary, title: "La lanterne froide", createdAt: expect.any(Date) },
+		{
+			...summary,
+			chapterNumber: 1,
+			title: "La lanterne froide",
+			createdAt: expect.any(Date),
+		},
 	]);
 });
 

@@ -40,6 +40,7 @@ const looseSchema = z.object({
 				id: looseId,
 				kind: z.unknown().optional(),
 				key: z.unknown().optional(),
+				capacity: z.unknown().optional(),
 				name: looseText,
 				description: looseText,
 			}),
@@ -97,7 +98,9 @@ export function parseReply(reply: StoryReply): LooseChapter | string[] {
 	try {
 		data = JSON.parse(withoutFence(reply.text));
 	} catch (error) {
-		return [`The reply is not valid JSON: ${(error as Error).message}`];
+		// Without the word of the story that it can end with, because this is logged.
+		const [reason] = (error as Error).message.split(/ ["']/);
+		return [`The reply is not valid JSON: ${reason}`];
 	}
 	const loose = looseSchema.safeParse(data);
 	if (loose.success) return loose.data;
@@ -108,7 +111,7 @@ export function parseReply(reply: StoryReply): LooseChapter | string[] {
 }
 
 /** Some models put their JSON in a Markdown code block. */
-function withoutFence(reply: string) {
+export function withoutFence(reply: string) {
 	return /^\s*```(?:json)?\s*\n([\s\S]*)\n\s*```\s*$/.exec(reply)?.[1] ?? reply;
 }
 
