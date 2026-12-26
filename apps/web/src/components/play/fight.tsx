@@ -13,7 +13,7 @@ import { cn } from "@gardiens/ui/lib/utils";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { Hero } from "@/lib/adventures";
-import { formatDice } from "@/lib/format";
+import { formatCount, formatDice } from "@/lib/format";
 import { useRecentChange } from "@/lib/recent-change";
 import { ROLL_DURATION } from "./dice-roll";
 import { type FightState, RoundResult } from "./round";
@@ -143,7 +143,7 @@ export function Fight({
 								? "Vous n’en avez plus."
 								: !isWounded
 									? "Vos points de vie sont au maximum."
-									: `Rend ${formatDice(HEALING_POTION.healing, HEALING_POTION.healingBonus)} points de vie. Vous en avez ${potions.length}.`}
+									: `Rend ${formatDice(HEALING_POTION.healing, HEALING_POTION.healingBonus)} points de vie. Il vous reste ${formatCount(potions.length, "potion", "potions")}.`}
 						</span>
 					</span>
 				</label>
