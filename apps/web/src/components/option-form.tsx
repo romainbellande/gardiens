@@ -29,6 +29,9 @@ export function OptionForm({
 }) {
 	const [value, setValue] = useState(initial);
 	const [error, setError] = useState<string>();
+	// An option that goes away takes its pick with it, even if it comes back.
+	if (value && !options.some((option) => option.value === value))
+		setValue(undefined);
 
 	return (
 		<form

@@ -4,6 +4,9 @@ import { cn } from "@gardiens/ui/lib/utils";
 import { XIcon } from "lucide-react";
 import type * as React from "react";
 
+/** Joins a sheet to triggers that are not inside it. */
+const createSheetHandle = SheetPrimitive.createHandle;
+
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
 	return <SheetPrimitive.Root data-slot="sheet" {...props} />;
 }
@@ -123,6 +126,7 @@ function SheetDescription({
 }
 
 export {
+	createSheetHandle,
 	Sheet,
 	SheetClose,
 	SheetContent,

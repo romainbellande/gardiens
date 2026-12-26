@@ -7,6 +7,14 @@ import { queryClient, trpc } from "@/utils/trpc";
 export type Adventure = inferRouterOutputs<AppRouter>["adventure"]["get"];
 export type Chapter = NonNullable<Adventure["chapter"]>;
 export type Turn = Chapter["pastTurns"][number];
+export type Hero = Adventure["hero"];
+export type Item = Hero["carried"][number];
+/** As the story brings it: a bag too, which is never carried among the others. */
+export type FoundItem = Turn["loot"][number];
+
+export function hasNoRoom({ carried, capacity }: Hero) {
+	return carried.length >= capacity;
+}
 
 // Long enough for a page to use what its loader has just fetched.
 const staleTime = 1000;
@@ -35,6 +43,23 @@ export const adventureQuery = (id: string) => ({
 	meta,
 });
 
+/** A Chapter that others followed, in full. Nothing changes it any more. */
+export const pastChapterQuery = (id: string, number: number) => ({
+	...trpc.adventure.rereadChapter.queryOptions({ id, number }),
+	staleTime: Number.POSITIVE_INFINITY,
+	meta,
+});
+
+/** Shows an Adventure as the server gave it after a change. */
+export async function keepAdventure(changed: Adventure) {
+	const { queryKey } = adventureQuery(changed.id);
+	await queryClient.cancelQueries({ queryKey });
+	queryClient.setQueryData(queryKey, changed);
+}
+
+/** Sends the changes to an Adventure one by one, so that the last answer is the newest. */
+export const changesOf = (id: string) => ({ id: `adventure-${id}` });
+
 /** One of the Player's Adventures, or null when they have no such Adventure. */
 export async function fetchAdventure(id: string): Promise<Adventure | null> {
 	try {
@@ -60,7 +85,13 @@ export function fetchAdventures() {
 
 /** Why the server did not start writing a Chapter, and what to do about it. */
 export function explainRefusal(code: string, whatFailed: string) {
-	return code === "TOO_MANY_REQUESTS"
-		? "Plusieurs de vos chapitres s’écrivent déjà. Attendez que l’un d’eux soit prêt, puis réessayez."
-		: `${whatFailed} Réessayez dans un instant.`;
+	switch (code) {
+		case "TOO_MANY_REQUESTS":
+			return "Plusieurs de vos chapitres s’écrivent déjà. Attendez que l’un d’eux soit prêt, puis réessayez.";
+		// The Lore was removed. An Adventure outlives it, but without new Chapters.
+		case "NOT_FOUND":
+			return `${whatFailed} Ce monde n’existe plus : aucun chapitre ne peut plus y être écrit.`;
+		default:
+			return `${whatFailed} Réessayez dans un instant.`;
+	}
 }
