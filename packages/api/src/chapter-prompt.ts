@@ -1,7 +1,7 @@
 import { DIFFICULTIES, OUTCOMES } from "./chapter";
-import { type Frame, showEvents, showItems } from "./chapter-frames";
 import { CHAPTER_LIMITS } from "./chapter-limits";
 import type { Character } from "./character";
+import { type Frame, showEvents, showItems } from "./frame";
 import { type Hero, listCarried } from "./hero";
 import type { Lore } from "./lores";
 import {
