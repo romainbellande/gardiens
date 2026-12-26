@@ -57,6 +57,7 @@ const looseSchema = z.object({
 				.array(
 					looseExit.extend({
 						text: looseText,
+						needs: looseId.transform((id) => id || null),
 						skill: z.unknown().optional(),
 						difficulty: z.unknown().optional(),
 						success: looseExit.nullish(),

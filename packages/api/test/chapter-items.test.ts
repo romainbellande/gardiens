@@ -3,7 +3,7 @@ import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { FRAMES } from "../src/chapter-frames";
 import { CLASS_KEYS, type Class } from "../src/srd";
 import type { StoryModel } from "../src/story-model";
-import { choiceOf, type Reply, validReply } from "./chapters";
+import { choiceOf, eventOf, type Reply, validReply } from "./chapters";
 import { createCharacterOf, createLoreOfEveryRace } from "./every-race";
 import { newKey, type Player, settled } from "./play";
 import { chosenDice, replyWith, setupApi } from "./setup";
@@ -254,6 +254,145 @@ test("no Item keeps the id that the model gave it", async () => {
 	expect(ids.size).toBe(2);
 });
 
+/** What the key of the Skill Test opens: a test in 2c, and a plain Choice in 3a. */
+function withLocks() {
+	const reply = validReply();
+	eventOf(reply, "2c").choices?.push({
+		needs: "item-key",
+		text: "Vous forcez la serrure avec la clef.",
+		skill: "arcana",
+		difficulty: 10,
+		success: { to: "3a", consequence: "Elle cède." },
+		failure: { to: "3b", consequence: "Elle résiste." },
+	});
+	eventOf(reply, "3a").choices?.push({
+		needs: "item-key",
+		text: "Vous ouvrez la grille avec la clef.",
+		to: "4b",
+		consequence: "La grille grince.",
+	});
+	return reply;
+}
+
+/** The hero in 2c, with the key. */
+async function startWithKey() {
+	const { player, id, adventure } = await start(withLocks());
+	dice.choose(20);
+	const found = await confirm(player, adventure, "montez sans bruit.");
+	const key = found.chapter?.pastTurns[0]?.loot[0]?.id ?? "";
+	const act = (action: "put-down" | "take") =>
+		player.adventure.handleItem({ id, action, item: key });
+	return { player, id, found, act };
+}
+
+/** The Choices of the current Event that need an Item. */
+const locks = ({ chapter }: Adventure) =>
+	chapter?.event.choices.filter(({ text }) => text.includes("la clef"));
+
+test("an Item opens the Choices that need it, and is not used up", async () => {
+	const { player, id, found } = await startWithKey();
+	expect(found.chapter?.event.choices).toHaveLength(4);
+	expect(locks(found)).toEqual([
+		{
+			id: expect.any(String),
+			text: "Vous forcez la serrure avec la clef.",
+			skill: "arcana",
+			item: "SECRET key",
+		},
+	]);
+
+	dice.choose(20);
+	const inside = await confirm(player, found, "serrure avec la clef.");
+	expect(inside.chapter?.event.text).toBe("SECRET 3a");
+	expect(inside.chapter?.pastTurns.at(-1)?.roll?.isSuccess).toBe(true);
+	expect(inside.hero).toEqual(found.hero);
+	expect(locks(inside)).toEqual([
+		{
+			id: expect.any(String),
+			text: "Vous ouvrez la grille avec la clef.",
+			skill: null,
+			item: "SECRET key",
+		},
+	]);
+
+	const through = await confirm(player, inside, "grille avec la clef.");
+	expect(through.chapter?.event.text).toBe("SECRET 4b");
+	expect(through.chapter?.pastTurns.at(-1)?.consequence).toBe(
+		"La grille grince.",
+	);
+	expect(through.hero).toEqual(found.hero);
+	expect(await player.adventure.get({ id })).toEqual(through);
+});
+
+test("a hero who never found the Item sees no sign of its Choices", async () => {
+	const { player, adventure } = await start(withLocks());
+
+	const second = await confirm(player, adventure, "longez la grève.");
+	const third = await confirm(player, second, "choix 1");
+
+	expect(third.chapter?.event.text).toBe("SECRET 3a");
+	expect(third.chapter?.event.choices).toHaveLength(3);
+	expect(JSON.stringify(third)).not.toMatch(/clef|SECRET key/);
+});
+
+test("a Choice goes when its Item is put down, and comes back with it", async () => {
+	const { player, id, found, act } = await startWithKey();
+
+	const without = await act("put-down");
+
+	expect(without.chapter?.event.choices).toEqual(
+		found.chapter?.event.choices.filter(({ item }) => item === null) ?? [],
+	);
+	expect(without.chapter?.event.choices).toHaveLength(3);
+	expect(await player.adventure.get({ id })).toEqual(without);
+	expect(await act("take")).toEqual(found);
+
+	// Left behind for good.
+	const next = await confirm(player, await act("put-down"), "choix 1");
+	expect(next.chapter?.event.text).toBe("SECRET 3a");
+	expect(next.chapter?.event.choices).toHaveLength(3);
+	expect(locks(next)).toEqual([]);
+});
+
+test("a hidden Choice is refused exactly as one that does not exist", async () => {
+	const { player, found, act } = await startWithKey();
+	const hidden = request(found, "serrure avec la clef.");
+	const without = await act("put-down");
+	const refuse = (choice: string) =>
+		player.adventure.playTurn({ ...hidden, choice }).then(
+			() => null,
+			({ name, code, message, cause }) => ({ name, code, message, cause }),
+		);
+
+	const refusal = await refuse(hidden.choice);
+
+	expect(refusal?.code).toBe("BAD_REQUEST");
+	expect(refusal).toEqual(await refuse(crypto.randomUUID()));
+	expect(dice.rolled()).toEqual([20]);
+	expect(await player.adventure.get({ id: found.id })).toEqual(without);
+});
+
+test("the last Turn can be asked for again once its Item is put down", async () => {
+	const { player, found, act } = await startWithKey();
+	const turn = request(found, "serrure avec la clef.");
+	dice.choose(20);
+	await player.adventure.playTurn(turn);
+	const left = await act("put-down");
+
+	expect(await player.adventure.playTurn(turn)).toEqual(left);
+	expect(dice.rolled()).toEqual([20]);
+});
+
+/** One more Choice in this Event, for who has this Item. */
+function lock(reply: Reply, id: string, needs: string, to = "3a") {
+	eventOf(reply, id).choices?.push({
+		needs,
+		text: "Vous essayez.",
+		to,
+		consequence: "Soit.",
+	});
+}
+
 type Rule = [string, (reply: Reply) => void, string, Class?];
 
 /** One of the Items of the reply, to change. */
@@ -384,6 +523,62 @@ test.each<Rule>([
 		"cannot use any armour",
 		"srd-2024_wizard",
 	],
+	[
+		"7 Choices, some of which need an Item",
+		(r) => {
+			for (let count = 0; count < 4; count++) lock(r, "2c", "item-key");
+		},
+		'Event "2c" has 7 Choices',
+	],
+	[
+		"2 Choices that need no Item",
+		(r) => {
+			choiceOf(r, "2c", 1).needs = "item-key";
+			lock(r, "2c", "item-key");
+		},
+		'Event "2c" has only 2 Choices without "needs"',
+	],
+	[
+		"one way on for who has no Item",
+		(r) => {
+			for (const position of [1, 2, 3]) choiceOf(r, "2c", position).to = "3a";
+			lock(r, "2c", "item-key", "3b");
+		},
+		'All the Choices of Event "2c" without "needs" lead to the same Event',
+	],
+	[
+		"a Choice that needs no known Item",
+		(r) => lock(r, "2c", "item-crown"),
+		'Event "2c", Choice 4: it "needs" "item-crown", which is not a story Item',
+	],
+	[
+		"a Choice that needs a weapon",
+		(r) => {
+			choiceOf(r, "1a", 3).success?.loot?.push("item-club");
+			delete choiceOf(r, "4b", 1).loot;
+			lock(r, "2c", "item-club");
+		},
+		'"item-club", which is not a story Item',
+	],
+	[
+		"a Choice that needs the first weapon of the hero",
+		(r) => lock(r, "2c", "starting-weapon"),
+		'"starting-weapon", which is not a story Item',
+	],
+	[
+		"a Choice that needs an Item of another path",
+		(r) => lock(r, "2b", "item-key"),
+		'Event "2b", Choice 4: it "needs" "item-key", which no path to it can find',
+	],
+	[
+		"a Choice that needs an Item found after it",
+		(r) => {
+			delete choiceOf(r, "1a", 3).success?.loot;
+			choiceOf(r, "2c", 1).loot = ["item-key"];
+			lock(r, "2c", "item-key");
+		},
+		'Event "2c", Choice 4: it "needs" "item-key", which no path to it can find',
+	],
 ])("a Chapter with %s is refused", async (...rule) => {
 	const [, change, problem, key] = rule;
 	const reply = validReply();
@@ -410,6 +605,10 @@ test("the Items of a Chapter can reach every limit", async () => {
 		choiceOf(reply, id, 1).loot = ["item-club"];
 	}
 	choiceOf(reply, "4b", 2).loot = ["item-club"];
+	// 6 Choices in one Event. The Item is there or further, on a path among others.
+	for (const to of ["3a", "3b", "3c"]) lock(reply, "2c", "item-key", to);
+	lock(reply, "3b", "item-key", "4a");
+	lock(reply, "4c", "item-key", "5a");
 
 	const { adventure } = await start(reply);
 
@@ -456,19 +655,20 @@ test.each(CLASS_KEYS)(
 		expect(new Set(frames).size).toBe(FRAMES.length);
 		for (const frame of frames) {
 			expect(frame.includes('"kind": "armour"')).toBe(wearsArmour);
+			expect(frame).toContain('"needs"');
 		}
 	},
 );
 
 test("a Chapter stored before there were Items is still played and reread", async () => {
-	const { player, id, adventure } = await start(validReply());
+	const { player, id, adventure } = await start(withLocks());
 	const second = await confirm(player, adventure, "longez la grève.");
 
 	await api.backToMvp(id);
 
 	expect(await player.adventure.get({ id })).toEqual(second);
 	let shown = second;
-	// The last one brings a club in the Chapter of today.
+	// The last one brings a club in a Chapter of today.
 	for (const text of ["choix 1", "choix 2", "choix 1"]) {
 		shown = await confirm(player, shown, text);
 	}

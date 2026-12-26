@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { type Hero, listCarried } from "./hero";
 import { type Item, itemSchema } from "./item";
 import type { Roll } from "./skill-test";
 import { SKILL_KEYS } from "./srd";
@@ -25,11 +26,19 @@ const exitSchema = z.object({
 
 type Exit = z.infer<typeof exitSchema>;
 
+const choiceBase = z.object({
+	text,
+	/**
+	 * Id of a story Item, of this Chapter or carried since an earlier one. The Choice
+	 * is a secret for a hero who does not carry it.
+	 */
+	needs: id.nullable().default(null),
+});
+
 /** Plain, or a Skill Test. */
 const choiceSchema = z.union([
-	exitSchema.extend({ text }),
-	z.object({
-		text,
+	choiceBase.extend(exitSchema.shape),
+	choiceBase.extend({
 		skill: z.enum(SKILL_KEYS),
 		difficulty: z.literal(DIFFICULTIES),
 		success: exitSchema,
@@ -59,7 +68,8 @@ export type ChapterDraft = z.infer<typeof draftSchema>;
 /**
  * A Chapter as it is stored, secrets included: only the Event a Player has
  * reached may leave the server, without its id and without what its Choices hold
- * beyond their id, text and skill. The consequence that did happen may follow, with
+ * beyond their id, text, skill and the name of the Item they need, and without the
+ * Choices whose Item the hero lacks. The consequence that did happen may follow, with
  * its loot, once the Choice is played.
  *
  * What has a default is missing from the Chapters stored before it existed.
@@ -107,6 +117,8 @@ export function sealChapter(draft: ChapterDraft): Chapter {
 								failure: sealExit(choice.failure),
 							}),
 					id: crypto.randomUUID(),
+					// An Item that the hero carried already keeps the id it has.
+					needs: choice.needs && (itemIds.get(choice.needs) ?? choice.needs),
 				}))
 				.sort((a, b) => (a.id < b.id ? -1 : 1)),
 		})),
@@ -125,6 +137,21 @@ export function findLoot({ items }: Chapter, { loot }: Exit): Item[] {
 		const item = items.find((candidate) => candidate.id === id);
 		if (!item) throw new Error(`The Chapter has no Item "${id}"`);
 		return item;
+	});
+}
+
+/**
+ * The Choices this hero can make, each with the Item it needs, if any. Nobody may
+ * learn that there are others.
+ */
+export function listOpenChoices(
+	{ choices }: Chapter["events"][number],
+	hero: Hero,
+) {
+	const carried = listCarried(hero);
+	return choices.flatMap((choice) => {
+		const item = carried.find(({ id }) => id === choice.needs) ?? null;
+		return choice.needs && !item ? [] : [{ choice, item }];
 	});
 }
 

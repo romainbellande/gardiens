@@ -75,12 +75,23 @@ test("an Adventure starts at once, and its Chapter comes later", async () => {
 
 	// The whole answer: the start, and nothing about where its Choices lead.
 	const choices = [
-		{ id: expect.any(String), text: "Vous suivez le passeur.", skill: null },
-		{ id: expect.any(String), text: "Vous longez la grève.", skill: null },
+		{
+			id: expect.any(String),
+			text: "Vous suivez le passeur.",
+			skill: null,
+			item: null,
+		},
+		{
+			id: expect.any(String),
+			text: "Vous longez la grève.",
+			skill: null,
+			item: null,
+		},
 		{
 			id: expect.any(String),
 			text: "Vous montez sans bruit.",
 			skill: "stealth",
+			item: null,
 		},
 	];
 	const ready = await settled(player, id);

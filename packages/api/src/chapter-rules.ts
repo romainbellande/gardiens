@@ -79,7 +79,7 @@ function findProblems(
 	}
 
 	const linksOf = (id: string) =>
-		targetsOf(byId.get(id)).filter((target) => byId.has(target));
+		targetsOf(byId.get(id)?.choices).filter((target) => byId.has(target));
 	problems.push(...findItemProblems(chapter, character, hero, linksOf));
 
 	if (!byId.has(start)) {
@@ -141,14 +141,21 @@ function findEventProblems(
 			problems.push(`${name}, Choice ${index + 1}: ${problem}`);
 		}
 	}
-	const targets = targetsOf(event);
+	// A hero without any Item goes on too, and still has a decision to make.
+	const free = choices.filter(({ needs }) => !needs);
+	if (isWithin(choices.length, limit) && free.length < limit.min) {
+		problems.push(
+			`${name} has only ${free.length} Choices without "needs". It needs at least ${limit.min}.`,
+		);
+	}
+	const targets = targetsOf(free);
 	if (
-		choices.length >= limit.min &&
+		free.length >= limit.min &&
 		targets.every((target) => byId.has(target)) &&
 		targets.length < destinations.min
 	) {
 		problems.push(
-			`All the Choices of ${name} lead to the same Event. They need at least ${destinations.min} different ones.`,
+			`All the Choices of ${name} without "needs" lead to the same Event. They need at least ${destinations.min} different ones.`,
 		);
 	}
 	return problems;
@@ -191,10 +198,10 @@ function findChoiceProblems(
 	return problems;
 }
 
-/** The ids an Event leads to, each once. */
-function targetsOf(event: LooseEvent | undefined) {
-	const exits = event?.choices.flatMap(exitsOf);
-	return [...new Set(exits?.map(({ exit }) => exit.to))];
+/** The ids these Choices lead to, each once. */
+function targetsOf(choices: LooseChoice[] = []) {
+	const exits = choices.flatMap(exitsOf);
+	return [...new Set(exits.map(({ exit }) => exit.to))];
 }
 
 function show(path: string[]) {

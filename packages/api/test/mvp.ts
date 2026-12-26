@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { chapterSchema } from "../src/chapter";
+
 const exit = z.object({ to: z.string(), consequence: z.string() });
 
 /** A stored Chapter as the first version of the game wrote it, and nothing newer. */
@@ -30,5 +32,12 @@ const mvpChapterSchema = z.object({
 
 /** The same Chapter, with the same ids, without what that version did not know. */
 export function toMvpChapter(document: unknown) {
-	return mvpChapterSchema.parse(document);
+	const { events, ...chapter } = chapterSchema.parse(document);
+	return mvpChapterSchema.parse({
+		...chapter,
+		events: events.map((event) => ({
+			...event,
+			choices: event.choices.filter(({ needs }) => !needs),
+		})),
+	});
 }
