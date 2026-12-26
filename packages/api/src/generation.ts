@@ -186,9 +186,10 @@ async function generate({ db, storyModel }: Services, request: Request) {
 }
 
 /**
- * Every generation takes the frame after that of the one before, so that the shape
- * just played never comes back at once. The first Chapters of a Player take turns
- * with their frames, and the next Chapters of an Adventure with others.
+ * The first Chapters of a Player take turns with their frames, and the next Chapters
+ * of an Adventure with others. Each generation moves on in the list, but skips the
+ * shape of the Chapter that has just ended, which never comes back at once. So with
+ * two frames for the next Chapters, a retry can get the one that has just failed.
  */
 async function nextFrame(db: Database, { adventureId, number, past }: Request) {
 	const { generation, nextChapterGenerations, playerId } = adventure;
@@ -212,7 +213,6 @@ async function nextFrame(db: Database, { adventureId, number, past }: Request) {
 	const count = generations?.count ?? 0;
 	const frame = [count, count + 1]
 		.map((position) => frames[position % frames.length])
-		// Retries can come round to the shape of the Chapter that has just ended.
 		.find((frame) => frame && !(last && isMadeFrom(last, frame)));
 	if (!frame) throw new Error("There is no frame for a Chapter");
 	return frame;
