@@ -6,19 +6,23 @@ import { formatList } from "@/lib/format";
 import type { PanelHandle } from "./side-panel";
 
 type Loot = Turn["loot"];
+type NamedItem = { name: string };
 
 /** The Items that the last Turn brought, and those of them still to be taken. */
 export function FoundLoot({
 	loot,
 	hero,
+	canTake,
 	inventory,
 }: {
 	loot: Loot;
 	hero: Hero;
+	/** Whether the hero can still take what they left. */
+	canTake: boolean;
 	/** The panel to open to sort them. */
 	inventory: PanelHandle;
 }) {
-	const left = describeLeft(loot, hero);
+	const left = canTake && describeLeft(loot, hero);
 
 	return (
 		<div className="bg-card max-w-measure flex flex-col items-start gap-4 border p-5">
@@ -32,13 +36,9 @@ export function FoundLoot({
 				))}
 			</ul>
 			{left && (
-				<div className="flex gap-3">
-					<TriangleAlert aria-hidden className="mt-1 size-5 shrink-0" />
-					<p className="min-w-0 font-medium wrap-anywhere">
-						{left} Ce que vous laissez ici sera perdu dès que l’histoire
-						avancera.
-					</p>
-				</div>
+				<LeftBehind>
+					{left} Ce que vous laissez ici sera perdu dès que l’histoire avancera.
+				</LeftBehind>
 			)}
 			{/* Even with nothing left to take: it gets the focus back from the panel. */}
 			<SheetTrigger
@@ -47,6 +47,24 @@ export function FoundLoot({
 			>
 				Ouvrir votre inventaire
 			</SheetTrigger>
+		</div>
+	);
+}
+
+/** A warning about the Items that the hero is about to lose. */
+export function LeftBehind({
+	id,
+	children,
+}: {
+	id?: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<div className="max-w-measure flex gap-3">
+			<TriangleAlert aria-hidden className="mt-1 size-5 shrink-0" />
+			<p id={id} className="min-w-0 font-medium wrap-anywhere">
+				{children}
+			</p>
 		</div>
 	);
 }
@@ -62,8 +80,9 @@ export function PastLoot({ loot }: { loot: Loot }) {
 }
 
 /** What was found and what is still to be taken, to be heard. */
-export function describeLoot(loot: Loot, hero: Hero) {
-	return `Vous avez trouvé : ${listNames(loot)}. ${describeLeft(loot, hero)}`;
+export function describeLoot(loot: Loot, hero: Hero, canTake: boolean) {
+	const left = canTake ? describeLeft(loot, hero) : "";
+	return `Vous avez trouvé : ${listNames(loot)}. ${left}`;
 }
 
 /** Which of these Items lie near the hero: they did not fit, or were put down since. */
@@ -71,11 +90,15 @@ function describeLeft(loot: Loot, hero: Hero) {
 	const left = loot.filter(({ id }) =>
 		hero.nearby.some((item) => item.id === id),
 	);
-	if (left.length === 0) return "";
-	const remains = `${listNames(left)} ${left.length > 1 ? "restent" : "reste"} près de vous.`;
+	return left.length > 0 ? describeNearby(left, hero) : "";
+}
+
+/** Names Items that lie near the hero, and says so if there is no room for them. */
+export function describeNearby(items: NamedItem[], hero: Hero) {
+	const remains = `${listNames(items)} ${items.length > 1 ? "restent" : "reste"} près de vous.`;
 	return hasNoRoom(hero) ? `Vous n’avez plus de place : ${remains}` : remains;
 }
 
-function listNames(loot: Loot) {
-	return formatList(loot.map(({ name }) => name));
+function listNames(items: NamedItem[]) {
+	return formatList(items.map(({ name }) => name));
 }
