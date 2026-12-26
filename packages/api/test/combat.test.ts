@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { eventOf, putFight } from "./chapters";
+import { choiceOf, eventOf, putFight } from "./chapters";
 import {
 	type Action,
 	type Adventure,
@@ -302,6 +302,37 @@ test("a hit never gives hit points back", async () => {
 		damage: { values: [1, 1], bonus: -4, total: 0 },
 	});
 	expect(shown.chapter?.event.fight?.enemy.hitPoints).toBe(15);
+});
+
+test("a hit with a found weapon can do no damage at all", async () => {
+	const { player, id, met } = await meet({
+		hero: "rogue",
+		modifiers: { strength: -1, dexterity: 3 },
+		change: (reply) => {
+			choiceOf(reply, "1a", 2).loot = ["item-club"];
+			delete choiceOf(reply, "4b", 1).loot;
+		},
+	});
+	const club = met.hero.carried.find(({ name }) => name === "SECRET club");
+	const item = club?.id ?? "";
+	const armed = await player.adventure.handleItem({
+		id,
+		action: "equip",
+		item,
+	});
+	expect(armed.hero).toMatchObject({ attackBonus: 1, damageBonus: -1 });
+
+	// A club does 1d4, and has no Finesse.
+	dice.choose(20, 1, 19, 1, 1);
+	const shown = await player.adventure.playTurn(ask(armed, "attack"));
+
+	expect(lastRound(shown)).toMatchObject({
+		attacks: [
+			{ isHit: true, damage: { values: [1], bonus: -1, total: 0 } },
+			{ by: "enemy" },
+		],
+		hitPoints: { enemy: 7 },
+	});
 });
 
 // Every modifier but the one that counts is too low to be the best.

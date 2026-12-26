@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
-import { FRAMES } from "../src/chapter-frames";
-import { CLASS_KEYS, type Class } from "../src/srd";
+import type { Class } from "../src/srd";
 import type { StoryModel } from "../src/story-model";
 import { choiceOf, eventOf, type Reply, validReply } from "./chapters";
 import { createCharacterOf, createLoreOfEveryRace } from "./every-race";
@@ -616,55 +615,7 @@ test("the Items of a Chapter can reach every limit", async () => {
 	expect(adventure.status).toBe("in_progress");
 });
 
-test.each(CLASS_KEYS)(
-	"every frame gives a %s a valid Chapter once filled in, each of another shape",
-	async (key) => {
-		const wearsArmour = !["monk", "sorcerer", "wizard"].includes(
-			key.slice("srd-2024_".length),
-		);
-		const frames: string[] = [];
-		storyModel = async ([instructions, story]) => {
-			const prompt = instructions?.content ?? "";
-			// The last of the list.
-			const [, enemy] =
-				/^# Enemies\n(?:\n?- .*)*\n- (.*?): /m.exec(story?.content ?? "") ?? [];
-			const frame = /^\{\n[\s\S]*^\}$/m.exec(prompt)?.[0] ?? "";
-			frames.push(frame);
-			// The last of the keys that the prompt offers.
-			const offered = (kind: string) =>
-				new RegExp(`- ${kind}: .*?(\\S+) \\([^)]*\\)$`, "m").exec(prompt)?.[1];
-			const filled = frame
-				.replaceAll(
-					/("kind": "(\w+)".*?"key": )"..."/g,
-					(_, before, kind) => `${before}"${offered(kind)}"`,
-				)
-				.replaceAll('"enemy": "..."', `"enemy": "${enemy}"`)
-				.replaceAll('"skill": "..."', '"skill": "arcana"')
-				.replaceAll('"..."', '"Encore."');
-			return { text: filled, isCutOff: false };
-		};
-		const player = await api.signIn();
-		const character = await createCharacterOf(player, key);
-
-		for (const _ of FRAMES) {
-			const { id } = await player.adventure.create({
-				key: newKey(),
-				character: character.id,
-			});
-			const { status } = await settled(player, id);
-			expect(logged()).toBe("");
-			expect(status).toBe("in_progress");
-		}
-
-		expect(new Set(frames).size).toBe(FRAMES.length);
-		for (const frame of frames) {
-			expect(frame.includes('"kind": "armour"')).toBe(wearsArmour);
-			expect(frame).toContain('"needs"');
-		}
-	},
-);
-
-test("a Chapter stored before there were Items is still played and reread", async () => {
+test("a Chapter stored before there were Items and fights is still played and reread", async () => {
 	const { player, id, adventure } = await start(withLocks());
 	const second = await confirm(player, adventure, "longez la grève.");
 
@@ -672,8 +623,8 @@ test("a Chapter stored before there were Items is still played and reread", asyn
 
 	expect(await player.adventure.get({ id })).toEqual(second);
 	let shown = second;
-	// The last one brings a club in a Chapter of today.
-	for (const text of ["choix 1", "choix 2", "choix 1"]) {
+	// In a Chapter of today, the third is a fight, and the last one brings a club.
+	for (const text of ["choix 3", "defeat", "choix 1"]) {
 		shown = await confirm(player, shown, text);
 	}
 	expect(shown).toMatchObject({

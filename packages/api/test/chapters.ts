@@ -55,7 +55,8 @@ export type Reply = {
  *
  *     1a → 2a, 2b, 2c → 3a, 3b, 3c → 4a, 4b, 4c → 5a, 5b
  *
- * The Skill Test brings an Item either way, and the first Choice of 4b another. Their
+ * 3c is a fight against a wolf, an enemy that the Lores with Adventures in the tests
+ * have. The Skill Test brings an Item either way, and the first Choice of 4b another. Their
  * names say `SECRET` and then the end of their id, which starts with "item-".
  */
 export function validReply(): Reply {
@@ -123,6 +124,14 @@ export function validReply(): Reply {
 		],
 	};
 	choiceOf(reply, "4b", 1).loot = ["item-club"];
+	putFight(reply, "3c", "wolf", { victory: "4a", defeat: "4b", flight: "4c" });
+	return reply;
+}
+
+/** `validReply()` with an outcome that settles nothing in place of its victory. */
+export function openReply() {
+	const reply = validReply();
+	eventOf(reply, "5a").ending = "other";
 	return reply;
 }
 

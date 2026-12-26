@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { chapterSchema } from "../src/chapter";
+import { chapterSchema, FIGHT_RESULTS } from "../src/chapter";
 
 const exit = z.object({ to: z.string(), consequence: z.string() });
 
@@ -30,14 +30,23 @@ const mvpChapterSchema = z.object({
 	),
 });
 
-/** The same Chapter, with the same ids, without what that version did not know. */
+/**
+ * The same Chapter, with the same ids, without what that version did not know. A fight
+ * becomes three Choices, with its texts and exits.
+ */
 export function toMvpChapter(document: unknown) {
 	const { events, ...chapter } = chapterSchema.parse(document);
 	return mvpChapterSchema.parse({
 		...chapter,
 		events: events.map((event) => ({
 			...event,
-			choices: event.choices.filter(({ needs }) => !needs),
+			choices: event.fight
+				? FIGHT_RESULTS.map((result) => ({
+						id: `${event.id}-${result}`,
+						text: result,
+						...event.fight?.[result],
+					}))
+				: event.choices.filter(({ needs }) => !needs),
 		})),
 	});
 }

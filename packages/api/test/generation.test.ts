@@ -7,7 +7,7 @@ import {
 } from "../src/story-model";
 import { validReply } from "./chapters";
 import { createCharacter, newKey, settled } from "./play";
-import { replyWith, setupApi } from "./setup";
+import { lateReply, replyWith, setupApi } from "./setup";
 
 /** What the story model does for each request, in order. The last one repeats. */
 let replies: StoryModel[];
@@ -49,22 +49,6 @@ function brokenReply(text: string) {
 const noReply: StoryModel = async () => {
 	throw new StoryModelError("Out of reach", { retryAfterMs: 0 });
 };
-
-/** A reply that comes when the test says so. */
-function lateReply(model: StoryModel) {
-	const { promise, resolve } = Promise.withResolvers<void>();
-	return {
-		reply: (async (...request) => {
-			await promise;
-			return model(...request);
-		}) satisfies StoryModel,
-		/** Lets it come, and the server deal with it. */
-		arrives: async () => {
-			resolve();
-			await Bun.sleep(100);
-		},
-	};
-}
 
 /** A new Adventure of a new Player, whose Chapter is being written. */
 async function start(...models: StoryModel[]) {
