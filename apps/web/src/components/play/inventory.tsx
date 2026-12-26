@@ -8,7 +8,6 @@ import {
 } from "@gardiens/api/srd-gear";
 import { Button } from "@gardiens/ui/components/button";
 import { useMutation } from "@tanstack/react-query";
-import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { HeroDetails } from "@/components/character-sheet";
@@ -24,7 +23,11 @@ import { formatDice, formatModifier } from "@/lib/format";
 import { useRecentChange } from "@/lib/recent-change";
 import { queryClient, trpc } from "@/utils/trpc";
 import { DiceRollResult, describeDice } from "./dice-roll";
+import { LeftBehind } from "./loot";
 import { describeRegained } from "./round";
+
+/** "writing" is from the request for the next Chapter to its start. */
+export type Lock = "death" | "fight" | "writing";
 
 const ACTIONS: Record<Action, { label: string; done: string }> = {
 	"put-down": { label: "Poser", done: "Vous avez posé" },
@@ -51,7 +54,7 @@ export function Inventory({
 	turn: number;
 	hero: Hero;
 	/** Why nothing can be done with the Items, if so. */
-	lock?: "death" | "fight";
+	lock?: Lock;
 	/** The story had moved on elsewhere, up to this Turn. */
 	onOvertaken: (turn: number) => void;
 }) {
@@ -150,6 +153,12 @@ export function Inventory({
 					d’agir.
 				</p>
 			)}
+			{lock === "writing" && (
+				<p className="max-w-measure font-medium">
+					Vous avez demandé le prochain chapitre : vos affaires ne bougent plus
+					avant qu’il commence.
+				</p>
+			)}
 			<dl className="grid grid-cols-2 gap-6">
 				<HeroDetails hero={hero} />
 			</dl>
@@ -181,20 +190,17 @@ export function Inventory({
 			{hero.nearby.length > 0 && (
 				<section className="flex flex-col gap-4">
 					<h2 className="text-2xl font-medium">Près de vous</h2>
-					<div className="max-w-measure flex gap-3">
-						<TriangleAlert aria-hidden className="mt-1 size-5 shrink-0" />
-						<div className="flex flex-col gap-2">
-							<p className="font-medium">
-								Ce que vous laissez ici sera perdu dès que l’histoire avancera.
-							</p>
-							{isFull && (
-								<p>
-									Vous n’avez plus de place. Posez un objet pour en prendre un
-									autre.
-								</p>
-							)}
-						</div>
-					</div>
+					{lock !== "death" && (
+						<LeftBehind>
+							Ce que vous laissez ici sera perdu dès que l’histoire avancera.
+						</LeftBehind>
+					)}
+					{!lock && isFull && (
+						<p className="max-w-measure">
+							Vous n’avez plus de place. Posez un objet pour en prendre un
+							autre.
+						</p>
+					)}
 					<ul className="divide-y border-y">
 						{hero.nearby.map((item) => (
 							<ItemRow

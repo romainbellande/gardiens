@@ -29,20 +29,29 @@ import { StoryText } from "./story-text";
 type Page = { hero: Hero; chapter: Chapter };
 
 /**
- * The last Choice or fight and what followed, then the Event it led to and what to do
- * there.
+ * One Chapter: the last Choice or fight and what followed, then the Event it led to and
+ * what to do there. Another Chapter needs another key, to start afresh.
  */
 export function Play({
 	adventure: id,
 	character,
+	isClosed,
+	wasOvertaken,
+	wayOn,
 	...latest
 }: Page & {
 	/** Id of the Adventure. */
 	adventure: string;
 	character: Character;
+	/** The next Chapter was asked for: this one is only there to read. */
+	isClosed: boolean;
+	/** The story had moved on elsewhere, up to this Chapter. */
+	wasOvertaken: boolean;
+	/** What to do at the Ending. */
+	wayOn: React.ReactNode;
 }) {
 	const { turn } = latest.chapter;
-	// A finished story opens as a book to read again, from its first page.
+	// A finished Chapter opens as a book to read again, from its first page.
 	const [isFinishedBook] = useState(latest.chapter.event.ending !== null);
 	const { queryKey } = adventureQuery(id);
 	const play = useMutation(
@@ -59,7 +68,9 @@ export function Play({
 	);
 	const hasFailedHere = play.isError && play.variables.turn === turn;
 	/** The Turn to play next, if handling an Item showed that another tab played. */
-	const [overtakenBy, setOvertakenBy] = useState<number>();
+	const [overtakenBy, setOvertakenBy] = useState(
+		wasOvertaken ? turn : undefined,
+	);
 	const isElsewhere =
 		overtakenBy === turn ||
 		(play.isError && !hasFailedHere && play.error.data?.code === "CONFLICT") ||
@@ -94,6 +105,16 @@ export function Play({
 	const loot = lastTurn?.loot ?? [];
 	const hasFought = !!lastTurn?.fight;
 	const passage = pastTurns.length + 1;
+
+	const isDead = event.ending === "death";
+	/** Why the Items cannot be handled now, if so. */
+	const lock = isDead
+		? "death"
+		: isClosed
+			? "writing"
+			: event.fight?.rounds.length || isRoundRolling
+				? "fight"
+				: undefined;
 
 	const settle = () => setBefore(undefined);
 	function confirm(move: { choice: string } | { round: RoundRequest }) {
@@ -167,13 +188,7 @@ export function Play({
 					adventure={id}
 					turn={turn}
 					hero={hero}
-					lock={
-						event.ending === "death"
-							? "death"
-							: event.fight?.rounds.length || isRoundRolling
-								? "fight"
-								: undefined
-					}
+					lock={lock}
 					onOvertaken={setOvertakenBy}
 				/>
 			</SidePanel>
@@ -193,7 +208,9 @@ export function Play({
 						)}
 						{/* As the Turn left the hero: sorting the Items is no news to tell here. */}
 						{playedLoot.length > 0 && (
-							<p>{describeLoot(playedLoot, play.data?.hero ?? hero)}</p>
+							<p>
+								{describeLoot(playedLoot, play.data?.hero ?? hero, !isDead)}
+							</p>
 						)}
 					</Fragment>
 				)}
@@ -239,7 +256,12 @@ export function Play({
 							</h2>
 							<StoryText text={lastTurn.consequence} />
 							{loot.length > 0 && (
-								<FoundLoot loot={loot} hero={hero} inventory={inventory} />
+								<FoundLoot
+									loot={loot}
+									hero={hero}
+									canTake={!lock}
+									inventory={inventory}
+								/>
 							)}
 						</div>
 					)}
@@ -251,7 +273,7 @@ export function Play({
 						{event.ending ? "Dénouement" : `Passage ${passage}`}
 					</h2>
 					{event.ending ? (
-						<Ending text={event.text} outcome={event.ending}>
+						<Ending text={event.text} outcome={event.ending} wayOn={wayOn}>
 							{panels}
 						</Ending>
 					) : (

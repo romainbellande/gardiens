@@ -76,7 +76,13 @@ export function fetchAdventures() {
 
 /** Why the server did not start writing a Chapter, and what to do about it. */
 export function explainRefusal(code: string, whatFailed: string) {
-	return code === "TOO_MANY_REQUESTS"
-		? "Plusieurs de vos chapitres s’écrivent déjà. Attendez que l’un d’eux soit prêt, puis réessayez."
-		: `${whatFailed} Réessayez dans un instant.`;
+	switch (code) {
+		case "TOO_MANY_REQUESTS":
+			return "Plusieurs de vos chapitres s’écrivent déjà. Attendez que l’un d’eux soit prêt, puis réessayez.";
+		// The Lore was removed. An Adventure outlives it, but without new Chapters.
+		case "NOT_FOUND":
+			return `${whatFailed} Ce monde n’existe plus : aucun chapitre ne peut plus y être écrit.`;
+		default:
+			return `${whatFailed} Réessayez dans un instant.`;
+	}
 }
