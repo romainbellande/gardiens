@@ -4,11 +4,12 @@ import { FRAMES } from "../src/chapter-frames";
 import { NEXT_CHAPTER_FRAMES } from "../src/next-chapter-frames";
 import { CLASS_KEYS, type Class } from "../src/srd";
 import { type StoryModel, StoryModelError } from "../src/story-model";
-import { openReply, type Reply, validReply } from "./chapters";
+import { eventOf, type Reply } from "./chapters";
 import { createCharacterOf, createLoreOfEveryRace } from "./every-race";
 import { choose } from "./fights";
 import { newKey, type Player, playTo, settled } from "./play";
 import { replyWith, setupApi } from "./setup";
+import { replyWithLoot } from "./stories";
 
 let storyModel: StoryModel;
 const api = await setupApi({
@@ -43,6 +44,8 @@ const fillIn =
 				/("kind": "(\w+)".*?"key": )"..."/g,
 				(_, before, kind) => `${before}"${offered(kind)}"`,
 			)
+			// The last of the Items to pick from.
+			.replaceAll(/("needs": ")[^"]* \| /g, "$1")
 			.replaceAll('"enemy": "..."', `"enemy": "${enemy}"`)
 			.replaceAll('"skill": "..."', '"skill": "arcana"')
 			.replaceAll('"..."', '"Encore."');
@@ -96,6 +99,7 @@ test.each(CLASS_KEYS)(
 
 		expect(new Set(frames).size).toBe(FRAMES.length);
 		checkFrames(frames, key);
+		expect(bagsOf(frames)).not.toEqual([]);
 	},
 );
 
@@ -103,17 +107,42 @@ const refusal: StoryModel = async () => {
 	throw new StoryModelError("Wrong key", { retryAfterMs: null });
 };
 
-/** An Adventure whose first Chapter ended like this. */
-async function startAndEnd(outcome: "victory" | "other", key: Class) {
-	storyModel = replyWith(outcome === "victory" ? validReply() : openReply());
+/** The places that each bag to find in these frames gives. */
+const bagsOf = (frames: string[]) =>
+	frames.flatMap((frame) =>
+		Array.from(
+			frame.matchAll(/"kind": "bag", "capacity": (\d+)/g),
+			([, capacity]) => Number(capacity),
+		),
+	);
+
+/** The ids that these frames give for an Item of an earlier Chapter. */
+const earlierNeedsOf = (frames: string[]) =>
+	frames.flatMap((frame) =>
+		Array.from(
+			frame.matchAll(/"needs": "([^"]*)"/g),
+			([, needs = ""]) => needs,
+		).filter((needs) => !/^i\d$/.test(needs)),
+	);
+
+/** An Adventure whose first Chapter ended like this, with what it brought. */
+async function startAndEnd(
+	outcome: "victory" | "other",
+	key: Class,
+	found: Parameters<typeof replyWithLoot>[number] = [],
+) {
+	const reply = replyWithLoot(found);
+	eventOf(reply, "5a").ending = outcome;
+	storyModel = replyWith(reply);
 	const player = await api.signIn();
 	const character = await createCharacterOf(player, key);
 	const { id } = await player.adventure.create({
 		key: newKey(),
 		character: character.id,
 	});
-	await playTo(player, await settled(player, id), outcome);
-	return { player, id };
+	const { hero } = await playTo(player, await settled(player, id), outcome);
+	const old = hero.carried.filter(({ kind }) => kind === "story");
+	return { player, id, old: old.map(({ id }) => id) };
 }
 
 /** Has the next Chapter written after so many generations that failed. */
@@ -139,22 +168,46 @@ async function goOn(
 	return player.adventure.get({ id });
 }
 
+/** What the first Chapter can leave the hero with, by the size of its bag. */
+const FINDS = {
+	0: [],
+	30: [{ id: "item-old" }, { id: "item-bag", kind: "bag", capacity: 30 }],
+	40: [
+		{ id: "item-old" },
+		{ id: "item-older" },
+		{ id: "item-bag", kind: "bag", capacity: 40 },
+	],
+};
+
+/** The bag and the outcome change different parts of a frame. */
 const STORIES = CLASS_KEYS.flatMap((key) => [
-	[key, "still open", "other"] as const,
-	[key, "settled", "victory"] as const,
+	[key, 0, "still open", "other"] as const,
+	[key, 30, "settled", "victory"] as const,
+	[key, 40, "still open", "other"] as const,
 ]);
 
 test.each(STORIES)(
-	"every frame of a next Chapter gives a %s a valid one once filled in, with the conflict %s",
-	async (key, _, outcome) => {
+	"every frame of a next Chapter gives a %s a valid one once filled in, with a bag of %i places and the conflict %s",
+	async (key, bag, _, outcome) => {
 		const frames: string[] = [];
 		for (const failures of NEXT_CHAPTER_FRAMES.keys()) {
-			const { player, id } = await startAndEnd(outcome, key);
+			const { player, id, old } = await startAndEnd(outcome, key, FINDS[bag]);
+			const filled: string[] = [];
 			// Each generation of the Adventure takes the next frame.
-			expect(await goOn(player, id, 1, failures, fillIn(frames))).toMatchObject(
+			expect(await goOn(player, id, 1, failures, fillIn(filled))).toMatchObject(
 				{ status: "in_progress", chapter: { number: 2 } },
 			);
+			expect(old).toHaveLength(FINDS[bag].length && FINDS[bag].length - 1);
+			// None at all without an old Item.
+			expect([...new Set(earlierNeedsOf(filled))]).toEqual(
+				old.length > 0 ? [old.join(" | ")] : [],
+			);
+			frames.push(...filled);
 		}
+		// Those that would bring this hero nothing are not there.
+		expect(bagsOf(frames).sort()).toEqual(
+			[30, 40].filter((capacity) => capacity > bag),
+		);
 
 		expect(new Set(frames).size).toBe(NEXT_CHAPTER_FRAMES.length);
 		for (const frame of frames) {

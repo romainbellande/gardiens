@@ -325,6 +325,7 @@ async function writeChapter(
 	const frame = fitFrame(
 		await nextFrame(db, request),
 		character,
+		hero,
 		story?.isSettled ?? false,
 	);
 	return ask(storyModel, request, clock, {

@@ -199,7 +199,7 @@ const LONG_ROAD: Frame = {
 		i3: { kind: "weapon" },
 		i4: { kind: "armour" },
 		i5: { kind: "potion" },
-		i6: { kind: "potion" },
+		i6: { kind: "bag", capacity: 30 },
 	},
 	events: {
 		"1a": {

@@ -14,8 +14,8 @@ import {
 	type WeaponKey,
 } from "./srd-gear";
 
-/** How many Items a hero can carry, equipped ones included. */
-export const CAPACITY = 20;
+/** How many Items a hero can carry without a bag, equipped ones included. */
+const CAPACITY = 20;
 
 /** How many potions a hero has at the start of each Chapter, if there is room. */
 const POTIONS = 2;
@@ -202,6 +202,12 @@ export function handleItem(
 
 	switch (action) {
 		case "put-down":
+			if (item.kind === "bag") {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "A bag cannot be put down",
+				});
+			}
 			if (id === hero.weapon || id === hero.armour) {
 				throw conflict("This Item is equipped");
 			}
@@ -298,25 +304,48 @@ function change(
 	};
 }
 
+/** Everything the hero has with them, the bag included. */
 export function listCarried({ items }: Hero) {
 	return items.filter(({ place }) => place === "carried");
 }
 
+/** The only bag of the hero, or null. */
+export function findBag(hero: Hero) {
+	return listCarried(hero).find((item) => item.kind === "bag") ?? null;
+}
+
+/** How many Items the hero can carry. The bag takes no place itself. */
+export function countCapacity(hero: Hero) {
+	return findBag(hero)?.capacity ?? CAPACITY;
+}
+
 /** How many more Items the hero can carry. */
 function countPlaces(hero: Hero) {
-	return CAPACITY - listCarried(hero).length;
+	const taken = listCarried(hero).filter(({ kind }) => kind !== "bag");
+	return countCapacity(hero) - taken.length;
 }
 
 /**
- * The hero with what a Choice or a fight of this Chapter brought: carried, in order, as long as
- * there is room. The rest is nearby.
+ * The hero with what a Choice or a fight of this Chapter brought. A bag replaces the one
+ * before it, which is gone. Then the others are carried, in order, as long as there is
+ * room. The rest is nearby.
  */
 export function addLoot(hero: Hero, loot: Item[], chapter: number): Hero {
-	const places = countPlaces(hero);
-	const found = loot.map((item, index): HeroItem => {
-		return { ...item, chapter, place: index < places ? "carried" : "nearby" };
-	});
-	return { ...hero, items: [...hero.items, ...found] };
+	const bag = loot.find(({ kind }) => kind === "bag");
+	const equipped = bag ? replaceBag(hero, bag, chapter) : hero;
+	const places = countPlaces(equipped);
+	const found = loot
+		.filter((item) => item !== bag)
+		.map((item, index): HeroItem => {
+			return { ...item, chapter, place: index < places ? "carried" : "nearby" };
+		});
+	return { ...equipped, items: [...equipped.items, ...found] };
+}
+
+function replaceBag(hero: Hero, bag: Item, chapter: number): Hero {
+	const old = findBag(hero);
+	const { items } = old ? change(hero, old, { place: "gone" }) : hero;
+	return { ...hero, items: [...items, { ...bag, chapter, place: "carried" }] };
 }
 
 /** The story moves on, and the hero loses what they left within reach. */
