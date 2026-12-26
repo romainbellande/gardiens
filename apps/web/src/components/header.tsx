@@ -10,7 +10,7 @@ export default function Header() {
 
 	return (
 		<header className="border-b">
-			<div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-3">
+			<div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-x-4 px-4 py-3">
 				<Link
 					to="/"
 					className="font-heading focus-visible:ring-ring text-xl font-semibold tracking-tight outline-none focus-visible:ring-2"
