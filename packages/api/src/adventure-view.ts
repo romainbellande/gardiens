@@ -4,8 +4,9 @@ import {
 	findEvent,
 	followChoice,
 } from "./chapter";
-import { characterSchema } from "./character";
+import { type Character, characterSchema } from "./character";
 import type { Context } from "./context";
+import { CAPACITY, type Hero, type Item, rate, readHero } from "./hero";
 import type { Found } from "./routers/adventure";
 import { rollSchema } from "./skill-test";
 
@@ -16,12 +17,39 @@ export function describeLore(lores: Context["lores"], slug: string) {
 
 /** An Adventure as its Player may see it now. */
 export function showAdventure(lores: Context["lores"], found: Found) {
+	const character = characterSchema.parse(found.character);
+	const chapter = showChapter(found);
+	const isDead = chapter?.event.ending === "death";
 	return {
 		id: found.id,
 		status: found.statusNow,
 		lore: describeLore(lores, found.lore),
-		character: characterSchema.parse(found.character),
-		chapter: showChapter(found),
+		/** As created, whatever happened to the hero since. */
+		character,
+		hero: showHero(readHero(found.hero, character), character, isDead),
+		chapter,
+	};
+}
+
+/** The Character as this Adventure has changed it. */
+function showHero(hero: Hero, character: Character, isDead: boolean) {
+	const showItems = (place: Item["place"]) =>
+		hero.items
+			.filter((item) => item.place === place)
+			.map(({ place: _, chapter: __, ...item }) => ({
+				...item,
+				isEquipped: item.id === hero.weapon || item.id === hero.armour,
+			}));
+	return {
+		/** 0 once dead, even if the wound that killed was only told in the story. */
+		hitPoints: isDead ? 0 : hero.hitPoints,
+		maxHitPoints: character.sheet.hitPoints,
+		...rate(hero, character),
+		/** How many Items `carried` can have. */
+		capacity: CAPACITY,
+		carried: showItems("carried"),
+		/** Within reach until the next Turn is played, and then lost. */
+		nearby: showItems("nearby"),
 	};
 }
 

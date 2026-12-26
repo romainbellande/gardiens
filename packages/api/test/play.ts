@@ -31,3 +31,29 @@ export async function settled(player: Player, id: string) {
 		await Bun.sleep(5);
 	}
 }
+
+type Adventure = Awaited<ReturnType<typeof settled>>;
+
+/** Plays the whole of `validReply()` from its first Event to one of its Endings. */
+export async function playTo(
+	player: Player,
+	adventure: Adventure,
+	outcome: "victory" | "death",
+) {
+	let shown = adventure;
+	for (const text of [
+		"longez la grève.",
+		"choix 1",
+		"choix 1",
+		outcome === "victory" ? "choix 1" : "choix 2",
+	]) {
+		const { turn = 0, event } = shown.chapter ?? {};
+		const choice = event?.choices.find((it) => it.text.endsWith(text));
+		shown = await player.adventure.playTurn({
+			id: adventure.id,
+			turn,
+			choice: choice?.id ?? "",
+		});
+	}
+	return shown;
+}

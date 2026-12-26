@@ -46,6 +46,11 @@ export const adventure = pgTable(
 			.notNull(),
 		/** Id, within the current Chapter, of the Event the Player is reading. Null until there is a Chapter. */
 		currentEvent: text("current_event"),
+		/**
+		 * The hit points and Items of the hero, which the API checks on reading. Null as
+		 * long as nothing changed them: the Character then tells the starting state.
+		 */
+		hero: jsonb("hero"),
 		/** Chosen by the client, so that asking twice does not start two Adventures. */
 		creationKey: text("creation_key").notNull(),
 		createdAt: timestamp("created_at", { withTimezone: true })

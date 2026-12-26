@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createAuth, type Session } from "@gardiens/auth";
 import { adventure } from "@gardiens/db/schema/adventure";
 import { createTestDatabase } from "@gardiens/db/testing";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import type { Dice } from "../src/dice";
 import type { CallTool } from "../src/dnd-mcp";
@@ -102,6 +102,13 @@ export async function setupApi({
 			);
 			const session = await internalAdapter.createSession(user.id);
 			return callAs({ session, user });
+		},
+		/** Puts an Adventure back into the form it had when heroes were not stored. */
+		backToMvp: async (id: string) => {
+			await db
+				.update(adventure)
+				.set({ hero: null })
+				.where(eq(adventure.id, id));
 		},
 		/** Makes every generation as old as if this many minutes had gone by. */
 		minutesPass: async (minutes: number) => {

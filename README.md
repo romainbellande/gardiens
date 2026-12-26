@@ -155,6 +155,8 @@ dnd-mcp declares the MIT licence in its `package.json`, but its repository has n
 
 Only `packages/api/src/rules.ts` reads its answers. The numbers of weapons, armour and enemies do not come from it: they are in a static table, `packages/api/src/srd-gear.ts`, which a test compares with what dnd-mcp says. Never remove an entry from that table, because stored Adventures refer to it.
 
+In an Adventure, the Character becomes a hero with hit points, equipment and an inventory of 20 Items. The Character itself never changes, so each Adventure stores its own hero. As long as nothing has changed, it stores none and the class gives the starting state: `CLASS_GEAR` in `srd-gear.ts`. The rules of the hero are in `packages/api/src/hero.ts`.
+
 The tests replay answers recorded from the real program. To record them again, run this command, then look at `git diff` to see what changed:
 
 ```bash

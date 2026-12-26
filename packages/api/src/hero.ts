@@ -1,0 +1,223 @@
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+
+import type { Character } from "./character";
+import {
+	ARMOUR_KEYS,
+	ARMOURS,
+	type ArmourKey,
+	CLASS_GEAR,
+	DEXTERITY_LIMITS,
+	HEALING_POTION,
+	WEAPON_KEYS,
+	WEAPONS,
+	type WeaponKey,
+} from "./srd-gear";
+
+/** How many Items a hero can carry, equipped ones included. */
+export const CAPACITY = 20;
+
+/** What a Player can do with an Item, apart from their Turns. */
+export const ACTIONS = ["put-down", "take", "equip", "take-off"] as const;
+
+export type Action = (typeof ACTIONS)[number];
+
+const itemBase = z.object({
+	id: z.string(),
+	/** Number of the Chapter it came from. */
+	chapter: z.int(),
+	name: z.string(),
+	description: z.string(),
+	/**
+	 * Nearby Items are within reach, but not carried. Those that are gone stay in the
+	 * document, to tell a request that comes too late from a wrong one.
+	 */
+	place: z.enum(["carried", "nearby", "gone"]),
+});
+
+const itemSchema = z.discriminatedUnion("kind", [
+	itemBase.extend({ kind: z.literal("weapon"), key: z.enum(WEAPON_KEYS) }),
+	itemBase.extend({ kind: z.literal("armour"), key: z.enum(ARMOUR_KEYS) }),
+	itemBase.extend({ kind: z.literal("potion") }),
+]);
+
+export type Item = z.infer<typeof itemSchema>;
+
+/** What an Adventure changes of its Character, as it is stored. */
+const heroSchema = z.object({
+	hitPoints: z.int(),
+	items: z.array(itemSchema),
+	/** Id of the weapon in hand, one of the Items carried. */
+	weapon: z.string(),
+	/** Id of the armour worn, if any. */
+	armour: z.string().nullable(),
+});
+
+export type Hero = z.infer<typeof heroSchema>;
+
+/** The hero of an Adventure, from what it stored: null as long as nothing changed. */
+export function readHero(document: unknown, character: Character): Hero {
+	return document === null
+		? startingHero(character)
+		: heroSchema.parse(document);
+}
+
+/** Always the same for a Character, ids included, because it may not be stored yet. */
+function startingHero({ class: key, sheet }: Character): Hero {
+	const { weapon, armour } = CLASS_GEAR[key];
+	const common = { chapter: 1, place: "carried" } as const;
+	const items: Item[] = [
+		{
+			...common,
+			...weapon,
+			id: "starting-weapon",
+			kind: "weapon",
+			name: WEAPONS[weapon.key].label,
+		},
+	];
+	if (armour) {
+		items.push({
+			...common,
+			...armour,
+			id: "starting-armour",
+			kind: "armour",
+			name: ARMOURS[armour.key].label,
+		});
+	}
+	for (const number of [1, 2]) {
+		items.push({
+			...common,
+			id: `starting-potion-${number}`,
+			kind: "potion",
+			name: HEALING_POTION.label,
+			description:
+				"Un flacon de liquide rouge, qui scintille quand on l’agite et referme les plaies.",
+		});
+	}
+	return {
+		hitPoints: sheet.hitPoints,
+		items,
+		weapon: "starting-weapon",
+		armour: armour && "starting-armour",
+	};
+}
+
+/** What the hero is worth in a fight, with what they have equipped. */
+export function rate({ items, weapon, armour }: Hero, character: Character) {
+	const held = items
+		.filter((item) => item.kind === "weapon")
+		.find(({ id }) => id === weapon);
+	if (!held) throw new Error("The hero has no weapon in hand");
+	const worn = items
+		.filter((item) => item.kind === "armour")
+		.find(({ id }) => id === armour);
+	const modifier = attackModifier(held.key, character);
+	return {
+		armourClass: computeArmourClass(worn?.key, character),
+		// Nobody has a weapon that their class is not trained in.
+		attackBonus: modifier + character.sheet.proficiencyBonus,
+		damage: WEAPONS[held.key].damage,
+		damageBonus: modifier,
+	};
+}
+
+/** That of the best ability the hero may attack with. */
+function attackModifier(
+	weapon: WeaponKey,
+	{ class: key, sheet: { abilities } }: Character,
+) {
+	const { attackAbility } = CLASS_GEAR[key];
+	return Math.max(
+		abilities.strength.modifier,
+		...(WEAPONS[weapon].isFinesse ? [abilities.dexterity.modifier] : []),
+		...(attackAbility ? [abilities[attackAbility].modifier] : []),
+	);
+}
+
+function computeArmourClass(
+	worn: ArmourKey | undefined,
+	{ class: key, sheet: { abilities } }: Character,
+) {
+	const dexterity = abilities.dexterity.modifier;
+	if (worn) {
+		const { armourClass, category } = ARMOURS[worn];
+		const limit = DEXTERITY_LIMITS[category];
+		return armourClass + (limit === null ? 0 : Math.min(dexterity, limit));
+	}
+	const { armourClass, ability } = CLASS_GEAR[key].unarmoured;
+	return armourClass + dexterity + (ability ? abilities[ability].modifier : 0);
+}
+
+/**
+ * The hero after this action, or the same when it was already done. Throws
+ * BAD_REQUEST for what can never be done with the Item, and CONFLICT for what its
+ * place or its use does not allow now.
+ */
+export function handleItem(hero: Hero, action: Action, id: string): Hero {
+	const item = hero.items.find((candidate) => candidate.id === id);
+	if (!item) {
+		throw new TRPCError({ code: "BAD_REQUEST", message: "No such Item" });
+	}
+	if (item.place === "gone") throw conflict("This Item is gone");
+
+	switch (action) {
+		case "put-down":
+			if (id === hero.weapon || id === hero.armour) {
+				throw conflict("This Item is equipped");
+			}
+			return move(hero, item, "nearby");
+		case "take":
+			if (item.place === "nearby" && countCarried(hero) >= CAPACITY) {
+				throw conflict("The inventory is full");
+			}
+			return move(hero, item, "carried");
+		case "equip":
+			if (item.kind !== "weapon" && item.kind !== "armour") {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "This Item cannot be equipped",
+				});
+			}
+			if (item.place !== "carried") {
+				throw conflict("This Item is not carried");
+			}
+			return item.kind === "weapon"
+				? { ...hero, weapon: id }
+				: { ...hero, armour: id };
+		case "take-off":
+			if (item.kind !== "armour") {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "This Item is not an armour",
+				});
+			}
+			return id === hero.armour ? { ...hero, armour: null } : hero;
+	}
+}
+
+function conflict(message: string) {
+	return new TRPCError({ code: "CONFLICT", message });
+}
+
+function move(hero: Hero, { id }: Item, place: Item["place"]): Hero {
+	return {
+		...hero,
+		items: hero.items.map((item) =>
+			item.id === id ? { ...item, place } : item,
+		),
+	};
+}
+
+function countCarried({ items }: Hero) {
+	return items.filter(({ place }) => place === "carried").length;
+}
+
+/** The story moves on, and the hero loses what they left within reach. */
+export function leaveNearbyItems(hero: Hero): Hero {
+	return {
+		...hero,
+		items: hero.items.map((item) =>
+			item.place === "nearby" ? { ...item, place: "gone" } : item,
+		),
+	};
+}
