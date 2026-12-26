@@ -187,7 +187,7 @@ function AdventurePage() {
 				{status === "generating" && <Writing wayOn={openNext} />}
 				{status === "generation_failed" && <Failure adventure={adventure} />}
 				{pastChapters.length > 0 && (
-					<PastChapters adventure={id} chapters={pastChapters} />
+					<PastChapters key={number} adventure={id} chapters={pastChapters} />
 				)}
 				{chapter && (
 					<div
