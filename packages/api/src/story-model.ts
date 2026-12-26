@@ -68,7 +68,7 @@ const TOKEN_LIMITS: Record<
 	{ max_completion_tokens: number; thinking_token_budget: number }
 > = {
 	summary: { max_completion_tokens: 4000, thinking_token_budget: 1500 },
-	chapter: { max_completion_tokens: 32_000, thinking_token_budget: 6000 },
+	chapter: { max_completion_tokens: 32_000, thinking_token_budget: 4000 },
 };
 
 /**
