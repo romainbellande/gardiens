@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "8d5aac3f-455c-4055-aad9-3400a1a55f04",
+  "prevIds": [
+    "747d193e-3da3-4496-b876-5b5763b10846"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "adventure",
+        "hero"
+      ],
+      "writes": [
+        "s|col|public.adventure.hero",
+        "n|col|public.adventure.hero",
+        "e|col|public.adventure.hero"
+      ],
+      "reads": [
+        "n|tbl|public.adventure",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "adventure",
+        "name": "hero",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

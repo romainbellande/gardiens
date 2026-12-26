@@ -283,20 +283,29 @@ test("the story can be reread from its start, up to the Ending", async () => {
 	expect(reopened.character).toEqual(character);
 });
 
-test("neither the story nor the sheet needs the rules service", async () => {
+test("neither the story, the sheet nor the hero needs the rules service", async () => {
 	const { player, character, adventure } = await start();
 	isRulesServiceUp = false;
 	await expect(createCharacter(player)).rejects.toMatchObject({
 		code: "SERVICE_UNAVAILABLE",
 	});
 
+	const { id } = adventure;
 	await confirm(player, adventure, "longez la grève.");
-	const { chapter, character: shown } = await player.adventure.get({
-		id: adventure.id,
+	await player.adventure.handleItem({
+		id,
+		action: "put-down",
+		item: "starting-potion-1",
 	});
+	const {
+		chapter,
+		character: shown,
+		hero,
+	} = await player.adventure.get({ id });
 
 	expect(chapter?.pastTurns).toHaveLength(1);
 	expect(shown).toEqual(character);
+	expect(hero.nearby).toMatchObject([{ id: "starting-potion-1" }]);
 });
 
 test("another path leads to another Ending", async () => {

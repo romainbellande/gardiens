@@ -1,7 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 
 import type { CallTool } from "../src/dnd-mcp";
 import {
@@ -10,31 +7,13 @@ import {
 	type Background,
 	type Class,
 	type Skill,
-	SPECIES_KEYS,
 } from "../src/srd";
 import { NEUTRAL_ANSWERS, WISE_ANSWERS } from "./answers";
+import { createLoreOfEveryRace } from "./every-race";
 import { recordedDndMcp } from "./recorded-dnd-mcp";
 import { setupApi } from "./setup";
 
-/** A Lore with one race per species, named after it: "elf" is an elf. */
-const loresFolder = mkdtempSync(join(tmpdir(), "gardiens-lores-"));
-afterAll(() => rmSync(loresFolder, { recursive: true }));
-
-const smallLore = await Bun.file(
-	new URL("./fixtures/lores/le-phare-eteint.md", import.meta.url),
-).text();
-const races = SPECIES_KEYS.map(
-	(species) =>
-		`  - name: ${species.slice("srd-2024_".length)}\n    description: Un peuple.\n    species: ${species}\n`,
-);
-await Bun.write(
-	join(loresFolder, "tous-les-peuples.md"),
-	smallLore.replace(
-		/races:\n[\s\S]*?(?=enemies:)/,
-		`races:\n${races.join("")}`,
-	),
-);
-
+const loresFolder = await createLoreOfEveryRace();
 const api = await setupApi({ loresFolder });
 
 /** One of the recorded builds. */

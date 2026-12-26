@@ -59,7 +59,7 @@ export const statusNow = (
 ): SQL<(typeof adventure.$inferSelect)["status"]> =>
 	sql`case when ${table.status} = 'generating' and ${isOverdue(table)} then 'generation_failed' else ${table.status} end`;
 
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /**
  * Runs `claim`, which marks an Adventure of this Player as "generating" and returns

@@ -1,3 +1,4 @@
+import type { Session } from "@gardiens/auth";
 import { adventure, turn } from "@gardiens/db/schema/adventure";
 import { TRPCError } from "@trpc/server";
 import { eq, sql } from "drizzle-orm";
@@ -13,7 +14,9 @@ import {
 	retryGeneration,
 	startGeneration,
 	statusNow,
+	type Transaction,
 } from "../generation";
+import { ACTIONS, handleItem, leaveNearbyItems, readHero } from "../hero";
 import { protectedProcedure, router } from "../index";
 import { rollSkillTest } from "../skill-test";
 import { findCharacter } from "./character";
@@ -34,7 +37,15 @@ const newTurnSchema = z.object({
 	choice: z.string(),
 });
 
-const heroSchema = characterSchema.pick({
+const newActionSchema = z.object({
+	/** Id of the Adventure. */
+	id: z.string(),
+	/** Id of an Item of the hero. */
+	item: z.string(),
+	action: z.enum(ACTIONS),
+});
+
+const listedCharacterSchema = characterSchema.pick({
 	id: true,
 	name: true,
 	race: true,
@@ -124,15 +135,16 @@ export const adventureRouter = router({
 				lore: describeLore(ctx.lores, lore),
 				/** Of the current Chapter, or null until there is one. */
 				title: chapters[0]?.title ?? null,
-				character: heroSchema.parse(character),
+				character: listedCharacterSchema.parse(character),
 				createdAt,
 			}),
 		);
 	}),
 
 	/**
-	 * What the Player can know now: their Character, the Turns they played, the Event
-	 * these led to and what its Choices say, or no Chapter until there is one.
+	 * What the Player can know now: their Character, the state of the hero, the Turns
+	 * they played, the Event these led to and what its Choices say, or no Chapter
+	 * until there is one.
 	 */
 	get: protectedProcedure
 		.input(z.object({ id: z.string() }))
@@ -149,75 +161,116 @@ export const adventureRouter = router({
 	 * the same Choice gives the result it already had. CONFLICT when the Player is
 	 * not where they believe, `get` tells where they are.
 	 */
-	playTurn: protectedProcedure
-		.input(newTurnSchema)
-		.mutation(async ({ ctx, input }) => {
-			const playerId = ctx.session.user.id;
-			const { id } = await findAdventure(ctx.db, playerId, input.id);
+	playTurn: protectedProcedure.input(newTurnSchema).mutation(({ ctx, input }) =>
+		changeAdventure(ctx, input.id, async (tx, found) => {
+			const lastTurn = found.turns.at(-1);
+			if (lastTurn?.number === input.turn && lastTurn.choice === input.choice) {
+				return;
+			}
 
-			return ctx.db.transaction(async (tx) => {
-				// Makes simultaneous confirmations wait for each other, so that only one
-				// rolls the die. They then see the Turn it saved.
-				await tx
-					.select({ id: adventure.id })
-					.from(adventure)
-					.where(eq(adventure.id, id))
-					.for("update");
-				const found = await findAdventure(tx, playerId, id);
-				const lastTurn = found.turns.at(-1);
-				if (
-					lastTurn?.number === input.turn &&
-					lastTurn.choice === input.choice
-				) {
-					return showAdventure(ctx.lores, found);
-				}
+			const number = nextNumber(lastTurn);
+			const [stored] = found.chapters;
+			if (found.status !== "in_progress" || !stored || input.turn !== number) {
+				throw new TRPCError({
+					code: "CONFLICT",
+					message: "This is not the current Turn",
+				});
+			}
+			const chapter = chapterSchema.parse(stored.document);
+			const event = findEvent(chapter, found.currentEvent);
+			const choice = event.choices.find(({ id }) => id === input.choice);
+			if (!choice) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "This Choice is not on the current Event",
+				});
+			}
 
-				const number = nextNumber(lastTurn);
+			const character = characterSchema.parse(found.character);
+			const roll =
+				"skill" in choice
+					? rollSkillTest(ctx.dice, character.sheet, choice)
+					: null;
+			const nextEvent = findEvent(chapter, followChoice(choice, roll).to);
+			await tx.insert(turn).values({
+				adventureId: found.id,
+				number,
+				chapter: stored.number,
+				event: event.id,
+				choice: choice.id,
+				nextEvent: nextEvent.id,
+				roll,
+			});
+			await tx
+				.update(adventure)
+				.set({
+					currentEvent: nextEvent.id,
+					status: nextEvent.ending ? "completed" : "in_progress",
+					hero: leaveNearbyItems(readHero(found.hero, character)),
+				})
+				.where(eq(adventure.id, found.id));
+		}),
+	),
+
+	/**
+	 * Does something with an Item of the hero, and gives the Adventure as `get`
+	 * does. This is not a Turn. Safe to ask again: what is already done stays as it
+	 * is. BAD_REQUEST for what can never be done, CONFLICT for what cannot be done
+	 * now, `get` tells the current state.
+	 */
+	handleItem: protectedProcedure
+		.input(newActionSchema)
+		.mutation(({ ctx, input }) =>
+			changeAdventure(ctx, input.id, async (tx, found) => {
 				const [stored] = found.chapters;
-				if (
-					found.status !== "in_progress" ||
-					!stored ||
-					input.turn !== number
-				) {
+				const isPlaying =
+					found.status === "in_progress" || found.status === "completed";
+				if (!isPlaying || !stored) {
 					throw new TRPCError({
 						code: "CONFLICT",
-						message: "This is not the current Turn",
+						message: "There is no Chapter to play",
 					});
 				}
 				const chapter = chapterSchema.parse(stored.document);
-				const event = findEvent(chapter, found.currentEvent);
-				const choice = event.choices.find(({ id }) => id === input.choice);
-				if (!choice) {
+				if (findEvent(chapter, found.currentEvent).ending === "death") {
 					throw new TRPCError({
-						code: "BAD_REQUEST",
-						message: "This Choice is not on the current Event",
+						code: "CONFLICT",
+						message: "The hero is dead",
 					});
 				}
 
-				const { sheet } = characterSchema.parse(found.character);
-				const roll =
-					"skill" in choice ? rollSkillTest(ctx.dice, sheet, choice) : null;
-				const nextEvent = findEvent(chapter, followChoice(choice, roll).to);
-				await tx.insert(turn).values({
-					adventureId: id,
-					number,
-					chapter: stored.number,
-					event: event.id,
-					choice: choice.id,
-					nextEvent: nextEvent.id,
-					roll,
-				});
+				const character = characterSchema.parse(found.character);
+				const hero = readHero(found.hero, character);
 				await tx
 					.update(adventure)
-					.set({
-						currentEvent: nextEvent.id,
-						status: nextEvent.ending ? "completed" : "in_progress",
-					})
-					.where(eq(adventure.id, id));
-				return showAdventure(ctx.lores, await findAdventure(tx, playerId, id));
-			});
-		}),
+					.set({ hero: handleItem(hero, input.action, input.item) })
+					.where(eq(adventure.id, found.id));
+			}),
+		),
 });
+
+/**
+ * Lets `change` update one of the Player's own Adventures, and gives it as `get`
+ * does. Simultaneous changes to an Adventure wait for each other: each finds what
+ * the one before saved.
+ */
+async function changeAdventure(
+	{ db, lores, session }: Context & { session: Session },
+	id: string,
+	change: (tx: Transaction, found: Found) => Promise<void>,
+) {
+	const playerId = session.user.id;
+	await findAdventure(db, playerId, id);
+	return db.transaction(async (tx) => {
+		await tx
+			.select({ id: adventure.id })
+			.from(adventure)
+			.where(eq(adventure.id, id))
+			.for("update");
+		await change(tx, await findAdventure(tx, playerId, id));
+		return showAdventure(lores, await findAdventure(tx, playerId, id));
+	});
+}
 
 export type Found = Awaited<ReturnType<typeof findAdventure>>;
 
