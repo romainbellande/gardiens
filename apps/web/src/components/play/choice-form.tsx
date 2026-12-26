@@ -26,16 +26,26 @@ export function ChoiceForm({
 			<OptionForm
 				name="choice"
 				labelledBy="choices"
-				options={choices.map(({ id, text, skill }) => ({
+				options={choices.map(({ id, text, skill, item }) => ({
 					value: id,
 					label: text,
-					note: skill && (
+					note: (skill || item) && (
 						<>
-							Risqué : un dé décidera de l’issue. Compétence :{" "}
-							<span className="text-foreground font-medium">
-								{SKILLS[skill].label}
-							</span>{" "}
-							({ABILITIES[SKILLS[skill].ability]})
+							{item && (
+								<span className="block">
+									Grâce à un objet de votre inventaire :{" "}
+									<span className="text-foreground font-medium">{item}</span>
+								</span>
+							)}
+							{skill && (
+								<span className="block">
+									Risqué : un dé décidera de l’issue. Compétence :{" "}
+									<span className="text-foreground font-medium">
+										{SKILLS[skill].label}
+									</span>{" "}
+									({ABILITIES[SKILLS[skill].ability]})
+								</span>
+							)}
 						</>
 					),
 				}))}
