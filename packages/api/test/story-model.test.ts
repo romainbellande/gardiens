@@ -114,7 +114,7 @@ test("the provider gets the settings and options of the game", async () => {
 				response_format: { type: "json_object" },
 				reasoning_effort: "low",
 				max_completion_tokens: 32_000,
-				thinking_token_budget: 6000,
+				thinking_token_budget: 4000,
 			}),
 		},
 	]);
