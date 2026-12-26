@@ -122,7 +122,7 @@ function findOwnProblems(
 	const problems: string[] = [];
 	if (!isOneOf(ITEM_KINDS, kind)) {
 		problems.push(
-			`${JSON.stringify(kind)} is not a kind. Use one of: ${ITEM_KINDS.join(", ")}.`,
+			`its "kind" is unknown. Use one of: ${ITEM_KINDS.join(", ")}.`,
 		);
 	}
 	if (kind === "weapon" || kind === "armour") {
@@ -132,7 +132,7 @@ function findOwnProblems(
 			problems.push(`this hero cannot use any ${kind}. Use another kind.`);
 		} else if (!isOneOf(usable, key)) {
 			problems.push(
-				`${JSON.stringify(key)} is not ${kind === "weapon" ? "a weapon" : "an armour"} key that this hero can use. Use one of: ${usable.join(", ")}.`,
+				`its "key" is not ${kind === "weapon" ? "a weapon" : "an armour"} that this hero can use. Use one of: ${usable.join(", ")}.`,
 			);
 		}
 	}
@@ -145,7 +145,7 @@ function findOwnProblems(
 			);
 		} else if (!isOneOf(larger, capacity)) {
 			problems.push(
-				`its "capacity" is ${JSON.stringify(capacity)}, and the hero can carry ${current} Items already. Use one of: ${larger.join(", ")}.`,
+				`its "capacity" is not that of a larger bag: the hero can carry ${current} Items already. Use one of: ${larger.join(", ")}.`,
 			);
 		}
 	}

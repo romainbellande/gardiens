@@ -27,7 +27,9 @@ import type { StoryReply } from "./story-model";
 
 /**
  * The Chapter, or the full list of what is wrong with it, for the model to repair.
- * `hero` is the one it was written for, as they were then.
+ * `hero` is the one it was written for, as they were then. The list is logged too, so it
+ * names what is wrong by its field and the ids around it, and never quotes any other
+ * value: the model can write its story anywhere.
  */
 export function readChapter(
 	reply: StoryReply,
@@ -149,7 +151,7 @@ function findEventProblems(
 	if (ending) {
 		if (!isOneOf(OUTCOMES, ending)) {
 			problems.push(
-				`${name} has an unknown ending, ${JSON.stringify(ending)}. Use one of: ${OUTCOMES.join(", ")}.`,
+				`${name} has an unknown "ending". Use one of: ${OUTCOMES.join(", ")}.`,
 			);
 		}
 		if (choices.length > 0) {
@@ -212,12 +214,12 @@ function findChoiceProblems(
 		}
 		if (!isOneOf(SKILL_KEYS, skill)) {
 			problems.push(
-				`${JSON.stringify(skill)} is not a skill. Use one of: ${SKILL_KEYS.join(", ")}.`,
+				`its "skill" is unknown. Use one of: ${SKILL_KEYS.join(", ")}.`,
 			);
 		}
 		if (!isOneOf(DIFFICULTIES, difficulty)) {
 			problems.push(
-				`the difficulty is ${JSON.stringify(difficulty)}. Use one of: ${DIFFICULTIES.join(", ")}.`,
+				`its "difficulty" is unknown. Use one of: ${DIFFICULTIES.join(", ")}.`,
 			);
 		}
 	}
@@ -237,7 +239,7 @@ function findFightProblems(
 	const problems: string[] = [];
 	if (!findEnemy(enemies, enemy)) {
 		problems.push(
-			`${JSON.stringify(enemy)} is not an enemy of the Lore. Use one of: ${enemies.map(({ name }) => name).join(", ")}.`,
+			`its "enemy" is not in the Lore. Use one of: ${enemies.map(({ name }) => name).join(", ")}.`,
 		);
 	}
 	problems.push(...findExitProblems(exitsOfFight(fight), byId));

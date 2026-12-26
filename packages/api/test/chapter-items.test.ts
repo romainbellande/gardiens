@@ -487,33 +487,33 @@ test.each<Rule>([
 	[
 		"an Item of an unknown kind",
 		(r) => (itemOf(r, "item-key").kind = "relique"),
-		'"relique" is not a kind',
+		'Item "item-key": its "kind" is unknown',
 	],
 	[
 		"a weapon that is not in the table",
 		(r) => (itemOf(r, "item-club").key = "srd-2024_dart"),
-		'"srd-2024_dart" is not a weapon key',
+		'Item "item-club": its "key" is not a weapon',
 	],
 	[
 		"a weapon without a key",
 		(r) => delete itemOf(r, "item-club").key,
-		"is not a weapon key",
+		'Item "item-club": its "key" is not a weapon',
 	],
 	[
 		"a weapon that the class cannot use",
 		(r) => (itemOf(r, "item-club").key = "srd-2024_longsword"),
-		'"srd-2024_longsword" is not a weapon key that this hero can use',
+		'its "key" is not a weapon that this hero can use',
 		"srd-2024_monk",
 	],
 	[
 		"an armour that is not in the table",
 		(r) => hide(r, ["2a", 1], { ...HALF_PLATE, key: "srd-2024_shield" }),
-		'"srd-2024_shield" is not an armour key',
+		'its "key" is not an armour',
 	],
 	[
 		"an armour that the class cannot use",
 		(r) => hide(r, ["2a", 1], HALF_PLATE),
-		"is not an armour key that this hero can use",
+		'its "key" is not an armour that this hero can use',
 		"srd-2024_bard",
 	],
 	[
@@ -534,7 +534,7 @@ test.each<Rule>([
 		(capacity): Rule => [
 			`a bag of ${capacity} places`,
 			(r) => hide(r, ["2a", 1], { id: "item-sack", kind: "bag", capacity }),
-			`"capacity" is ${capacity}, and the hero can carry 20 Items already. Use one of: 30, 40`,
+			"the hero can carry 20 Items already. Use one of: 30, 40",
 		],
 	),
 	[

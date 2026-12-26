@@ -261,7 +261,11 @@ test.each<[string, (reply: Reply) => void, string]>([
 		},
 		"1 Endings",
 	],
-	["an unknown outcome", (r) => (eventOf(r, "5a").ending = "gloire"), "gloire"],
+	[
+		"an unknown outcome",
+		(r) => (eventOf(r, "5a").ending = "gloire"),
+		'Event "5a" has an unknown "ending"',
+	],
 	[
 		"no Skill Test",
 		(r) => {
@@ -277,17 +281,17 @@ test.each<[string, (reply: Reply) => void, string]>([
 	[
 		"a test of a skill outside the SRD",
 		(r) => (skillTest(r).skill = "cuisine"),
-		"cuisine",
+		'Event "1a", Choice 3: its "skill" is unknown',
 	],
 	[
 		"a difficulty outside the scale",
 		(r) => (skillTest(r).difficulty = 12),
-		"difficulty is 12",
+		'Event "1a", Choice 3: its "difficulty" is unknown',
 	],
 	[
 		"a difficulty above the scale",
 		(r) => (skillTest(r).difficulty = 25),
-		"difficulty is 25",
+		'Event "1a", Choice 3: its "difficulty" is unknown',
 	],
 	[
 		"a test that leads to one Event either way",
@@ -358,7 +362,13 @@ test("every problem of a Chapter is found at once", async () => {
 
 	await startWith(replyWith(reply));
 
-	for (const problem of ["title", "12", "7a", "gloire", "consequence"]) {
+	for (const problem of [
+		"title",
+		"difficulty",
+		"7a",
+		"ending",
+		"consequence",
+	]) {
 		expect(logged()).toContain(problem);
 	}
 });

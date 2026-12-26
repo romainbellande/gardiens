@@ -5,7 +5,7 @@ import {
 	type StoryModel,
 	StoryModelError,
 } from "../src/story-model";
-import { validReply } from "./chapters";
+import { choiceOf, eventOf, putFight, validReply } from "./chapters";
 import { createCharacter, newKey, settled } from "./play";
 import { lateReply, replyWith, setupApi } from "./setup";
 
@@ -90,7 +90,39 @@ test("an invalid Chapter goes back to the model, which repairs it", async () => 
 	const problems = second.at(-1);
 	expect(problems?.role).toBe("user");
 	expect(problems?.content).toContain("no title");
-	expect(problems?.content).toContain("difficulty is 12");
+	expect(problems?.content).toContain('its "difficulty" is unknown');
+});
+
+test("the logs say what is wrong with a Chapter, and none of what the model wrote", async () => {
+	const story = "SECRET Un noyé au visage effacé";
+	const reply = validReply();
+	eventOf(reply, "5a").ending = story;
+	Object.assign(choiceOf(reply, "1a", 3), { skill: story, difficulty: story });
+	putFight(reply, "3c", story, { victory: "4a", defeat: "4b", flight: "4c" });
+	const [first, second, third] = reply.items ?? [];
+	Object.assign(first ?? {}, { kind: story });
+	Object.assign(second ?? {}, { kind: "bag", capacity: story });
+	Object.assign(third ?? {}, { kind: "weapon", key: story });
+	errorLog.mockReset();
+	errorLog.mockImplementation(() => {});
+
+	const { player, id } = await start(replyWith(reply));
+
+	expect((await settled(player, id)).status).toBe("generation_failed");
+	const logged = errorLog.mock.calls.flat().join("\n");
+	for (const field of [
+		"ending",
+		"skill",
+		"difficulty",
+		"enemy",
+		"kind",
+		"capacity",
+		"key",
+	]) {
+		expect(logged).toContain(`"${field}"`);
+	}
+	expect(logged).not.toContain("SECRET");
+	expect(logged).not.toContain("noyé");
 });
 
 test("a generation fails after three invalid Chapters", async () => {
