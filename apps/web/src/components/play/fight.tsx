@@ -81,7 +81,10 @@ export function Fight({
 	const isDrinking = drinksOn === turn && isWounded && !!potion;
 	const isBusy = isPending || isRolling;
 
+	// A second click on either button would play the Turn after the one meant, even
+	// before this one is shown: the dialog of the flight stays there while it fades.
 	function play(action: RoundRequest["action"]) {
+		if (isBusy || isJustPlayed()) return;
 		onPlay({ action, potion: isDrinking ? potion.id : undefined });
 	}
 
@@ -154,7 +157,7 @@ export function Fight({
 						focusableWhenDisabled
 						onClick={() => {
 							if (isRolling) onSettled();
-							else if (!isJustPlayed()) play("attack");
+							else play("attack");
 						}}
 						// A key held down would play Round after Round.
 						onKeyDown={(event) => {
