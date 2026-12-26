@@ -125,7 +125,7 @@ test("only an earlier Chapter of the Player can be reread", async () => {
 	await playTo(player, adventure, "other");
 	await refuses(1, 2);
 	await goOn(1, labelled("DEUX"));
-	await refuses(-1, 0, 2, 3, Number.MAX_SAFE_INTEGER);
+	await refuses(-1, 0, 2, 3, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
 
 	const someoneElse = await api.signIn();
 	await expect(

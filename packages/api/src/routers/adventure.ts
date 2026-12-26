@@ -235,6 +235,8 @@ export const adventureRouter = router({
 			} = await findAdventure(ctx.db, ctx.session.user.id, id);
 			const stored =
 				current &&
+				// Postgres fails on a number too low for it, instead of finding nothing.
+				number >= 1 &&
 				number < current.number &&
 				(await ctx.db.query.chapter.findFirst({
 					where: { adventureId: id, number },
