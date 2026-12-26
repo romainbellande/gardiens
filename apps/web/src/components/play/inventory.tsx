@@ -1,11 +1,4 @@
 import type { Action } from "@gardiens/api/hero";
-import {
-	ARMOURS,
-	type ArmourKey,
-	HEALING_POTION,
-	WEAPONS,
-	type WeaponKey,
-} from "@gardiens/api/srd-gear";
 import { Button } from "@gardiens/ui/components/button";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
@@ -14,6 +7,7 @@ import { HeroDetails } from "@/components/character-sheet";
 import {
 	adventureQuery,
 	changesOf,
+	type FoundItem,
 	type Hero,
 	hasNoRoom,
 	type Item,
@@ -23,6 +17,7 @@ import { formatDice, formatModifier } from "@/lib/format";
 import { useRecentChange } from "@/lib/recent-change";
 import { queryClient, trpc } from "@/utils/trpc";
 import { DiceRollResult, describeDice } from "./dice-roll";
+import { describeEffect } from "./item-effect";
 import { LeftBehind } from "./loot";
 import { describeRegained } from "./round";
 
@@ -176,10 +171,14 @@ export function Inventory({
 					</p>
 				</div>
 				<ul className="divide-y border-y">
+					{hero.bag && (
+						<ItemRow item={{ ...hero.bag, kind: "bag" }} badge="Votre sac" />
+					)}
 					{carried.map((item) => (
 						<ItemRow
 							key={item.id}
 							item={item}
+							badge={item.isEquipped ? nameUse(item) : undefined}
 							actions={lock ? [] : actionsOn(item, isWounded)}
 							isDisabled={handling.isPending}
 							onAction={(action) => handle(action, item, carried)}
@@ -220,16 +219,19 @@ export function Inventory({
 
 function ItemRow({
 	item,
-	actions,
+	badge,
+	actions = [],
 	isDisabled,
 	onAction,
 }: {
-	item: Item;
-	actions: Action[];
-	isDisabled: boolean;
-	onAction: (action: Action) => void;
+	item: FoundItem;
+	/** How the hero uses it now, if they do. */
+	badge?: string;
+	actions?: Action[];
+	isDisabled?: boolean;
+	onAction?: (action: Action) => void;
 }) {
-	const { id, kind, name, description, isEquipped } = item;
+	const { id, name, description } = item;
 
 	return (
 		<li className="flex flex-col gap-3 py-5">
@@ -242,9 +244,9 @@ function ItemRow({
 					>
 						{name}
 					</h3>
-					{isEquipped && (
+					{badge && (
 						<p className="bg-secondary px-2 text-sm/relaxed font-medium">
-							{kind === "weapon" ? "En main" : "Sur vous"}
+							{badge}
 						</p>
 					)}
 				</div>
@@ -262,7 +264,7 @@ function ItemRow({
 							aria-label={`${ACTIONS[action].label} : ${name}`}
 							disabled={isDisabled}
 							focusableWhenDisabled
-							onClick={() => onAction(action)}
+							onClick={() => onAction?.(action)}
 						>
 							{ACTIONS[action].label}
 						</Button>
@@ -283,6 +285,10 @@ function rankOf({ kind, isEquipped }: Item) {
 	return kind === "weapon" ? 0 : 1;
 }
 
+function nameUse({ kind }: Item) {
+	return kind === "weapon" ? "En main" : "Sur vous";
+}
+
 /** What can be done with an Item that the hero carries. */
 function actionsOn({ kind, isEquipped }: Item, isWounded: boolean): Action[] {
 	if (isEquipped) return kind === "armour" ? ["take-off"] : [];
@@ -294,39 +300,6 @@ function actionsOn({ kind, isEquipped }: Item, isWounded: boolean): Action[] {
 			return isWounded ? ["drink", "put-down"] : ["put-down"];
 		case "story":
 			return ["put-down"];
-	}
-}
-
-/** What an Item is worth in the rules, to compare it with another. */
-function describeEffect(item: Item) {
-	switch (item.kind) {
-		case "weapon":
-			return describeWeapon(item.key);
-		case "armour":
-			return describeArmour(item.key);
-		case "potion":
-			return `Rend ${formatDice(HEALING_POTION.healing, HEALING_POTION.healingBonus)} points de vie si vous en avez perdu`;
-		case "story":
-			return "Peut rendre un choix possible";
-	}
-}
-
-function describeWeapon(key: WeaponKey) {
-	const { damage, isFinesse } = WEAPONS[key];
-	const text = `Dégâts : ${formatDice(damage)}`;
-	return isFinesse ? `${text}, avec la Force ou la Dextérité` : text;
-}
-
-function describeArmour(key: ArmourKey) {
-	const { armourClass, category } = ARMOURS[key];
-	const text = `Classe d’armure : ${armourClass}`;
-	switch (category) {
-		case "light":
-			return `${text} + Dextérité`;
-		case "medium":
-			return `${text} + Dextérité, 2 au plus`;
-		case "heavy":
-			return text;
 	}
 }
 
